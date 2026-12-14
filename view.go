@@ -153,7 +153,7 @@ func (m *model) tree(r row, w int, selected bool) string {
 			right = r.agent + " · " + r.status()
 			color = hue(r.pane)
 		} else if r.single {
-			right = r.command
+			right = first(r.label, r.command)
 		}
 	}
 	return pair(paint(left, fg, bg, selected || r.kind == session), paint(right+"  ", color, bg, false), w, bg)
@@ -278,6 +278,14 @@ func (m *model) details(w, h int) []string {
 		}
 		heading("Directory")
 		wrap(r.path)
+		if m.repo.root != "" {
+			heading("Git")
+			wrap("Worktree  " + m.repo.root)
+			wrap("Branch    " + m.repo.branch)
+		}
+		if r.cachedPR != "" {
+			wrap("PR / CI   " + r.cachedPR)
+		}
 		if len(r.events) > 0 {
 			heading("Timeline")
 		}
@@ -408,7 +416,7 @@ func (m *model) View() string {
 		body[h-1] += paint("╰"+strings.Repeat("─", panelWidth)+"╯", edge, crust, false)
 	}
 	if m.help {
-		keys := []string{"Orbit  /  Keys", "↑ ↓  Select    Enter  Jump", "← →  Collapse / expand", "Tab or Ctrl-A  Switch view", "Ctrl-T  Active", "Ctrl-G  Acknowledge", "Ctrl-S  Snooze", "Ctrl-O  Resume", "Ctrl-U  Clear query", "Ctrl-P or F2  Preview", "Ctrl-Y  Terminal / details", "PgUp / PgDn  Scroll details", "Esc  Close   ·   Ctrl-C  Quit"}
+		keys := []string{"Orbit  /  Keys", "↑ ↓  Select    Enter  Jump", "← →  Collapse / expand", "Tab or Ctrl-A  Switch view", "Ctrl-K  Action palette", "Ctrl-N  New / split", "Ctrl-R  Rename", "Ctrl-D  Detach all clients", "Ctrl-X  Kill selected target", "Ctrl-T  Active", "Ctrl-G  Acknowledge", "Ctrl-S  Snooze", "Ctrl-O  Resume", "Ctrl-U  Clear query", "Ctrl-P or F2  Preview", "Ctrl-Y  Terminal / details", "PgUp / PgDn  Scroll details", "Esc  Close   ·   Ctrl-C  Quit"}
 		for i := range body {
 			v := ""
 			if i < len(keys) {
@@ -417,10 +425,13 @@ func (m *model) View() string {
 			body[i] = fill(paint("  "+v, text, crust, i == 0), w, crust)
 		}
 	}
+	if m.overlay != nil {
+		m.overlay.render(body, w)
+	}
 	lines = append(lines, body...)
-	hints := " Enter Jump   Tab View   ^P Preview   ^Y Terminal   ? Help   Esc Close"
+	hints := " Enter Jump   Tab View   ^K Actions   ^P Preview   ^Y Terminal   ? Help"
 	if w < 75 {
-		hints = " ↵ Jump  Tab View  ^P Panel  ? Help"
+		hints = " ↵ Jump  Tab View  ^K Actions  ? Help"
 	}
 	if left == 0 {
 		hints = " ^P Back   ^Y Mode   ↑↓ Select   Enter Jump"
@@ -431,11 +442,20 @@ func (m *model) View() string {
 	case snoozed:
 		hints = " ^O Resume   ^G Ack   Enter Jump   ^P Panel   ? Help"
 	}
+	if m.overlay != nil {
+		hints = " y Confirm   n / Esc Cancel"
+		if m.overlay.editing() {
+			hints = " Enter Save   ^U Clear   Esc Cancel"
+		}
+		if m.overlay.key == "ctrl+k" {
+			hints = " ↑↓ Choose   Enter Run   Esc Back"
+		}
+	}
 	if m.notice != "" {
 		hints = " " + m.notice
 	}
 	if m.busy {
-		hints = " Updating request…"
+		hints = " Updating…"
 	}
 	if m.prompt != nil {
 		hints = " Snooze  1:5m  2:15m  3:30m  4:1h  Esc Cancel"
@@ -448,4 +468,60 @@ func (m *model) View() string {
 	}
 	lines = append(lines, paint(strings.Repeat("─", w), edge, mantle, false), fill(paint(hints, green, mantle, false), w, mantle))
 	return strings.Join(lines, "\n")
+}
+
+func (d *dialog) render(body []string, w int) {
+	width := min(68, w-2)
+	n := min(len(body), max(6, 4+len(d.options)))
+	y := (len(body) - n) / 2
+	margin := (w - width) / 2
+	color := mauve
+	if d.key == "ctrl+x" || d.key == "ctrl+d" {
+		color = red
+	}
+	line := func(i int, s string) {
+		body[y+i] = fill("", margin, mantle) + s + fill("", w-margin-width, mantle)
+	}
+	for i := range body {
+		body[i] = fill("", w, mantle)
+	}
+	line(0, paint("╭"+strings.Repeat("─", width-2)+"╮", color, crust, false))
+	line(n-1, paint("╰"+strings.Repeat("─", width-2)+"╯", color, crust, false))
+	rail := paint("│", color, crust, false)
+	for i := 1; i < n-1; i++ {
+		fg, bg := text, crust
+		s := ""
+		switch i {
+		case 1:
+			s = d.title()
+			fg = color
+		case 2:
+			s = d.target.description()
+			fg = muted
+		default:
+			if len(d.options) > 0 {
+				capacity := n - 4
+				j := max(0, d.index-capacity+1) + i - 3
+				if j < len(d.options) {
+					item := d.options[j]
+					s = item.title
+					if strings.HasPrefix(item.key, "ctrl+") {
+						s += "  " + strings.ToUpper(strings.Replace(item.key, "ctrl+", "^", 1))
+					}
+					if j == d.index {
+						fg = crust
+						bg = blue
+						s = "› " + s
+					}
+				}
+			} else if i == 3 && d.editing() {
+				s = "› " + d.input + "▏"
+				bg = surface
+			} else if i == 4 || i == 3 && !d.editing() {
+				s = d.target.scopeText(d.key)
+				fg = muted
+			}
+		}
+		line(i, rail+fill(paint(" "+s, fg, bg, i == 1), width-2, bg)+rail)
+	}
 }

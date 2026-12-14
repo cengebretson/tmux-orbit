@@ -40,7 +40,11 @@ When multiple clients share one session they also share its selected window.
 | Ctrl-G | Acknowledge the selected Pending or Snoozed request |
 | Ctrl-S | Snooze a Pending request for 5, 15, 30 or 60 minutes |
 | Ctrl-O | Resume a Snoozed request |
-| Ctrl-T | Open Active |
+| Ctrl-K | Open the action palette. Use arrows or Tab, then Enter. |
+| Ctrl-N | Create a session on a session row, a window on a window row, or a split on a pane row |
+| Ctrl-R | Rename the selected session, window or pane |
+| Ctrl-D | Confirm detaching all clients of the selected session |
+| Ctrl-X | Confirm killing the selected session, window or pane |
 | Ctrl-P or F2 | Toggle the preview |
 | Ctrl-Y | Switch between details and recent terminal output |
 | Page Up / Page Down | Scroll details |
@@ -60,6 +64,34 @@ Orbit submits the selected marker ID to tmux-attention for every action and
 includes the original deadline when resuming. A replacement marker survives
 an action on an older selection.
 
+## Managing the workspace
+
+Ctrl-K also offers explicit creation options. To split a single-pane window,
+select its window row and choose **Split pane**. New windows accept an empty
+name for automatic naming. Pane renames set both `@pane_name` and the pane
+title. The Details panel reads the selected directory’s Git branch locally
+and shows cached PR status when the pane is active in its window.
+
+Check the displayed target before pressing **y** to split, kill or detach.
+Esc cancels. Killing a linked window affects every session that shares it.
+Closing its final pane also closes the window. Orbit rechecks the target
+before submitting a command and cancels stale prompts on refresh.
+
+## Optional bindings
+
+Running Orbit directly leaves your shortcuts alone. To replace the jumper
+bindings for the current server, run `./bind.sh` from an attached client
+after building. It uses the absolute path of the local binary.
+
+| Shortcut | Opens |
+| --- | --- |
+| Option-J or status-left click | Workspace |
+| Shift-Option-J or Option-click on status-left | Inbox |
+
+Clicks require tmux mouse mode. Orbit leaves mouse settings and session
+hooks alone. To restore the jumper, source the tmux config that defines your
+previous bindings. A server restart also drops these temporary bindings.
+
 ## Verify
 
 ```sh
@@ -71,8 +103,9 @@ python3 smoke.py
 ORBIT_TEST_ATTENTION=1 python3 smoke.py
 ```
 
-The smoke test starts two clients on an isolated tmux socket. It exercises
-linked windows, search, preview, resize, cancellation and jumping.
+The smoke test starts two clients on an isolated tmux socket. It checks
+keyboard and status-left launches, linked windows, search, resize, exact
+jumps, management actions, cancellation and simulated phone mirror routing.
+The optional attention run also tests replacing a marker mid-prompt.
 
-See [SPEC.md](SPEC.md) for planned features. Keep the existing jumper for
-session management. Orbit does not change your bindings.
+See [SPEC.md](SPEC.md) for the distribution plan.

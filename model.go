@@ -115,6 +115,8 @@ func rows(ps []pane, tab int, q string, closed map[string]bool) []row {
 }
 
 type model struct {
+	repo                                   repository
+	overlay                                *dialog
 	auto, busy                             bool
 	lastInbox, epoch                       int
 	notice                                 string
@@ -249,6 +251,9 @@ type captured struct {
 func (m *model) previewCmd() tea.Cmd {
 	m.generation++
 	r := m.selected()
+	if m.preview && !m.terminal && !r.hasChildren() && r.path != "" {
+		return inspect(m.generation, r.path)
+	}
 	if !m.preview || !m.terminal || r.key == "" {
 		return nil
 	}
@@ -309,7 +314,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if prev != m.selected().key {
 			m.offset = 0
+			m.repo = repository{}
 			m.capture = ""
+		}
+		if m.overlay != nil && (m.err != nil || !m.overlay.target.sameTarget(m.selected())) {
+			m.overlay = nil
+			m.notice = "Target changed · action cancelled"
 		}
 		if m.prompt != nil && (m.err != nil || !m.prompt.current(m.selected())) {
 			m.prompt = nil
@@ -318,6 +328,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.epoch++
 		epoch := m.epoch
 		return m, tea.Batch(tea.Tick(3*time.Second, func(time.Time) tea.Msg { return refresh(epoch) }), m.previewCmd())
+	case repository:
+		if v.gen == m.generation {
+			m.repo = v
+		}
 	case captured:
 		if v.gen == m.generation {
 			m.capture = v.text
@@ -330,6 +344,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.notice = ""
 		if m.busy {
 			return m, nil
+		}
+		if m.overlay != nil {
+			return m.dialogKey(v)
 		}
 		if m.prompt != nil {
 			return m, m.act(k)
@@ -348,6 +365,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.help = true
 		case "tab", "shift+tab", "ctrl+a", "ctrl+t":
 			m.switchView(k)
+		case "ctrl+k", "ctrl+n", "ctrl+r", "ctrl+x", "ctrl+d":
+			m.openAction(k)
+			return m, nil
 		case "ctrl+s", "ctrl+o", "ctrl+g":
 			return m, m.act(k)
 		case "pgdown", "pgup":
@@ -399,6 +419,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if old != m.selected().key {
 			m.offset = 0
+			m.repo = repository{}
 			m.capture = ""
 		}
 		return m, m.previewCmd()

@@ -74,7 +74,13 @@ func run(inbox bool, client string, ui bool) error {
 	return nil
 }
 
+type scope struct {
+	windows, panes, clients int64
+	grouped                 bool
+}
 type pane struct {
+	cachedPR string
+	scope
 	mark                                                 marker
 	clear                                                receipt
 	events                                               []event
@@ -130,7 +136,7 @@ var fields = []string{"session_id", "window_id", "pane_id", "session_name", "win
 	"@agent_pane_attention_id", "@agent_pane_attention_reason", "@agent_pane_attention_updated_at",
 	"@agent_history_0", "@agent_history_1", "@agent_history_2", "@agent_history_3",
 	"@agent_history_4", "@agent_history_5", "@agent_history_6", "@agent_history_7",
-	"@agent_last_clear"}
+	"session_windows", "window_panes", "session_attached", "session_grouped", "?pane_active,#{@agent_context_pr},", "@agent_last_clear"}
 
 func parse(raw string) []pane {
 	var panes []pane
@@ -150,6 +156,8 @@ func parse(raw string) []pane {
 			running: f[14] == "1", attached: num(f[15]), started: num(f[16]), label: f[18],
 		}
 		p.mark = marker{f[19], f[20], num(f[21]), num(f[17])}
+		p.scope = scope{num(f[30]), num(f[31]), num(f[32]), f[33] == "1"}
+		p.cachedPR = f[34]
 		p.events = timeline(f[22:30])
 		if len(receiptFields) == 3 {
 			p.clear = receipt{num(receiptFields[0]), safe(receiptFields[1]), safe(receiptFields[2])}
