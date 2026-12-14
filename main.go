@@ -32,7 +32,7 @@ func tm(args ...string) (string, error) {
 }
 
 func main() {
-	inbox := flag.Bool("inbox", false, "start on Active")
+	inbox := flag.Bool("inbox", false, "open the attention inbox")
 	client := flag.String("client", "", "initiating client name for tmux bindings")
 	ui := flag.Bool("ui", false, "render inside an existing popup")
 	flag.Parse()
@@ -75,6 +75,9 @@ func run(inbox bool, client string, ui bool) error {
 }
 
 type pane struct {
+	mark                                                 marker
+	clear                                                receipt
+	events                                               []event
 	session, window, id                                  string
 	sname, wname, index, number, label                   string
 	command, path, project, task, activity, state, agent string
@@ -87,6 +90,9 @@ func (p pane) target() string { return p.session + ":" + p.window + "." + p.id }
 func (p pane) location() string { return p.sname + " / " + p.wname + " · " + p.id }
 
 func (p pane) status() string {
+	if p.mark.until > 0 {
+		return "Snoozed"
+	}
 	switch p.state {
 	case "input":
 		return "Input required"
@@ -120,15 +126,20 @@ func validID(s string, prefix byte) bool {
 
 func num(s string) int64 { n, _ := strconv.ParseInt(s, 10, 64); return n }
 
-var fields = []string{"session_id", "window_id", "pane_id", "session_name", "window_name", "window_index", "pane_index", "pane_current_command", "pane_current_path", "@agent_pane_context_project", "@agent_pane_summary", "@agent_pane_activity", "@agent_pane_attention", "@agent_pane_owner", "@agent_pane_context_active", "session_last_attached", "@agent_pane_context_updated_at", "@agent_pane_snooze_until", "@pane_name"}
+var fields = []string{"session_id", "window_id", "pane_id", "session_name", "window_name", "window_index", "pane_index", "pane_current_command", "pane_current_path", "@agent_pane_context_project", "@agent_pane_summary", "@agent_pane_activity", "@agent_pane_attention", "@agent_pane_owner", "@agent_pane_context_active", "session_last_attached", "@agent_pane_context_updated_at", "@agent_pane_snooze_until", "@pane_name",
+	"@agent_pane_attention_id", "@agent_pane_attention_reason", "@agent_pane_attention_updated_at",
+	"@agent_history_0", "@agent_history_1", "@agent_history_2", "@agent_history_3",
+	"@agent_history_4", "@agent_history_5", "@agent_history_6", "@agent_history_7",
+	"@agent_last_clear"}
 
 func parse(raw string) []pane {
 	var panes []pane
 	for _, line := range strings.Split(raw, "\n") {
-		f := strings.Split(line, "\t")
+		f := strings.SplitN(line, "\t", len(fields))
 		if len(f) != len(fields) || !validID(f[0], '$') || !validID(f[1], '@') || !validID(f[2], '%') {
 			continue
 		}
+		receiptFields := strings.SplitN(f[len(fields)-1], "\t", 3)
 		for i := range f {
 			f[i] = safe(f[i])
 		}
@@ -138,8 +149,10 @@ func parse(raw string) []pane {
 			task: f[10], activity: f[11], state: f[12], claimed: f[13] != "",
 			running: f[14] == "1", attached: num(f[15]), started: num(f[16]), label: f[18],
 		}
-		if f[17] != "" {
-			p.state = ""
+		p.mark = marker{f[19], f[20], num(f[21]), num(f[17])}
+		p.events = timeline(f[22:30])
+		if len(receiptFields) == 3 {
+			p.clear = receipt{num(receiptFields[0]), safe(receiptFields[1]), safe(receiptFields[2])}
 		}
 		p.agent = strings.TrimSuffix(p.command, ".exe")
 		switch {
@@ -171,7 +184,7 @@ type snapshot struct {
 	err   error
 }
 
-func load() tea.Msg {
+func load() snapshot {
 	exclude, err := tm("show-options", "-gqv", "@fzf_pane_switch_exclude-sessions")
 	if err != nil {
 		return snapshot{err: err}

@@ -38,7 +38,7 @@ func TestTree(t *testing.T) {
 	if m.selected().destination() != "$1:@1.%2" {
 		t.Fatal(m.selected())
 	}
-	m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m.Update(tea.KeyMsg{Type: tea.KeyCtrlT})
 	if m.cur().query != "" || m.selected().id != "%2" {
 		t.Fatal("view state")
 	}
@@ -88,7 +88,7 @@ func TestSnapshot(t *testing.T) {
 	f[0], f[1], f[2] = "$0", "@4", "%7"
 	f[10], f[13], f[12], f[17] = "\033[31mhello\033[0m", "claude-123", "blocked", "123"
 	ps := parse(strings.Join(f, "\t") + "\nbad")
-	if len(ps) != 1 || ps[0].task != "hello" || ps[0].agent != "Claude" || ps[0].status() != "Idle" {
+	if len(ps) != 1 || ps[0].task != "hello" || ps[0].agent != "Claude" || ps[0].status() != "Snoozed" {
 		t.Fatal(ps)
 	}
 }

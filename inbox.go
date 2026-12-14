@@ -1,0 +1,261 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"sort"
+	"strings"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+)
+
+const (
+	workspace = iota
+	pending
+	active
+	snoozed
+	recent
+	tabCount
+)
+
+var tabs = [tabCount]string{"Workspace", "Pending", "Active", "Snoozed", "Recent"}
+var priority = map[string]int{"input": 0, "blocked": 1, "review": 2, "done": 3}
+
+type marker struct {
+	id, reason     string
+	updated, until int64
+}
+type receipt struct {
+	at            int64
+	state, reason string
+}
+type event struct {
+	at                  int64
+	label, kind, reason string
+	count               int
+}
+
+func readable(s string) string {
+	switch s {
+	case "command_failed":
+		return "Command failed"
+	case "response_ready":
+		return "Response ready"
+	case "task_complete":
+		return "Task completed"
+	case "input_required":
+		return "Input required"
+	}
+	return s
+}
+func timeline(entries []string) []event {
+	var events []event
+	for _, entry := range entries {
+		f := strings.Split(entry, "  ")
+		if len(f) < 3 {
+			continue
+		}
+		stamp, err := time.ParseInLocation("2006-01-02 15:04:05", f[0], time.Local)
+		if err != nil {
+			continue
+		}
+		action, kind := f[1], f[2]
+		reason := ""
+		if len(f) > 4 {
+			reason = strings.TrimPrefix(f[4], "reason=")
+		}
+		label := ""
+		switch action {
+		case "marked":
+			label = map[string]string{"input": "Requested input", "review": "Ready for review", "done": "Task completed", "blocked": "Blocked"}[kind]
+			if reason == "command_failed" {
+				label = "Command failed"
+			}
+		case "ack cleared":
+			label = "Acknowledged · " + kind
+		case "view timer cleared":
+			label = "Automatically cleared · " + kind
+		case "turn-start cleared":
+			label = "Started working"
+		case "resumed":
+			label = "Reminder resumed"
+		default:
+			if strings.HasPrefix(action, "snoozed ") {
+				label = "Snoozed for " + strings.TrimPrefix(action, "snoozed ")
+			}
+			if strings.HasSuffix(action, " cleared") {
+				label = "Cleared · " + kind
+			}
+		}
+		if label == "" {
+			continue
+		}
+		if len(events) > 0 {
+			last := &events[len(events)-1]
+			delta := last.at - stamp.Unix()
+			if last.label == label && last.kind == kind && last.reason == reason && delta >= 0 && delta < 60 {
+				last.count++
+				continue
+			}
+		}
+		events = append(events, event{stamp.Unix(), label, kind, reason, 1})
+	}
+	return events
+}
+
+// Linked windows share markers. Keep the first visible path in snapshot order.
+func inboxRows(ps []pane, tab int) []row {
+	if tab == active {
+		return agents(ps)
+	}
+	seen := map[string]bool{}
+	var list []row
+	for _, p := range ps {
+		_, known := priority[p.state]
+		include := tab == recent && p.clear.at > 0 || tab == pending && known && p.mark.until == 0 || tab == snoozed && known && p.mark.until > 0
+		if !include || seen[p.id] {
+			continue
+		}
+		seen[p.id] = true
+		list = append(list, row{pane: p, key: p.id, kind: leaf})
+	}
+	sort.SliceStable(list, func(i, j int) bool {
+		a, b := list[i], list[j]
+		switch tab {
+		case recent:
+			return a.clear.at > b.clear.at
+		case snoozed:
+			return a.mark.until < b.mark.until
+		}
+		if a.state != b.state {
+			return priority[a.state] < priority[b.state]
+		}
+		return a.mark.updated > b.mark.updated
+	})
+	return list
+}
+func (m *model) switchView(key string) {
+	switch key {
+	case "ctrl+t":
+		m.tab = active
+	case "ctrl+a":
+		if m.tab == workspace {
+			m.tab = m.lastInbox
+			if m.tab == workspace {
+				m.tab = pending
+				if len(inboxRows(m.ps, pending)) == 0 && len(agents(m.ps)) > 0 {
+					m.tab = active
+				}
+			}
+		} else {
+			m.tab = workspace
+		}
+	case "shift+tab":
+		m.tab = (m.tab + tabCount - 1) % tabCount
+	default:
+		m.tab = (m.tab + 1) % tabCount
+	}
+	if m.tab != workspace {
+		m.lastInbox = m.tab
+	}
+	m.auto = false
+	m.rebuild()
+}
+
+type action struct {
+	paneID, markerID, verb string
+	until                  int64
+}
+
+func (a action) current(r row) bool {
+	return r.id == a.paneID && r.mark.id == a.markerID && r.mark.until == a.until
+}
+
+type result string
+
+func (a action) run(minutes string) tea.Cmd {
+	return func() tea.Msg {
+		args := []string{a.verb, "--target", a.paneID, "--marker-id", a.markerID}
+		if a.verb == "snooze" {
+			args = append(args, "--minutes", minutes)
+		}
+		if a.verb == "wake" {
+			args = append(args, "--until", fmt.Sprint(a.until))
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "tmux-attention", args...)
+		cmd.Env = append(os.Environ(), "TMUX_ATTENTION_OWNER=")
+		if cmd.Run() != nil {
+			return result("Action failed · check tmux-attention")
+		}
+		// A failed tmux guard can still return success. Read back the original pane.
+		raw, err := tm("display-message", "-p", "-t", a.paneID, "#{pane_id}|#{@agent_pane_attention_id}|#{@agent_pane_snooze_until}")
+		f := strings.Split(raw, "|")
+		if err != nil || len(f) != 3 || f[0] != a.paneID {
+			return result("Pane unavailable")
+		}
+		if a.verb == "ack" && f[1] == "" {
+			return result("Acknowledged")
+		}
+		if f[1] != a.markerID {
+			return result("Request changed · list refreshed")
+		}
+		if a.verb == "wake" && f[2] == "" {
+			return result("Resumed")
+		}
+		if a.verb == "snooze" && num(f[2]) > 0 {
+			return result("Snoozed for " + minutes + " minutes")
+		}
+		return result("Request changed · check current status")
+	}
+}
+func (m *model) act(key string) tea.Cmd {
+	if m.err != nil || m.busy {
+		return nil
+	}
+	r := m.selected()
+	if m.prompt != nil {
+		a := *m.prompt
+		m.prompt = nil
+		minutes := map[string]string{"1": "5", "2": "15", "3": "30", "4": "60"}[key]
+		if minutes == "" {
+			return nil
+		}
+		if !a.current(r) {
+			m.notice = "Request changed · snooze cancelled"
+			return nil
+		}
+		m.epoch++
+		m.busy = true
+		return a.run(minutes)
+	}
+	if r.key == "" || m.tab != pending && m.tab != snoozed {
+		return nil
+	}
+	if _, err := exec.LookPath("tmux-attention"); err != nil || r.mark.id == "" {
+		m.notice = "Actions require tmux-attention and a marker ID"
+		return nil
+	}
+	a := action{r.id, r.mark.id, "ack", r.mark.until}
+	switch key {
+	case "ctrl+s":
+		if m.tab != pending {
+			return nil
+		}
+		a.verb = "snooze"
+		m.prompt = &a
+		return nil
+	case "ctrl+o":
+		if m.tab != snoozed {
+			return nil
+		}
+		a.verb = "wake"
+	}
+	m.epoch++
+	m.busy = true
+	return a.run("")
+}

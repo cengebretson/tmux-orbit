@@ -86,8 +86,42 @@ with tempfile.TemporaryDirectory() as directory:
         assert tm("display-message", "-pt", "work:", "#{pane_id}") == pane
         tm("set-option", "-put", pane, "@agent_pane_owner")
         empty = screen(b"\x1bOR", 1.3)
-        assert "No tracked agents" in empty, empty[-300:]
+        assert "All caught up" in empty, empty[-300:]
         screen(b"\x1b")
         print("Two-client navigation and empty inbox passed")
+
+        if os.environ.get("ORBIT_TEST_ATTENTION"):
+            def mark(state, reason):
+                subprocess.run(["tmux-attention", state, "--target", pane,
+                                "--reason", reason], check=True,
+                               env=dict(env, TMUX=sock + ",1,0"))
+
+            def option(key):
+                return tm("show-options", "-pqv", "-t", pane, "@agent_pane_" + key)
+
+            mark("input", "approve")
+            pending = screen(b"\x1bOR", 1.2)
+            assert "Pending 1" in pending and "approve" in pending, pending[-400:]
+            screen(b"\x13")
+            mark("review", "replacement")
+            screen(b"1", 1.5)
+            assert option("attention") == "review" and not option("snooze_until")
+            screen(b"\x15")
+            screen(b"\x13")
+            snooze = screen(b"1", 1.5)
+            assert option("snooze_until"), snooze[-400:]
+            screen(b"\t")
+            screen(b"\t")
+            resume = screen(b"\x0f", 1.5)
+            assert not option("snooze_until"), resume[-400:]
+            screen(b"\x1b[Z")
+            screen(b"\x1b[Z")
+            ack = screen(b"\x07", 1.5)
+            assert not option("attention"), ack[-400:]
+            screen(b"\x1b[Z")
+            recent = screen(b"\x1b[Z")
+            assert "Cleared" in recent and "replacement" in recent, recent[-400:]
+            screen(b"\x1b")
+            print("Replacement, snooze, resume, acknowledgement and Recent passed")
     finally:
         tm("kill-server")

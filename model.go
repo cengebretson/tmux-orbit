@@ -60,17 +60,17 @@ type cursor struct {
 	key        string
 }
 
-func rows(ps []pane, active bool, q string, closed map[string]bool) []row {
+func rows(ps []pane, tab int, q string, closed map[string]bool) []row {
 	var out []row
 	matches := func(p pane) bool {
 		if q == "" {
 			return true
 		}
-		s := strings.Join([]string{p.sname, p.wname, p.label, p.command, p.agent, p.path, p.task, p.project, p.activity, p.id}, " ")
+		s := strings.Join([]string{p.sname, p.wname, p.label, p.command, p.agent, p.path, p.task, p.project, p.activity, p.id, p.mark.reason, p.clear.reason, p.clear.state}, " ")
 		return len(fuzzy.Find(q, []string{s})) > 0
 	}
-	if active {
-		for _, r := range agents(ps) {
+	if tab != workspace {
+		for _, r := range inboxRows(ps, tab) {
 			if matches(r.pane) {
 				out = append(out, r)
 			}
@@ -115,9 +115,13 @@ func rows(ps []pane, active bool, q string, closed map[string]bool) []row {
 }
 
 type model struct {
+	auto, busy                             bool
+	lastInbox, epoch                       int
+	notice                                 string
+	prompt                                 *action
 	ps                                     []pane
 	list                                   []row
-	views                                  [2]cursor
+	views                                  [tabCount]cursor
 	tab, w, h                              int
 	closed                                 map[string]bool
 	preview, manual, terminal, help, ready bool
@@ -126,10 +130,10 @@ type model struct {
 	generation, offset                     int
 }
 
-func newModel(active bool) *model {
-	m := &model{closed: map[string]bool{}}
-	if active {
-		m.tab = 1
+func newModel(inbox bool) *model {
+	m := &model{closed: map[string]bool{}, auto: inbox, lastInbox: workspace}
+	if inbox {
+		m.tab = pending
 	}
 	return m
 }
@@ -159,7 +163,7 @@ func (m *model) move(i int) {
 
 func (m *model) rebuild() {
 	c := m.cur()
-	m.list = rows(m.ps, m.tab == 1, c.query, m.closed)
+	m.list = rows(m.ps, m.tab, c.query, m.closed)
 	for i, r := range m.list {
 		if r.key == c.key {
 			m.move(i)
@@ -232,7 +236,11 @@ func (m *model) fold(right bool) {
 	}
 }
 
-type refresh struct{}
+type refresh int
+type loaded struct {
+	epoch int
+	data  snapshot
+}
 type captured struct {
 	gen  int
 	text string
@@ -258,7 +266,7 @@ func (m *model) previewCmd() tea.Cmd {
 	}
 }
 
-func (m *model) Init() tea.Cmd { return load }
+func (m *model) Init() tea.Cmd { return func() tea.Msg { return load() } }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
@@ -270,20 +278,46 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.move(m.cur().index)
 		return m, m.previewCmd()
 	case refresh:
-		return m, load
+		if int(v) != m.epoch || m.busy {
+			return m, nil
+		}
+		return m, func() tea.Msg { return loaded{int(v), load()} }
+	case loaded:
+		if v.epoch == m.epoch {
+			return m.Update(v.data)
+		}
+	case result:
+		m.notice = string(v)
+		m.epoch++
+		epoch := m.epoch
+		return m, func() tea.Msg { return loaded{epoch, load()} }
 	case snapshot:
 		prev := m.selected().key
 		m.ready = true
+		m.busy = false
 		m.err = v.err
 		if v.err == nil {
 			m.ps = v.panes
+			if m.auto {
+				m.auto = false
+				if len(inboxRows(m.ps, pending)) == 0 && len(agents(m.ps)) > 0 {
+					m.tab = active
+					m.lastInbox = active
+				}
+			}
 			m.rebuild()
 		}
 		if prev != m.selected().key {
 			m.offset = 0
 			m.capture = ""
 		}
-		return m, tea.Batch(tea.Tick(3*time.Second, func(time.Time) tea.Msg { return refresh{} }), m.previewCmd())
+		if m.prompt != nil && (m.err != nil || !m.prompt.current(m.selected())) {
+			m.prompt = nil
+			m.notice = "Request changed · snooze cancelled"
+		}
+		m.epoch++
+		epoch := m.epoch
+		return m, tea.Batch(tea.Tick(3*time.Second, func(time.Time) tea.Msg { return refresh(epoch) }), m.previewCmd())
 	case captured:
 		if v.gen == m.generation {
 			m.capture = v.text
@@ -292,6 +326,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		k := v.String()
 		if k == "ctrl+c" {
 			return m, tea.Quit
+		}
+		m.notice = ""
+		if m.busy {
+			return m, nil
+		}
+		if m.prompt != nil {
+			return m, m.act(k)
 		}
 		if m.help {
 			m.help = false
@@ -306,11 +347,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "?":
 			m.help = true
 		case "tab", "shift+tab", "ctrl+a", "ctrl+t":
-			m.tab = 1 - m.tab
-			if k == "ctrl+t" {
-				m.tab = 1
-			}
-			m.rebuild()
+			m.switchView(k)
+		case "ctrl+s", "ctrl+o", "ctrl+g":
+			return m, m.act(k)
 		case "pgdown", "pgup":
 			if m.preview && !m.terminal && m.w >= 32 && m.h >= 8 {
 				h := m.bodyHeight() - 2
