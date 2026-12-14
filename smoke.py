@@ -165,8 +165,21 @@ with tempfile.TemporaryDirectory() as directory:
         view = screen(b"\x1bj", 1.5)
         assert "Workspace" in view, view[-400:]
         assert "Active 1" in view, view[-300:]
-        active = screen(b"\x01")
-        assert "UniqueTask" in active, active[-350:]
+        # Popup is 90% x 88% of the 170x35 fixture. Click the Active pill.
+        active = screen(b"\x1b[<0;55;5M\x1b[<0;55;5m")
+        assert "UniqueTask" in active, re.sub(" +", " ", active)[-350:]
+        assert "ORBIT_CAPTURE" in screen(b"\x06")
+        screen(b"\x06", .3)
+        for index, label in [(7, "Pin in Active"), (8, "Copy directory")]:
+            palette = screen(b"\x0b", .4)
+            assert label in palette, re.sub(" +", " ", palette)[-400:]
+            screen(b"\t" * index, .3)
+            screen(b"\r", .85)
+        assert tm("show-option", "-pqv", "-t", pane, "@orbit_favorite") == "1"
+        assert tm("show-buffer") == tm("display-message", "-pt", pane, "#{pane_current_path}")
+        screen(b"\x1b", .6)
+        reopened = screen(b"\x1bJ", 1.2)
+        assert "★" in reopened, re.sub(" +", " ", reopened)[-300:]
         assert "ORBIT_CAPTURE" in screen(b"\x19")
         screen(b"\x10")
         resize(master, (23, 65))
@@ -198,7 +211,7 @@ with tempfile.TemporaryDirectory() as directory:
 
             mark("input", "approve")
             pending = screen(b"\x1bJ", 1.2)
-            assert "Pending 1" in pending and "approve" in pending, pending[-400:]
+            assert "Inbox 1" in pending and "approve" in pending, pending[-400:]
             screen(b"\x13")
             mark("review", "replacement")
             screen(b"1", 1.5)

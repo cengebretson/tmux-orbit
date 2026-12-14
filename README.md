@@ -7,8 +7,8 @@ pane state. Install its CLI on the popup's PATH for marker actions.
 | View | Contents |
 | --- | --- |
 | Workspace | Session, window and pane tree |
-| Pending | Input, blocked, review and done requests, newest first per state |
-| Active | Working turns followed by idle owners, including panes with pending requests |
+| Inbox | Input, blocked, review and done requests, newest first per state |
+| Active | Pinned agents first, then working turns and idle owners |
 | Snoozed | Paused requests, earliest wake time first |
 | Recent | Latest cleared marker per open pane, newest first |
 
@@ -22,8 +22,8 @@ go build -o tmux-orbit .
 ./tmux-orbit --inbox
 ```
 
-Each command opens a popup. The second picks Pending if there are requests,
-Active if only tracked agents are present, or empty Pending otherwise. Only
+Each command opens a popup. The second picks Inbox if there are requests,
+Active if only tracked agents are present, or empty Inbox otherwise. Only
 the initial launch makes that choice. The launcher uses
 the current tmux socket. For a custom tmux binding pass
 `--client "#{client_name}"` to identify the invoking client explicitly.
@@ -37,8 +37,11 @@ When multiple clients share one session they also share its selected window.
 | Tab / Shift-Tab | Cycle through views and restore each search |
 | Ctrl-A | Toggle Workspace and the last inbox view |
 | Ctrl-T | Open Active |
-| Ctrl-G | Acknowledge the selected Pending or Snoozed request |
-| Ctrl-S | Snooze a Pending request for 5, 15, 30 or 60 minutes |
+| Alt-1 through Alt-5 | Open Workspace, Inbox, Active, Snoozed or Recent |
+| Space | Expand details when search is empty, otherwise type a space |
+| Ctrl-F | Expand terminal output to fill the popup. Esc restores the previous layout. |
+| Ctrl-G | Acknowledge the selected Inbox or Snoozed request |
+| Ctrl-S | Snooze an Inbox request for 5, 15, 30 or 60 minutes |
 | Ctrl-O | Resume a Snoozed request |
 | Ctrl-K | Open the action palette. Use arrows or Tab, then Enter. |
 | Ctrl-N | Create a session on a session row, a window on a window row, or a split on a pane row |
@@ -47,9 +50,19 @@ When multiple clients share one session they also share its selected window.
 | Ctrl-X | Confirm killing the selected session, window or pane |
 | Ctrl-P or F2 | Toggle the preview |
 | Ctrl-Y | Switch between details and recent terminal output |
-| Page Up / Page Down | Scroll details |
+| Page Up / Page Down | Scroll details or terminal output |
 | Enter | Jump to the selected session, window or pane |
 | ? / Esc | Show help / dismiss help or exit |
+
+Click a tab or card to select it. Scroll over the list to move the selection
+or over the preview to read more. A range on the lower border indicates
+additional content. When room permits, Inbox shows other working agents
+beneath the queue. Ctrl-T opens the selectable Active list.
+
+Ctrl-K offers **Pin in Active** for tracked agents. Pins follow the tmux pane
+until unpinned or the pane closes. The palette can copy the directory,
+detected branch or ticket key into a tmux paste buffer. Clipboard forwarding
+depends on the client and terminal settings.
 
 ## Display
 
@@ -60,7 +73,9 @@ and animations run locally between tmux snapshots.
 
 A Nerd Font supplies the icons and rounded tab ends. Use
 `ORBIT_PLAIN=1 ./tmux-orbit` for standard Unicode symbols or
-`ORBIT_STATIC=1 ./tmux-orbit` to disable motion. Both options can be combined.
+`ORBIT_STATIC=1 ./tmux-orbit` to disable motion. Details includes a short tail of terminal output
+when there is room. Set `ORBIT_NO_SNIPPET=1` to hide that automatic preview
+while retaining explicit terminal access. These options can be combined.
 
 The preview opens automatically at 120 popup columns. Below 100 columns,
 opening it fills the popup. A snapshot refreshes every three seconds.

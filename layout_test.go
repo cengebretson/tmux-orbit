@@ -27,7 +27,7 @@ func TestDashboardSpacing(t *testing.T) {
 			t.Fatalf("width mismatch: %s", line)
 		}
 	}
-	for _, s := range []string{"Turn duration  3m", "DEMO-7 · Risk outcome hardening", "Input required", "Response ready", "╮   ╭", "Details", "7s"} {
+	for _, s := range []string{"Turn duration  3m", "DEMO-7 · Risk outcome hardening", "Input required", "Response ready", "╮   ╭", "7s"} {
 		if !strings.Contains(rendered, s) {
 			t.Errorf("missing %s", s)
 		}
@@ -35,7 +35,7 @@ func TestDashboardSpacing(t *testing.T) {
 	if strings.Count(rendered, "Fix outcome replay") != 2 || strings.Count(rendered, "7s") != 2 || strings.Contains(rendered, "%3") || strings.Contains(rendered, "Current request") {
 		t.Error("inconsistent details")
 	}
-	if m.rowHeight() != 7 || strings.TrimSpace(strings.Split(lines[13], "│")[1]) != "" {
+	if m.rowHeight() != 6 || strings.TrimSpace(strings.Split(lines[12], "│")[1]) != "" {
 		t.Error("expected a gap between cards")
 	}
 	if t.Failed() || testing.Verbose() {

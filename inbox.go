@@ -21,7 +21,7 @@ const (
 	tabCount
 )
 
-var tabs = [tabCount]string{"Workspace", "Pending", "Active", "Snoozed", "Recent"}
+var tabs = [tabCount]string{"Workspace", "Inbox", "Active", "Snoozed", "Recent"}
 var priority = map[string]int{"input": 0, "blocked": 1, "review": 2, "done": 3}
 
 type marker struct {
@@ -158,11 +158,7 @@ func (m *model) switchView(key string) {
 	default:
 		m.tab = (m.tab + 1) % tabCount
 	}
-	if m.tab != workspace {
-		m.lastInbox = m.tab
-	}
-	m.auto = false
-	m.rebuild()
+	m.changeView(m.tab)
 }
 
 type action struct {

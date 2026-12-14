@@ -47,6 +47,9 @@ func agents(ps []pane) []row {
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
+		if a.favorite != b.favorite {
+			return a.favorite
+		}
 		if a.running != b.running {
 			return a.running
 		}
@@ -116,6 +119,8 @@ func rows(ps []pane, tab int, q string, closed map[string]bool) []row {
 }
 
 type model struct {
+	saved                                  *panelState
+	noSnippet                              bool
 	plain, static                          bool
 	frame                                  int
 	now, expires                           time.Time
@@ -137,7 +142,7 @@ type model struct {
 }
 
 func newModel(inbox bool) *model {
-	m := &model{now: time.Now(), plain: os.Getenv("ORBIT_PLAIN") == "1", static: os.Getenv("ORBIT_STATIC") == "1", closed: map[string]bool{}, auto: inbox, lastInbox: workspace}
+	m := &model{noSnippet: os.Getenv("ORBIT_NO_SNIPPET") == "1", now: time.Now(), plain: os.Getenv("ORBIT_PLAIN") == "1", static: os.Getenv("ORBIT_STATIC") == "1", closed: map[string]bool{}, auto: inbox, lastInbox: workspace}
 	if inbox {
 		m.tab = pending
 	}
@@ -255,14 +260,23 @@ type captured struct {
 func (m *model) previewCmd() tea.Cmd {
 	m.generation++
 	r := m.selected()
-	if m.preview && !m.terminal && !r.hasChildren() && r.path != "" {
-		return inspect(m.generation, r.path)
-	}
-	if !m.preview || !m.terminal || r.key == "" {
+	if !m.preview || r.key == "" {
 		return nil
 	}
 	g := m.generation
-	return func() tea.Msg {
+	var git tea.Cmd
+	if !m.terminal {
+		if r.hasChildren() {
+			return nil
+		}
+		if r.path != "" {
+			git = inspect(g, r.path)
+		}
+		if m.noSnippet || m.bodyHeight() < 12 {
+			return git
+		}
+	}
+	return tea.Batch(git, func() tea.Msg {
 		raw, err := tm("capture-pane", "-p", "-S", "-60", "-t", r.destination())
 		if err != nil {
 			return captured{g, "Terminal unavailable"}
@@ -272,7 +286,7 @@ func (m *model) previewCmd() tea.Cmd {
 			lines[i] = safe(s)
 		}
 		return captured{g, strings.Join(lines, "\n")}
-	}
+	})
 }
 
 func (m *model) Init() tea.Cmd { return tea.Batch(tick(), func() tea.Msg { return load() }) }
@@ -349,6 +363,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if v.gen == m.generation {
 			m.capture = v.text
 		}
+	case tea.MouseMsg:
+		return m, m.mouse(v)
+	case copyResult:
+		m.notice = string(v)
+		m.expires = time.Now().Add(3 * time.Second)
 	case tea.KeyMsg:
 		k := v.String()
 		if k == "ctrl+c" {
@@ -374,7 +393,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		old := m.selected().key
 		switch k {
 		case "esc":
+			if m.saved != nil {
+				m.restorePanel()
+				return m, m.previewCmd()
+			}
 			return m, tea.Quit
+		case "ctrl+f":
+			m.expand(true)
+		case "alt+1", "alt+2", "alt+3", "alt+4", "alt+5":
+			m.changeView(int(k[4] - '1'))
 		case "?":
 			m.help = true
 		case "tab", "shift+tab", "ctrl+a", "ctrl+t":
@@ -385,15 +412,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+s", "ctrl+o", "ctrl+g":
 			return m, m.act(k)
 		case "pgdown", "pgup":
-			if m.preview && !m.terminal && m.w >= 32 && m.h >= 8 {
-				h := m.bodyHeight() - 2
-				limit := len(m.details(m.panelWidth(), h)) - h
-				step := max(1, h-1)
-				if k == "pgup" {
-					step = -step
-				}
-				m.offset = max(0, min(limit, min(m.offset, limit)+step))
+			step := max(1, m.bodyHeight()-3)
+			if k == "pgup" {
+				step = -step
 			}
+			m.scroll(step)
 		case "up":
 			m.move(c.index - 1)
 		case "down":
@@ -401,9 +424,14 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "left", "right":
 			m.fold(k == "right")
 		case "ctrl+p", "f2":
+			if m.saved != nil {
+				m.restorePanel()
+				return m, m.previewCmd()
+			}
 			m.manual = true
 			m.preview = !m.preview
 		case "ctrl+y":
+			m.offset = 0
 			m.manual = true
 			m.preview = true
 			m.terminal = !m.terminal
@@ -420,7 +448,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+u":
 			c.query = ""
 		case " ":
-			c.query += " "
+			if q == "" && !v.Paste {
+				m.expand(false)
+			} else {
+				c.query += " "
+			}
 		default:
 			if v.Type == tea.KeyRunes && !v.Alt {
 				c.query += safe(string(v.Runes))

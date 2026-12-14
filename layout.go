@@ -37,7 +37,7 @@ func (m *model) bodyHeight() int {
 }
 
 func (m *model) gap() int {
-	if m.framed() && m.preview && m.w >= 100 {
+	if m.framed() && m.preview && m.w >= 100 && m.saved == nil {
 		return 3
 	}
 	return 0
@@ -45,7 +45,7 @@ func (m *model) gap() int {
 
 func (m *model) panelWidth() int {
 	w := m.innerWidth()
-	if m.w < 100 {
+	if m.w < 100 || m.saved != nil {
 		return w - 2
 	}
 	return (w-m.gap())*44/100 - 2
@@ -56,8 +56,8 @@ func (m *model) rowHeight() int {
 		return 1
 	}
 	h := m.bodyHeight()
-	if m.framed() && h >= 7*max(1, len(m.list)) {
-		return 7
+	if m.framed() && h >= 6*max(1, len(m.list)) {
+		return 6
 	}
 	if h >= 5*max(1, len(m.list)) {
 		return 5
@@ -129,26 +129,7 @@ func shortPath(s string) string {
 func (m *model) banner(w int, counts [tabCount]int, working int) []string {
 	summary := fmt.Sprintf("● %d working   ○ %d idle", working, counts[active]-working)
 	logo := paint("◉ ORBIT", mauve, mantle, true)
-	var pills []string
-	for i, name := range tabs {
-		if i != workspace {
-			name += fmt.Sprintf(" %d", counts[i])
-		}
-		bg, fg := surface, text
-		if m.tab == i {
-			bg, fg = accents[i], crust
-		}
-		left, right := "", ""
-		if !m.plain && m.framed() {
-			left = paint("", bg, mantle, false)
-			right = paint("", bg, mantle, false)
-		}
-		if w >= 94 {
-			name = m.icon(symbols[i]) + name
-		}
-		pills = append(pills, left+paint(" "+name+" ", fg, bg, i == m.tab)+right)
-	}
-	nav := strings.Join(pills, paint("  ", text, mantle, false))
+	nav, _ := m.navigation(w, counts)
 	q, fg := m.cur().query, text
 	if q == "" {
 		q = "Search sessions, projects, tasks…"
@@ -160,17 +141,22 @@ func (m *model) banner(w int, counts [tabCount]int, working int) []string {
 	}
 	search := pair(paint("  "+first(m.icon(""), "› "), blue, surface, true)+paint(q, fg, surface, false), paint(fmt.Sprintf(" %d  ", len(m.list)), muted, surface, false), searchWidth, surface)
 	if !m.framed() {
-		if l.Width(nav)+11 > w {
-			nav = pills[m.tab] + paint("  Tab ›", muted, mantle, false)
-		}
+
 		return []string{fill(logo+paint("  ", text, mantle, false)+nav, w, mantle), search, paint(strings.Repeat("─", w), edge, mantle, false)}
-	}
-	if l.Width(nav) > w {
-		nav = pills[m.tab] + paint("   Tab ›", muted, mantle, false)
 	}
 	line := func(a, b string) string { return paint(a+strings.Repeat("─", w-2)+b, edge, mantle, false) }
 	search = paint("│", edge, mantle, false) + search + paint("│", edge, mantle, false)
-	return []string{pair(logo, paint(summary, muted, mantle, false), w, mantle), fill(nav, w, mantle), line("╭", "╮"), search, line("╰", "╯"), fill("", w, mantle)}
+	right := paint(summary, muted, mantle, false)
+	total := fmt.Sprintf("%d agents", counts[active])
+	if counts[active] == 1 {
+		total = "1 agent"
+	}
+	meta := paint(total, muted, mantle, false)
+	if l.Width(nav)+l.Width(right)+2 > w {
+		meta = right
+		right = ""
+	}
+	return []string{pair(logo, meta, w, mantle), pair(nav, right, w, mantle), line("╭", "╮"), search, line("╰", "╯"), fill("", w, mantle)}
 }
 
 func (m *model) finish(lines []string, hints string) string {
@@ -199,4 +185,42 @@ func (m *model) finish(lines []string, hints string) string {
 		lines = append(lines, paint("╰"+rule+"╯", edge, mantle, false))
 	}
 	return strings.Join(lines, "\n")
+}
+
+func (m *model) navigation(w int, counts [tabCount]int) (string, []tabHit) {
+	var pills []string
+	for i, name := range tabs {
+		if i != workspace {
+			name += fmt.Sprintf(" %d", counts[i])
+		}
+		bg, fg := surface, text
+		if m.tab == i {
+			bg, fg = accents[i], crust
+		}
+		left, right := "", ""
+		if !m.plain && m.framed() {
+			left = paint("", bg, mantle, false)
+			right = paint("", bg, mantle, false)
+		}
+		if w >= 94 {
+			name = m.icon(symbols[i]) + name
+		}
+		pills = append(pills, left+paint(" "+name+" ", fg, bg, i == m.tab)+right)
+	}
+	nav := strings.Join(pills, paint("  ", text, mantle, false))
+
+	x := 0
+	if !m.framed() {
+		x = l.Width("◉ ORBIT  ")
+	}
+	if l.Width(nav)+x > w {
+		return pills[m.tab] + paint("   Tab ›", muted, mantle, false), nil
+	}
+	var hits []tabHit
+	for i, p := range pills {
+		end := x + l.Width(p)
+		hits = append(hits, tabHit{i, x, end})
+		x = end + 2
+	}
+	return nav, hits
 }

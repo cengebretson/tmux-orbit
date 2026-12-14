@@ -161,6 +161,18 @@ func (m *model) card(r row, w int, on bool) []string {
 	}
 	if on {
 		bg, rail = surface, accent
+		switch accent {
+		case green:
+			bg = "#293836"
+		case peach:
+			bg = "#3c3032"
+		case red:
+			bg = "#402c3a"
+		case blue:
+			bg = "#293654"
+		case mauve:
+			bg = "#38304c"
+		}
 	}
 	height := m.rowHeight()
 	if height == 1 {
@@ -173,19 +185,34 @@ func (m *model) card(r row, w int, on bool) []string {
 		}
 		right = ansi.Truncate(right, w-10, "…")
 		left = " " + ansi.Truncate(left, w-l.Width(right)-6, "…") + " "
-		return border(a+"─") + paint(left, fg, bg, a == "╭") + border(strings.Repeat("─", w-l.Width(left)-l.Width(right)-4)) + paint(right, accent, bg, true) + border("─"+b)
+		stampColor := accent
+		if a == "╰" {
+			stampColor = muted
+		}
+		return border(a+"─") + paint(left, fg, bg, a == "╭") + border(strings.Repeat("─", w-l.Width(left)-l.Width(right)-4)) + paint(right, stampColor, bg, a == "╭") + border("─"+b)
 	}
 	mid := func(s, fg string, bold bool) string {
 		return border("│") + fill(paint("  "+s, fg, bg, bold), w-2, bg) + border("│")
 	}
-	lines := []string{cap("╭", "╮", m.identity(p), status, text)}
-	if height == 7 {
+	identity, fg := m.identity(p), text
+	switch p.agent {
+	case "Codex":
+		fg = blue
+	case "Claude":
+		fg = peach
+	}
+	if p.favorite {
+		identity = "★ " + identity
+	}
+	lines := []string{cap("╭", "╮", identity, status, fg)}
+	if height == 6 {
 		lines = append(lines, mid("", text, false))
 	}
-	lines = append(lines, mid(title, text, true), mid(note, muted, false))
-	if height == 7 {
-		lines = append(lines, mid("", text, false))
+	titleLine := mid(title, text, true)
+	if key := ticketKey.FindString(title); key != "" && l.Width(title) <= w-4 {
+		titleLine = border("│") + fill(paint("  "+key, blue, bg, true)+paint(strings.TrimPrefix(title, key), text, bg, true), w-2, bg) + border("│")
 	}
+	lines = append(lines, titleLine, mid(note, muted, false))
 	lines = append(lines, cap("╰", "╯", m.icon("󰉋")+p.location(), stamp, muted))
 	if height > 4 {
 		lines = append(lines, fill("", w, base))
@@ -200,11 +227,11 @@ func (m *model) details(w, h int) []string {
 	heading := func(s string) {
 		color, icon := mauve, "󰋚"
 		switch s {
-		case "Task":
+		case "Terminal · Ctrl-F":
 			color, icon = blue, "󰄬"
 		case "Directory":
 			color, icon = peach, "󰉋"
-		case "Git":
+		case "Git & directory":
 			color, icon = green, "󰊢"
 		}
 		add("", text, false)
@@ -221,9 +248,7 @@ func (m *model) details(w, h int) []string {
 		add("", text, false)
 		add("No selection", muted, false)
 	} else if m.terminal {
-		add("", text, false)
-		capture := strings.Split(first(m.capture, "Reading pane…"), "\n")
-		for _, line := range capture[max(0, len(capture)-h+len(lines)):] {
+		for _, line := range strings.Split(first(m.capture, "Reading pane…"), "\n") {
 			add(line, text, false)
 		}
 	} else if r.hasChildren() {
@@ -249,38 +274,21 @@ func (m *model) details(w, h int) []string {
 			add(line, muted, false)
 		}
 	} else {
-		add("", text, false)
-		add(m.identity(r.pane), blue, true)
-		if r.claimed || r.running || r.state != "" {
-			label, stamp, color := m.badge(r.pane)
-			add(strings.TrimSpace(label+"  "+stamp), color, false)
-			if r.running && r.state != "" && r.started > 0 {
-				add("Turn duration  "+m.elapsed(r.started), muted, false)
-			}
-		}
 		add(r.location(), muted, false)
-		if m.tab == recent {
-			heading("Cleared · " + m.elapsed(r.clear.at) + " ago")
-			wrap(r.clear.state + "  " + readable(r.clear.reason))
+		if r.running && r.state != "" && r.started > 0 {
+			add("Turn duration  "+m.elapsed(r.started), muted, false)
 		}
-		wrap(r.requestReason())
-		if r.project+r.task+r.activity != "" {
-			heading("Task")
-			wrap(projectName(r.project))
-			wrap(r.task)
+		if m.tab == recent {
+			add("Cleared "+m.elapsed(r.clear.at)+" ago · "+r.clear.state, muted, true)
+			wrap(readable(r.clear.reason))
+		}
+		wrap(projectName(r.project))
+		wrap(r.task)
+		if r.activity != r.task {
 			wrap(r.activity)
 		}
-		if r.path != "" {
-			heading("Directory")
-			wrap(shortPath(r.path))
-		}
-		if m.repo.root != "" {
-			heading("Git")
-			wrap("Worktree  " + m.repo.root)
-			wrap("Branch    " + m.repo.branch)
-		}
-		if r.cachedPR != "" {
-			wrap("PR / CI   " + r.cachedPR)
+		if reason := r.requestReason(); reason != r.task && reason != r.activity {
+			wrap(reason)
 		}
 		if len(r.events) > 0 {
 			heading("Timeline")
@@ -295,6 +303,23 @@ func (m *model) details(w, h int) []string {
 				label += fmt.Sprintf(" ×%d", e.count)
 			}
 			add(fmt.Sprintf("%s %4s  %s", edge, m.elapsed(e.at), label), hue(pane{state: e.kind}), false)
+		}
+		if r.path != "" || m.repo.root != "" || r.cachedPR != "" {
+			heading("Git & directory")
+			if m.repo.root != "" {
+				wrap(m.repo.root + "  ·  " + m.repo.branch)
+			}
+			wrap(shortPath(r.path))
+			if r.cachedPR != "" {
+				wrap("PR / CI   " + r.cachedPR)
+			}
+		}
+		if !m.noSnippet && m.capture != "" && h-len(lines) >= 4 {
+			heading("Terminal · Ctrl-F")
+			tail := strings.Split(m.capture, "\n")
+			for _, line := range tail[max(0, len(tail)-min(4, h-len(lines))):] {
+				add(line, muted, false)
+			}
 		}
 	}
 	for len(lines) < h {
@@ -317,10 +342,7 @@ func (m *model) View() string {
 	}
 	counts := [tabCount]int{0, len(inboxRows(m.ps, pending)), len(a), len(inboxRows(m.ps, snoozed)), len(inboxRows(m.ps, recent))}
 	lines := m.banner(w, counts, working)
-	left := w
-	if m.preview {
-		left = w - m.panelWidth() - 2 - m.gap()
-	}
+	left := m.leftWidth()
 	var body []string
 	if left > 0 {
 		for i := m.cur().top; i < len(m.list) && len(body)+m.rowHeight() <= h; i++ {
@@ -361,6 +383,7 @@ func (m *model) View() string {
 			body = append(body, fill(paint("  "+msg, muted, base, false), left, base))
 		}
 	}
+	body = m.workingRows(body, left, h, a)
 	for len(body) < h {
 		body = append(body, fill("", left, base))
 	}
@@ -369,21 +392,35 @@ func (m *model) View() string {
 		for i := range body {
 			body[i] += fill("", m.gap(), mantle)
 		}
-		title := " Details "
+		title := "Details"
+		color := mauve
+		r := m.selected()
 		if m.terminal {
-			title = " Terminal "
+			title = "Terminal · Ctrl-F"
+		} else if r.key != "" && !r.hasChildren() {
+			title = m.identity(r.pane)
+			if r.claimed || r.running || r.state != "" {
+				label, stamp, c := m.badge(r.pane)
+				title += "   " + strings.TrimSpace(label+"  "+stamp)
+				color = c
+			}
 		}
-		body[0] += paint("╭─"+title+strings.Repeat("─", panelWidth-1-l.Width(title))+"╮", mauve, crust, true)
+		title = " " + ansi.Truncate(title, panelWidth-4, "…") + " "
+		body[0] += paint("╭─"+title+strings.Repeat("─", panelWidth-1-l.Width(title))+"╮", color, crust, true)
 		rail := paint("│", edge, crust, false)
 		details := m.details(panelWidth, h-2)
-		start := min(m.offset, len(details)-(h-2))
+		limit := len(details) - (h - 2)
+		start := min(m.offset, limit)
+		if m.terminal {
+			start = limit - start
+		}
 		for i, line := range details[start : start+h-2] {
 			body[i+1] += rail + line + rail
 		}
-		body[h-1] += paint("╰"+strings.Repeat("─", panelWidth)+"╯", edge, crust, false)
+		body[h-1] += m.panelBorder(panelWidth, h-2, start, len(details))
 	}
 	if m.help {
-		keys := []string{"Orbit  /  Keys", "↑ ↓  Select    Enter  Jump", "← →  Collapse / expand", "Tab or Ctrl-A  Switch view", "Ctrl-K  Action palette", "Ctrl-N  New / split", "Ctrl-R  Rename", "Ctrl-D  Detach all clients", "Ctrl-X  Kill selected target", "Ctrl-T  Active", "Ctrl-G  Acknowledge", "Ctrl-S  Snooze", "Ctrl-O  Resume", "Ctrl-U  Clear query", "Ctrl-P or F2  Preview", "Ctrl-Y  Terminal / details", "PgUp / PgDn  Scroll details", "Esc  Close   ·   Ctrl-C  Quit"}
+		keys := []string{"Orbit  /  Keys", "↑ ↓  Select    Enter  Jump", "← →  Collapse / expand", "Tab or Ctrl-A  Switch view", "Ctrl-K  Action palette", "Ctrl-N  New / split", "Ctrl-R  Rename", "Ctrl-D  Detach all clients", "Ctrl-X  Kill selected target", "Alt-1…5  Select view", "Space  Expand details", "Ctrl-F  Full terminal", "Ctrl-T  Active", "Ctrl-G  Acknowledge", "Ctrl-S  Snooze", "Ctrl-O  Resume", "Ctrl-U  Clear query", "Ctrl-P or F2  Preview", "Ctrl-Y  Terminal / details", "PgUp / PgDn  Scroll details", "Esc  Close   ·   Ctrl-C  Quit"}
 		for i := range body {
 			v := ""
 			if i < len(keys) {
@@ -408,6 +445,9 @@ func (m *model) View() string {
 		hints = " Enter Jump   ^G Ack   ^S Snooze   ^P Panel   ^K Actions   ? Help"
 	case snoozed:
 		hints = " Enter Jump   ^O Resume   ^G Ack   ^P Panel   ^K Actions   ? Help"
+	}
+	if m.saved != nil {
+		hints = " Esc Back   ^Y Mode   PgUp Scroll   Enter Jump"
 	}
 	if m.overlay != nil {
 		hints = " y Confirm   n / Esc Cancel"

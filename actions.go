@@ -96,6 +96,24 @@ func (m *model) choices() []choice {
 	if r.kind == session {
 		opts = append(opts, choice{"ctrl+d", "Detach all clients"})
 	}
+	if !r.hasChildren() {
+		if r.running || r.claimed {
+			label := "Pin in Active"
+			if r.favorite {
+				label = "Unpin in Active"
+			}
+			opts = append(opts, choice{"favorite", label})
+		}
+		if r.path != "" {
+			opts = append(opts, choice{"copy-path", "Copy directory"})
+		}
+		if m.repo.branch != "" && m.repo.branch != "Detached HEAD" {
+			opts = append(opts, choice{"copy-branch", "Copy branch"})
+		}
+		if ticketKey.MatchString(r.project) {
+			opts = append(opts, choice{"copy-ticket", "Copy ticket key"})
+		}
+	}
 	return append(opts, choice{"ctrl+x", "Kill " + r.level()})
 }
 func (m *model) openAction(key string) {
@@ -160,6 +178,8 @@ func (m *model) dialogKey(v tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.overlay = nil
 			key := d.options[d.index].key
 			switch key {
+			case "favorite", "copy-path", "copy-branch", "copy-ticket":
+				return m, m.extraAction(key)
 			case "enter":
 				return m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 			case "ctrl+p":
