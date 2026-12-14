@@ -1,0 +1,352 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	l "github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+)
+
+const (
+	base    = "#1e1e2e"
+	mantle  = "#181825"
+	crust   = "#11111b"
+	surface = "#313244"
+	blue    = "#89b4fa"
+	text    = "#cdd6f4"
+	muted   = "#a6adc8"
+	green   = "#a6e3a1"
+	peach   = "#fab387"
+	red     = "#f38ba8"
+	mauve   = "#cba6f7"
+	edge    = "#585b70"
+)
+
+func paint(s, fg, bg string, bold bool) string {
+	return l.NewStyle().Foreground(l.Color(fg)).Background(l.Color(bg)).Bold(bold).Render(s)
+}
+
+func fill(s string, w int, bg string) string {
+	if w <= 0 {
+		return ""
+	}
+	s = ansi.Truncate(s, w, "…")
+	return s + paint(strings.Repeat(" ", max(0, w-l.Width(s))), text, bg, false)
+}
+
+func pair(a, b string, w int, bg string) string {
+	if l.Width(b)+6 > w {
+		return fill(a, w, bg)
+	}
+	return fill(a, w-l.Width(b), bg) + b
+}
+
+func first(xs ...string) string {
+	for _, x := range xs {
+		if x != "" {
+			return x
+		}
+	}
+	return ""
+}
+
+func hue(p pane) string {
+	switch p.status() {
+	case "Input required":
+		return peach
+	case "Blocked":
+		return red
+	case "Review":
+		return mauve
+	case "Done":
+		return green
+	case "Working":
+		return blue
+	}
+	return muted
+}
+
+func age(p pane) string {
+	if !p.running || p.started <= 0 {
+		return ""
+	}
+	d := max(int64(0), time.Now().Unix()-p.started)
+	if d < 60 {
+		return fmt.Sprintf(" %ds", d)
+	}
+	if d < 3600 {
+		return fmt.Sprintf(" %dm", d/60)
+	}
+	return fmt.Sprintf(" %dh", d/3600)
+}
+
+func (m *model) bodyHeight() int { return max(1, m.h-5) }
+
+func (m *model) rowHeight() int {
+	if m.tab == 1 && m.w >= 80 && m.h >= 14 {
+		return 4
+	}
+	return 1
+}
+
+func (m *model) tree(r row, w int, selected bool) string {
+	bg, fg := base, text
+	if selected {
+		bg = surface
+		fg = blue
+	}
+	arrow := "▾"
+	if m.closed[r.key] && m.cur().query == "" {
+		arrow = "▸"
+	}
+	left, right := "", ""
+	switch r.kind {
+	case session:
+		left = " " + arrow + "  " + r.sname
+		right = fmt.Sprintf("%d windows", r.count)
+		if r.count == 1 {
+			right = "1 window"
+		}
+	case window:
+		if r.single {
+			arrow = "─"
+		}
+		left = "   " + arrow + "  " + r.index + "  " + r.wname
+		if !r.single {
+			right = fmt.Sprintf("%d panes", r.count)
+		}
+	case leaf:
+		branch := "├─"
+		if r.last {
+			branch = "╰─"
+		}
+		left = "      " + branch + " " + r.number + "  " + first(r.label, r.command)
+	}
+	color := muted
+	if !r.hasChildren() {
+		if r.running || r.claimed || r.state != "" {
+			right = r.agent + " · " + r.status()
+			color = hue(r.pane)
+		} else if r.single {
+			right = r.command
+		}
+	}
+	return pair(paint(left, fg, bg, selected || r.kind == session), paint(right+"  ", color, bg, false), w, bg)
+}
+
+func (m *model) card(r row, w int, on bool) []string {
+	p := r.pane
+	bg := base
+	accent := hue(p)
+	if on {
+		bg = surface
+	}
+	status := "● " + p.status() + age(p)
+	title := first(p.project, p.task, p.wname)
+	note := first(p.task, p.activity)
+	if title == note {
+		note = p.location()
+	} else if note == "" {
+		note = p.command
+	}
+	if m.rowHeight() == 1 {
+		return []string{pair(paint(" "+p.agent+"  "+title, text, bg, on), paint(status+" ", accent, bg, false), w, bg)}
+	}
+	name := paint(" "+p.agent+" ", text, bg, true)
+	badge := paint(" "+status+" ", accent, bg, true)
+	top := pair(name, badge, w, bg)
+	bottom := fill(paint(" "+p.location(), muted, bg, false), w, bg)
+	if on {
+		border := func(s string) string { return paint(s, accent, bg, false) }
+		top = border("╭─") + name + border(strings.Repeat("─", max(0, w-l.Width(name)-l.Width(badge)-4))) + badge + border("─╮")
+		loc := paint(" "+ansi.Truncate(p.location(), w-6, "…")+" ", muted, bg, false)
+		bottom = border("╰─") + loc + border(strings.Repeat("─", max(0, w-l.Width(loc)-3))+"╯")
+	}
+	mid := func(s, fg string, bold bool) string {
+		bar := " "
+		if on {
+			bar = "│"
+		}
+		return paint(bar, accent, bg, false) + fill(paint(" "+s, fg, bg, bold), w-2, bg) + paint(bar, accent, bg, false)
+	}
+	return []string{fill(top, w, bg), mid(title, text, true), mid(note, muted, false), bottom}
+}
+
+func (m *model) details(w, h int) []string {
+	r := m.selected()
+	var lines []string
+	add := func(s, c string, b bool) { lines = append(lines, fill(paint("  "+s, c, crust, b), w, crust)) }
+	heading := func(s string) { add("", text, false); add(s+"  ─────", mauve, true) }
+	wrap := func(s string) {
+		if s != "" {
+			for _, line := range strings.Split(ansi.Hardwrap(s, w-4, true), "\n") {
+				add(line, text, false)
+			}
+		}
+	}
+	if r.key == "" {
+		add("", text, false)
+		add("No selection", muted, false)
+	} else if m.terminal {
+		add("", text, false)
+		capture := strings.Split(first(m.capture, "Reading pane…"), "\n")
+		for _, line := range capture[max(0, len(capture)-h+len(lines)):] {
+			add(line, text, false)
+		}
+	} else if r.hasChildren() {
+		title := r.sname
+		if r.kind == window {
+			title += " / " + r.wname
+		}
+		heading(title)
+		prev := ""
+		for _, p := range m.ps {
+			if p.session != r.session || r.kind == window && p.window != r.window {
+				continue
+			}
+			if p.window != prev {
+				add("", text, false)
+				add(p.index+"  "+p.wname, blue, true)
+				prev = p.window
+			}
+			line := "  " + p.id + "  " + p.command
+			if p.claimed || p.running || p.state != "" {
+				line += "  ·  " + p.status()
+			}
+			add(line, muted, false)
+		}
+	} else {
+		add("", text, false)
+		add(r.agent, blue, true)
+		if r.claimed || r.running || r.state != "" {
+			add("● "+r.status()+age(r.pane), hue(r.pane), false)
+		}
+		add(r.location(), muted, false)
+		if r.project+r.task+r.activity != "" {
+			heading("Task")
+			wrap(r.project)
+			wrap(r.task)
+			wrap(r.activity)
+		}
+		heading("Directory")
+		wrap(r.path)
+	}
+	for len(lines) < h {
+		add("", text, false)
+	}
+	return lines
+}
+
+func (m *model) panelWidth() int {
+	if m.w < 100 {
+		return m.w - 2
+	}
+	return m.w - m.w*56/100 - 2
+}
+
+func (m *model) View() string {
+	if m.w < 32 || m.h < 8 {
+		return ansi.Truncate("Orbit · enlarge terminal", m.w, "")
+	}
+	w, h := m.w, m.bodyHeight()
+	a := agents(m.ps)
+	working := 0
+	for _, r := range a {
+		if r.running {
+			working++
+		}
+	}
+	tab := func(i int, label string) string {
+		if m.tab == i {
+			return paint(" "+label+" ", crust, blue, true)
+		}
+		return paint(" "+label+" ", text, mantle, false)
+	}
+	header := paint(" ◉ ORBIT  ", mauve, mantle, true) + tab(0, "Workspace") + tab(1, fmt.Sprintf("Active %d", len(a)))
+	top := pair(header, paint(fmt.Sprintf("● %d working   ○ %d idle  ", working, len(a)-working), muted, mantle, false), w, mantle)
+	if w < 63 {
+		top = fill(header, w, mantle)
+	}
+	q := m.cur().query
+	fg := text
+	if q == "" {
+		q = "Search sessions, projects, tasks…"
+		fg = muted
+	}
+	search := pair(paint("  › ", blue, surface, true)+paint(q, fg, surface, false), paint(fmt.Sprintf(" %d  ", len(m.list)), muted, surface, false), w, surface)
+	lines := []string{top, search, paint(strings.Repeat("─", w), edge, mantle, false)}
+	left := w
+	if m.preview {
+		left = w - m.panelWidth() - 2
+	}
+	var body []string
+	if left > 0 {
+		for i := m.cur().top; i < len(m.list) && len(body)+m.rowHeight() <= h; i++ {
+			r := m.list[i]
+			on := i == m.cur().index
+			if m.tab == 0 {
+				body = append(body, m.tree(r, left, on))
+			} else {
+				body = append(body, m.card(r, left, on)...)
+			}
+		}
+		if len(body) == 0 {
+			msg := "No matching items · Ctrl-U clears search"
+			if !m.ready {
+				msg = "Loading workspace…"
+			} else if m.cur().query == "" {
+				msg = "No visible sessions"
+				if m.tab == 1 {
+					msg = "No tracked agents · Ctrl-A opens Workspace"
+				}
+			}
+			body = append(body, fill(paint("  "+msg, muted, base, false), left, base))
+		}
+	}
+	for len(body) < h {
+		body = append(body, fill("", left, base))
+	}
+	if m.preview {
+		panelWidth := w - left - 2
+		title := " Details "
+		if m.terminal {
+			title = " Terminal "
+		}
+		body[0] += paint("╭─"+title+strings.Repeat("─", panelWidth-1-l.Width(title))+"╮", mauve, crust, true)
+		rail := paint("│", edge, crust, false)
+		details := m.details(panelWidth, h-2)
+		start := min(m.offset, len(details)-(h-2))
+		for i, line := range details[start : start+h-2] {
+			body[i+1] += rail + line + rail
+		}
+		body[h-1] += paint("╰"+strings.Repeat("─", panelWidth)+"╯", edge, crust, false)
+	}
+	if m.help {
+		keys := []string{"Orbit  /  Keys", "↑ ↓  Select    Enter  Jump", "← →  Collapse / expand", "Tab or Ctrl-A  Switch view", "Ctrl-T  Active", "Ctrl-U  Clear query", "Ctrl-P or F2  Preview", "Ctrl-Y  Terminal / details", "PgUp / PgDn  Scroll details", "Esc  Close   ·   Ctrl-C  Quit"}
+		for i := range body {
+			v := ""
+			if i < len(keys) {
+				v = keys[i]
+			}
+			body[i] = fill(paint("  "+v, text, crust, i == 0), w, crust)
+		}
+	}
+	lines = append(lines, body...)
+	hints := " Enter Jump   Tab View   ^P Preview   ^Y Terminal   ? Help   Esc Close"
+	if w < 75 {
+		hints = " ↵ Jump  Tab View  ^P Panel  ? Help"
+	}
+	if left == 0 {
+		hints = " ^P Back   ^Y Mode   ↑↓ Select   Enter Jump"
+	}
+	if m.help {
+		hints = " Press any key to return"
+	}
+	if m.err != nil {
+		hints = " Refresh failed · jump disabled · retrying"
+	}
+	lines = append(lines, paint(strings.Repeat("─", w), edge, mantle, false), fill(paint(hints, green, mantle, false), w, mantle))
+	return strings.Join(lines, "\n")
+}

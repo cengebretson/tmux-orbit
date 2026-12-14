@@ -1,0 +1,368 @@
+package main
+
+import (
+	"sort"
+	"strings"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/sahilm/fuzzy"
+)
+
+const (
+	session = iota
+	window
+	leaf
+)
+
+type row struct {
+	pane
+	key, parent  string
+	kind, count  int
+	single, last bool
+}
+
+func (r row) hasChildren() bool { return r.kind == session || r.kind == window && !r.single }
+
+func (r row) destination() string {
+	if r.kind == session {
+		return r.session + ":"
+	}
+	if r.kind == window {
+		return r.session + ":" + r.window
+	}
+	return r.target()
+}
+
+func agents(ps []pane) []row {
+	seen := map[string]bool{}
+	var out []row
+	for _, p := range ps {
+		if seen[p.id] || (!p.claimed && !p.running) {
+			continue
+		}
+		seen[p.id] = true
+		out = append(out, row{pane: p, key: p.id, kind: leaf})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.running != b.running {
+			return a.running
+		}
+		return a.started > b.started
+	})
+	return out
+}
+
+type cursor struct {
+	query      string
+	index, top int
+	key        string
+}
+
+func rows(ps []pane, active bool, q string, closed map[string]bool) []row {
+	var out []row
+	matches := func(p pane) bool {
+		if q == "" {
+			return true
+		}
+		s := strings.Join([]string{p.sname, p.wname, p.label, p.command, p.agent, p.path, p.task, p.project, p.activity, p.id}, " ")
+		return len(fuzzy.Find(q, []string{s})) > 0
+	}
+	if active {
+		for _, r := range agents(ps) {
+			if matches(r.pane) {
+				out = append(out, r)
+			}
+		}
+		return out
+	}
+	counts := map[string]int{}
+	for _, p := range ps {
+		counts[p.session+":"+p.window]++
+	}
+	si := -1
+	lastWindow := ""
+	for _, p := range ps {
+		if !matches(p) {
+			continue
+		}
+		wk := p.session + ":" + p.window
+		if si < 0 || out[si].key != p.session {
+			si = len(out)
+			out = append(out, row{pane: p, key: p.session, kind: session})
+		}
+		if lastWindow != wk {
+			lastWindow = wk
+			out[si].count++
+			if q == "" && closed[p.session] {
+				continue
+			}
+
+			out = append(out, row{pane: p, key: wk, parent: p.session, kind: window, count: counts[wk], single: counts[wk] == 1})
+		}
+		if q == "" && closed[p.session] {
+			continue
+		}
+		if counts[wk] > 1 && (q != "" || !closed[wk]) {
+			out = append(out, row{pane: p, key: p.target(), parent: wk, kind: leaf})
+		}
+	}
+	for i := range out {
+		out[i].last = i == len(out)-1 || out[i+1].parent != out[i].parent
+	}
+	return out
+}
+
+type model struct {
+	ps                                     []pane
+	list                                   []row
+	views                                  [2]cursor
+	tab, w, h                              int
+	closed                                 map[string]bool
+	preview, manual, terminal, help, ready bool
+	err                                    error
+	jump, capture                          string
+	generation, offset                     int
+}
+
+func newModel(active bool) *model {
+	m := &model{closed: map[string]bool{}}
+	if active {
+		m.tab = 1
+	}
+	return m
+}
+
+func (m *model) cur() *cursor { return &m.views[m.tab] }
+
+func (m *model) selected() row {
+	if len(m.list) == 0 {
+		return row{}
+	}
+	return m.list[m.cur().index]
+}
+
+func (m *model) move(i int) {
+	c := m.cur()
+	c.index = max(0, min(i, len(m.list)-1))
+	c.key = m.selected().key
+	capacity := max(1, m.bodyHeight()/m.rowHeight())
+	c.top = max(0, min(c.top, len(m.list)-capacity))
+	if c.index < c.top {
+		c.top = c.index
+	}
+	if c.index >= c.top+capacity {
+		c.top = c.index - capacity + 1
+	}
+}
+
+func (m *model) rebuild() {
+	c := m.cur()
+	m.list = rows(m.ps, m.tab == 1, c.query, m.closed)
+	for i, r := range m.list {
+		if r.key == c.key {
+			m.move(i)
+			return
+		}
+	}
+	i := c.index
+	if c.key == "" && c.query != "" {
+		// Keep the tree ordered while focusing the strongest destination.
+		best := -1
+		q := strings.ToLower(c.query)
+		for j, r := range m.list {
+			score := 0
+			if !r.hasChildren() {
+				score = 1
+			}
+			name := r.sname
+			if r.kind == window {
+				name = r.wname
+			} else if r.kind == leaf {
+				name = r.label
+			}
+			if strings.EqualFold(name, q) {
+				score = 5
+			} else if !r.hasChildren() {
+				for _, value := range []string{r.sname, r.wname, r.label, r.project, r.task, r.command, r.agent} {
+					if value != "" && strings.HasPrefix(q, strings.ToLower(value)) {
+						score = 3
+						break
+					}
+					if strings.Contains(strings.ToLower(value), q) {
+						score = 2
+					}
+				}
+			}
+			if score > best {
+				i = j
+				best = score
+			}
+		}
+	}
+	m.move(i)
+}
+
+func (m *model) fold(right bool) {
+	r := m.selected()
+	if r.key == "" {
+		return
+	}
+	if right {
+		if !r.hasChildren() {
+			return
+		}
+		if m.closed[r.key] && m.cur().query == "" {
+			delete(m.closed, r.key)
+			m.rebuild()
+		} else {
+			m.move(m.cur().index + 1)
+		}
+	} else if r.hasChildren() && !m.closed[r.key] && m.cur().query == "" {
+		m.closed[r.key] = true
+		m.rebuild()
+	} else {
+		for i, v := range m.list {
+			if v.key == r.parent {
+				m.move(i)
+				break
+			}
+		}
+	}
+}
+
+type refresh struct{}
+type captured struct {
+	gen  int
+	text string
+}
+
+func (m *model) previewCmd() tea.Cmd {
+	m.generation++
+	r := m.selected()
+	if !m.preview || !m.terminal || r.key == "" {
+		return nil
+	}
+	g := m.generation
+	return func() tea.Msg {
+		raw, err := tm("capture-pane", "-p", "-S", "-60", "-t", r.destination())
+		if err != nil {
+			return captured{g, "Terminal unavailable"}
+		}
+		lines := strings.Split(strings.TrimRight(raw, "\n"), "\n")
+		for i, s := range lines {
+			lines[i] = safe(s)
+		}
+		return captured{g, strings.Join(lines, "\n")}
+	}
+}
+
+func (m *model) Init() tea.Cmd { return load }
+
+func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch v := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.w, m.h = v.Width, v.Height
+		if !m.manual {
+			m.preview = m.w >= 120
+		}
+		m.move(m.cur().index)
+		return m, m.previewCmd()
+	case refresh:
+		return m, load
+	case snapshot:
+		prev := m.selected().key
+		m.ready = true
+		m.err = v.err
+		if v.err == nil {
+			m.ps = v.panes
+			m.rebuild()
+		}
+		if prev != m.selected().key {
+			m.offset = 0
+			m.capture = ""
+		}
+		return m, tea.Batch(tea.Tick(3*time.Second, func(time.Time) tea.Msg { return refresh{} }), m.previewCmd())
+	case captured:
+		if v.gen == m.generation {
+			m.capture = v.text
+		}
+	case tea.KeyMsg:
+		k := v.String()
+		if k == "ctrl+c" {
+			return m, tea.Quit
+		}
+		if m.help {
+			m.help = false
+			return m, nil
+		}
+		c := m.cur()
+		q := c.query
+		old := m.selected().key
+		switch k {
+		case "esc":
+			return m, tea.Quit
+		case "?":
+			m.help = true
+		case "tab", "shift+tab", "ctrl+a", "ctrl+t":
+			m.tab = 1 - m.tab
+			if k == "ctrl+t" {
+				m.tab = 1
+			}
+			m.rebuild()
+		case "pgdown", "pgup":
+			if m.preview && !m.terminal && m.w >= 32 && m.h >= 8 {
+				h := m.bodyHeight() - 2
+				limit := len(m.details(m.panelWidth(), h)) - h
+				step := max(1, h-1)
+				if k == "pgup" {
+					step = -step
+				}
+				m.offset = max(0, min(limit, min(m.offset, limit)+step))
+			}
+		case "up":
+			m.move(c.index - 1)
+		case "down":
+			m.move(c.index + 1)
+		case "left", "right":
+			m.fold(k == "right")
+		case "ctrl+p", "f2":
+			m.manual = true
+			m.preview = !m.preview
+		case "ctrl+y":
+			m.manual = true
+			m.preview = true
+			m.terminal = !m.terminal
+		case "enter":
+			if m.err == nil && old != "" {
+				m.jump = m.selected().destination()
+				return m, tea.Quit
+			}
+		case "backspace", "ctrl+h":
+			if q != "" {
+				rs := []rune(q)
+				c.query = string(rs[:len(rs)-1])
+			}
+		case "ctrl+u":
+			c.query = ""
+		case " ":
+			c.query += " "
+		default:
+			if v.Type == tea.KeyRunes && !v.Alt {
+				c.query += safe(string(v.Runes))
+			}
+		}
+		if c.query != q {
+			c.index = 0
+			c.key = ""
+			m.rebuild()
+		}
+		if old != m.selected().key {
+			m.offset = 0
+			m.capture = ""
+		}
+		return m, m.previewCmd()
+	}
+	return m, nil
+}

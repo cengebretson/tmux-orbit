@@ -1,0 +1,185 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+)
+
+func tm(args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "tmux", args...).Output()
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if err != nil {
+		return "", fmt.Errorf("tmux %s failed: %w", args[0], err)
+	}
+	return strings.TrimSuffix(string(out), "\n"), nil
+}
+
+func main() {
+	inbox := flag.Bool("inbox", false, "start on Active")
+	client := flag.String("client", "", "initiating client name for tmux bindings")
+	ui := flag.Bool("ui", false, "render inside an existing popup")
+	flag.Parse()
+	if err := run(*inbox, *client, *ui); err != nil {
+		fmt.Fprintln(os.Stderr, "orbit:", err)
+		os.Exit(1)
+	}
+}
+
+func run(inbox bool, client string, ui bool) error {
+	if client == "" {
+		var err error
+		client, err = tm("display-message", "-p", "#{client_name}")
+		if err != nil || client == "" {
+			return errors.New("launch from an attached tmux client")
+		}
+	}
+	if !ui {
+		exe, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		args := []string{"display-popup", "-c", client, "-E", "-B", "-w", "94%", "-h", "90%", exe, "--ui", "--client", client}
+		if inbox {
+			args = append(args, "--inbox")
+		}
+		cmd := exec.Command("tmux", args...)
+		cmd.Stderr = os.Stderr
+		return cmd.Run()
+	}
+	m := newModel(inbox)
+	if _, err := tea.NewProgram(m, tea.WithAltScreen()).Run(); err != nil {
+		return err
+	}
+	if m.jump != "" {
+		_, err := tm("switch-client", "-c", client, "-t", m.jump)
+		return err
+	}
+	return nil
+}
+
+type pane struct {
+	session, window, id                                  string
+	sname, wname, index, number, label                   string
+	command, path, project, task, activity, state, agent string
+	running, claimed                                     bool
+	attached, started                                    int64
+}
+
+func (p pane) target() string { return p.session + ":" + p.window + "." + p.id }
+
+func (p pane) location() string { return p.sname + " / " + p.wname + " · " + p.id }
+
+func (p pane) status() string {
+	switch p.state {
+	case "input":
+		return "Input required"
+	case "blocked":
+		return "Blocked"
+	case "review":
+		return "Review"
+	case "done":
+		return "Done"
+	}
+	if p.running {
+		return "Working"
+	}
+	return "Idle"
+}
+
+func safe(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, ansi.Strip(s))
+}
+
+var ids = regexp.MustCompile("^[0-9]+$")
+
+func validID(s string, prefix byte) bool {
+	return len(s) > 1 && s[0] == prefix && ids.MatchString(s[1:])
+}
+
+func num(s string) int64 { n, _ := strconv.ParseInt(s, 10, 64); return n }
+
+var fields = []string{"session_id", "window_id", "pane_id", "session_name", "window_name", "window_index", "pane_index", "pane_current_command", "pane_current_path", "@agent_pane_context_project", "@agent_pane_summary", "@agent_pane_activity", "@agent_pane_attention", "@agent_pane_owner", "@agent_pane_context_active", "session_last_attached", "@agent_pane_context_updated_at", "@agent_pane_snooze_until", "@pane_name"}
+
+func parse(raw string) []pane {
+	var panes []pane
+	for _, line := range strings.Split(raw, "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) != len(fields) || !validID(f[0], '$') || !validID(f[1], '@') || !validID(f[2], '%') {
+			continue
+		}
+		for i := range f {
+			f[i] = safe(f[i])
+		}
+		p := pane{
+			session: f[0], window: f[1], id: f[2], sname: f[3], wname: f[4],
+			index: f[5], number: f[6], command: f[7], path: f[8], project: f[9],
+			task: f[10], activity: f[11], state: f[12], claimed: f[13] != "",
+			running: f[14] == "1", attached: num(f[15]), started: num(f[16]), label: f[18],
+		}
+		if f[17] != "" {
+			p.state = ""
+		}
+		p.agent = strings.TrimSuffix(p.command, ".exe")
+		switch {
+		case strings.HasPrefix(f[13], "claude-") || p.agent == "claude":
+			p.agent = "Claude"
+		case strings.HasPrefix(f[13], "codex-") || p.agent == "codex":
+			p.agent = "Codex"
+		}
+		panes = append(panes, p)
+	}
+	sort.SliceStable(panes, func(i, j int) bool {
+		a, b := panes[i], panes[j]
+		if a.attached != b.attached {
+			return a.attached > b.attached
+		}
+		if a.session != b.session {
+			return a.session < b.session
+		}
+		if a.window != b.window {
+			return num(a.index) < num(b.index)
+		}
+		return num(a.number) < num(b.number)
+	})
+	return panes
+}
+
+type snapshot struct {
+	panes []pane
+	err   error
+}
+
+func load() tea.Msg {
+	exclude, err := tm("show-options", "-gqv", "@fzf_pane_switch_exclude-sessions")
+	if err != nil {
+		return snapshot{err: err}
+	}
+	args := []string{"list-panes", "-a", "-F", "#{" + strings.Join(fields, "}\t#{") + "}"}
+	if exclude != "" {
+		args = append(args, "-f", "#{?#{m:"+exclude+",#{session_name}},0,1}")
+	}
+	raw, err := tm(args...)
+	return snapshot{parse(raw), err}
+}
