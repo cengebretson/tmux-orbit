@@ -51,6 +51,17 @@ When multiple clients share one session they also share its selected window.
 | Enter | Jump to the selected session, window or pane |
 | ? / Esc | Show help / dismiss help or exit |
 
+## Display
+
+Orbit uses rounded cards and colored tabs on larger terminals. Card spacing
+adapts to the number of results. The time beside a request measures its age.
+Details shows the duration of a concurrent agent turn separately. The clock
+and animations run locally between tmux snapshots.
+
+A Nerd Font supplies the icons and rounded tab ends. Use
+`ORBIT_PLAIN=1 ./tmux-orbit` for standard Unicode symbols or
+`ORBIT_STATIC=1 ./tmux-orbit` to disable motion. Both options can be combined.
+
 The preview opens automatically at 120 popup columns. Below 100 columns,
 opening it fills the popup. A snapshot refreshes every three seconds.
 Orbit honors the jumper’s `@fzf_pane_switch_exclude-sessions` filter.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -115,6 +116,9 @@ func rows(ps []pane, tab int, q string, closed map[string]bool) []row {
 }
 
 type model struct {
+	plain, static                          bool
+	frame                                  int
+	now, expires                           time.Time
 	repo                                   repository
 	overlay                                *dialog
 	auto, busy                             bool
@@ -133,7 +137,7 @@ type model struct {
 }
 
 func newModel(inbox bool) *model {
-	m := &model{closed: map[string]bool{}, auto: inbox, lastInbox: workspace}
+	m := &model{now: time.Now(), plain: os.Getenv("ORBIT_PLAIN") == "1", static: os.Getenv("ORBIT_STATIC") == "1", closed: map[string]bool{}, auto: inbox, lastInbox: workspace}
 	if inbox {
 		m.tab = pending
 	}
@@ -271,10 +275,18 @@ func (m *model) previewCmd() tea.Cmd {
 	}
 }
 
-func (m *model) Init() tea.Cmd { return func() tea.Msg { return load() } }
+func (m *model) Init() tea.Cmd { return tea.Batch(tick(), func() tea.Msg { return load() }) }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
+	case pulse:
+		m.now = time.Time(v)
+		m.frame = (m.frame + 1) % 80
+		if m.notice != "" && !m.expires.IsZero() && !m.now.Before(m.expires) {
+			m.notice = ""
+			m.expires = time.Time{}
+		}
+		return m, tick()
 	case tea.WindowSizeMsg:
 		m.w, m.h = v.Width, v.Height
 		if !m.manual {
@@ -293,6 +305,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case result:
 		m.notice = string(v)
+		m.expires = time.Now().Add(3 * time.Second)
 		m.epoch++
 		epoch := m.epoch
 		return m, func() tea.Msg { return loaded{epoch, load()} }
@@ -342,6 +355,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 		}
 		m.notice = ""
+		m.expires = time.Time{}
 		if m.busy {
 			return m, nil
 		}

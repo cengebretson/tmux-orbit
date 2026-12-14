@@ -1,0 +1,202 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"time"
+	"unicode"
+
+	tea "github.com/charmbracelet/bubbletea"
+	l "github.com/charmbracelet/lipgloss"
+)
+
+var accents = [tabCount]string{"#b4befe", peach, blue, mauve, green}
+var symbols = [tabCount]string{"󰆍", "󱐋", "󰚩", "󰒲", "󰋚"}
+
+type pulse time.Time
+
+func tick() tea.Cmd {
+	return tea.Tick(250*time.Millisecond, func(t time.Time) tea.Msg { return pulse(t) })
+}
+
+func (m *model) framed() bool { return m.w >= 80 && m.h >= 22 }
+
+func (m *model) innerWidth() int {
+	if m.framed() {
+		return m.w - 6
+	}
+	return m.w
+}
+
+func (m *model) bodyHeight() int {
+	if m.framed() {
+		return m.h - 10
+	}
+	return max(1, m.h-5)
+}
+
+func (m *model) gap() int {
+	if m.framed() && m.preview && m.w >= 100 {
+		return 3
+	}
+	return 0
+}
+
+func (m *model) panelWidth() int {
+	w := m.innerWidth()
+	if m.w < 100 {
+		return w - 2
+	}
+	return (w-m.gap())*44/100 - 2
+}
+
+func (m *model) rowHeight() int {
+	if m.tab == workspace || m.w < 80 || m.h < 14 {
+		return 1
+	}
+	h := m.bodyHeight()
+	if m.framed() && h >= 7*max(1, len(m.list)) {
+		return 7
+	}
+	if h >= 5*max(1, len(m.list)) {
+		return 5
+	}
+	return 4
+}
+
+func (m *model) icon(glyph string) string {
+	if m.plain {
+		return ""
+	}
+	return glyph + "  "
+}
+
+func (m *model) identity(p pane) string {
+	switch p.agent {
+	case "Codex":
+		return m.icon("󰚩") + p.agent
+	case "Claude":
+		return "✳  " + p.agent
+	}
+	return m.icon("󰆍") + p.agent
+}
+
+func (m *model) badge(p pane) (string, string, string) {
+	glyph, at := "●", p.mark.updated
+	switch p.status() {
+	case "Working":
+		at = p.started
+		if !m.static {
+			glyph = string([]rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")[m.frame%10])
+		}
+	case "Idle":
+		glyph = "○"
+		at = 0
+	case "Input required":
+		glyph = "◆"
+		if !m.static && m.frame%8 >= 4 {
+			glyph = "◇"
+		}
+	case "Done":
+		glyph = "✓"
+	case "Blocked":
+		glyph = "▲"
+	case "Snoozed":
+		return "◷ Snoozed", "Until " + wakeTime(p.mark.until), mauve
+	}
+	return glyph + " " + p.status(), m.elapsed(at), hue(p)
+}
+
+func projectName(s string) string {
+	key, slug, ok := strings.Cut(s, " · ")
+	if !ok || !strings.Contains(key, "-") || !strings.Contains(slug, "-") || strings.ContainsAny(slug, " /") {
+		return s
+	}
+	rs := []rune(strings.ReplaceAll(slug, "-", " "))
+	rs[0] = unicode.ToUpper(rs[0])
+	return key + " · " + string(rs)
+}
+
+func shortPath(s string) string {
+	home, err := os.UserHomeDir()
+	if err == nil && home != "" && (s == home || strings.HasPrefix(s, home+"/")) {
+		return "~" + s[len(home):]
+	}
+	return s
+}
+
+func (m *model) banner(w int, counts [tabCount]int, working int) []string {
+	summary := fmt.Sprintf("● %d working   ○ %d idle", working, counts[active]-working)
+	logo := paint("◉ ORBIT", mauve, mantle, true)
+	var pills []string
+	for i, name := range tabs {
+		if i != workspace {
+			name += fmt.Sprintf(" %d", counts[i])
+		}
+		bg, fg := surface, text
+		if m.tab == i {
+			bg, fg = accents[i], crust
+		}
+		left, right := "", ""
+		if !m.plain && m.framed() {
+			left = paint("", bg, mantle, false)
+			right = paint("", bg, mantle, false)
+		}
+		if w >= 94 {
+			name = m.icon(symbols[i]) + name
+		}
+		pills = append(pills, left+paint(" "+name+" ", fg, bg, i == m.tab)+right)
+	}
+	nav := strings.Join(pills, paint("  ", text, mantle, false))
+	q, fg := m.cur().query, text
+	if q == "" {
+		q = "Search sessions, projects, tasks…"
+		fg = muted
+	}
+	searchWidth := w
+	if m.framed() {
+		searchWidth -= 2
+	}
+	search := pair(paint("  "+first(m.icon(""), "› "), blue, surface, true)+paint(q, fg, surface, false), paint(fmt.Sprintf(" %d  ", len(m.list)), muted, surface, false), searchWidth, surface)
+	if !m.framed() {
+		if l.Width(nav)+11 > w {
+			nav = pills[m.tab] + paint("  Tab ›", muted, mantle, false)
+		}
+		return []string{fill(logo+paint("  ", text, mantle, false)+nav, w, mantle), search, paint(strings.Repeat("─", w), edge, mantle, false)}
+	}
+	if l.Width(nav) > w {
+		nav = pills[m.tab] + paint("   Tab ›", muted, mantle, false)
+	}
+	line := func(a, b string) string { return paint(a+strings.Repeat("─", w-2)+b, edge, mantle, false) }
+	search = paint("│", edge, mantle, false) + search + paint("│", edge, mantle, false)
+	return []string{pair(logo, paint(summary, muted, mantle, false), w, mantle), fill(nav, w, mantle), line("╭", "╮"), search, line("╰", "╯"), fill("", w, mantle)}
+}
+
+func (m *model) finish(lines []string, hints string) string {
+	w := m.innerWidth()
+	footer := ""
+	for _, item := range strings.Split(strings.TrimSpace(hints), "  ") {
+		key, name, ok := strings.Cut(strings.TrimSpace(item), " ")
+		if !ok || m.notice != "" || m.busy || m.err != nil || m.prompt != nil || m.help {
+			footer = paint(hints, green, mantle, false)
+			break
+		}
+		part := paint(" "+key+" ", blue, surface, true) + paint(" "+name+"  ", text, mantle, false)
+		if l.Width(footer+part) > w {
+			break
+		}
+		footer += part
+	}
+	lines = append(lines, paint(strings.Repeat("─", w), edge, mantle, false), fill(footer, w, mantle))
+	if m.framed() {
+		left, right := paint("│  ", edge, mantle, false), paint("  │", edge, mantle, false)
+		for i := range lines {
+			lines[i] = left + lines[i] + right
+		}
+		rule := strings.Repeat("─", m.w-2)
+		lines = append([]string{paint("╭"+rule+"╮", edge, mantle, false)}, lines...)
+		lines = append(lines, paint("╰"+rule+"╯", edge, mantle, false))
+	}
+	return strings.Join(lines, "\n")
+}

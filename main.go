@@ -55,7 +55,7 @@ func run(inbox bool, client string, ui bool) error {
 		if err != nil {
 			return err
 		}
-		args := []string{"display-popup", "-c", client, "-E", "-B", "-w", "94%", "-h", "90%", exe, "--ui", "--client", client}
+		args := []string{"display-popup", "-c", client, "-E", "-B", "-w", "90%", "-h", "88%", exe, "--ui", "--client", client}
 		if inbox {
 			args = append(args, "--inbox")
 		}
@@ -93,7 +93,7 @@ type pane struct {
 
 func (p pane) target() string { return p.session + ":" + p.window + "." + p.id }
 
-func (p pane) location() string { return p.sname + " / " + p.wname + " · " + p.id }
+func (p pane) location() string { return p.sname + " / " + p.wname }
 
 func (p pane) status() string {
 	if p.mark.until > 0 {
