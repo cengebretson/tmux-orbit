@@ -209,9 +209,15 @@ with tempfile.TemporaryDirectory() as directory:
             def option(key):
                 return tm("show-options", "-pqv", "-t", pane, "@agent_pane_" + key)
 
+            tm("set-option", "-pt", "home:0", "@agent_pane_context_active", "1")
             mark("input", "approve")
             pending = screen(b"\x1bJ", 1.2)
             assert "Inbox 1" in pending and "approve" in pending, pending[-400:]
+            assert "Currently working" in pending
+            worker = screen(b"\x1b[B")
+            assert "home / same" in worker, worker[-400:]
+            assert "approve" in screen(b"\x1b[A")
+            tm("set-option", "-put", "home:0", "@agent_pane_context_active")
             screen(b"\x13")
             mark("review", "replacement")
             screen(b"1", 1.5)

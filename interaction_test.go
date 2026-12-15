@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -28,7 +29,7 @@ func TestCompactTimeline(t *testing.T) {
 			t.Errorf("missing %s", s)
 		}
 	}
-	if strings.Count(view, "Verify changes") != 2 || len(m.list) != 1 {
+	if strings.Count(view, "Verify changes") != 2 || len(m.list) != 2 {
 		t.Fatal("wrong selection or duplicate rows")
 	}
 	m.noSnippet = true
@@ -102,5 +103,86 @@ func TestPinnedOrder(t *testing.T) {
 	ps[0].favorite = true
 	if agents(ps)[0].id != ps[0].id {
 		t.Fatal("favorite should sort first")
+	}
+}
+
+func TestInboxWorkingNavigation(t *testing.T) {
+	m := dashboard()
+	m.ps[0].running = true
+	m.ps = append(m.ps, m.ps[1])
+	m.rebuild()
+	if len(m.list) != 2 || !strings.Contains(ansi.Strip(m.View()), "1 waiting · 1 working") {
+		t.Fatal("duplicate or missing worker")
+	}
+	press(m, tea.KeyDown)
+	if m.selected().id != "%2" || m.canManageMarker() || strings.Contains(ansi.Strip(m.View()), "Snooze ") {
+		t.Fatal("worker selection or footer")
+	}
+	for _, c := range m.choices() {
+		switch c.key {
+		case "ctrl+g", "ctrl+s", "ctrl+o":
+			t.Fatal(c)
+		}
+	}
+	for _, k := range []tea.KeyType{tea.KeyCtrlG, tea.KeyCtrlS, tea.KeyCtrlO} {
+		if press(m, k) != nil || m.prompt != nil || m.notice != "" {
+			t.Fatal("worker marker action")
+		}
+	}
+	press(m, tea.KeyUp)
+	if !m.canManageMarker() {
+		t.Fatal("request lost")
+	}
+	click := func(y int) {
+		m.Update(tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress, X: 10, Y: y})
+	}
+	click(7 + m.rowHeight())
+	if m.selected().id != "%1" {
+		t.Fatal("heading took focus")
+	}
+	click(8 + m.rowHeight())
+	if m.selected().id != "%2" {
+		t.Fatal("worker click")
+	}
+	m.Update(tea.MouseMsg{Button: tea.MouseButtonWheelUp, X: 10, Y: 8})
+	if m.selected().id != "%1" {
+		t.Fatal("wheel")
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("Claude")})
+	if len(m.list) != 1 || m.selected().id != "%2" {
+		t.Fatal("worker search")
+	}
+	press(m, tea.KeyEnter)
+	if m.jump != m.selected().destination() {
+		t.Fatal("worker jump")
+	}
+}
+
+func TestInboxScrollAndPromotion(t *testing.T) {
+	for _, size := range []tea.WindowSizeMsg{{Width: 153, Height: 22}, {Width: 40, Height: 8}} {
+		m := dashboard()
+		m.Update(size)
+		ps := m.ps
+		for i := 3; i < 30; i++ {
+			ps = append(ps, pane{id: fmt.Sprintf("%%%d", i), running: true, agent: "Claude"})
+		}
+		m.Update(snapshot{panes: ps})
+		for i := range m.list {
+			m.move(i)
+			slots := m.slots()
+			if len(slots) == 0 || slots[0].index > i || slots[len(slots)-1].index < i {
+				t.Fatal("selection scrolled off screen", i)
+			}
+		}
+		id := m.selected().id
+		for i := range ps {
+			if ps[i].id == id {
+				ps[i].state = "input"
+			}
+		}
+		m.Update(snapshot{panes: ps})
+		if m.selected().id != id || !m.canManageMarker() || m.cur().top != 0 {
+			t.Fatal("lost focus on promotion")
+		}
 	}
 }

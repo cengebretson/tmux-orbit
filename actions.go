@@ -80,7 +80,7 @@ func (m *model) choices() []choice {
 		return opts
 	}
 	opts = []choice{{"enter", "Jump"}, {"ctrl+p", "Toggle preview"}, {"ctrl+y", "Details / terminal"}}
-	if m.tab == pending || m.tab == snoozed {
+	if m.canManageMarker() {
 		opts = append(opts, choice{"ctrl+g", "Acknowledge"})
 		if m.tab == pending {
 			opts = append(opts, choice{"ctrl+s", "Snooze"})

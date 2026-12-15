@@ -56,8 +56,9 @@ When multiple clients share one session they also share its selected window.
 
 Click a tab or card to select it. Scroll over the list to move the selection
 or over the preview to read more. A range on the lower border indicates
-additional content. When room permits, Inbox shows other working agents
-beneath the queue. Ctrl-T opens the selectable Active list.
+additional content. The Inbox badge counts requests. Use ↑/↓, the wheel or a
+click to select requests and working agents below them. Search filters both
+sections. Enter jumps to the selected pane. Ctrl-T includes idle agents too.
 
 Ctrl-K offers **Pin in Active** for tracked agents. Pins follow the tmux pane
 until unpinned or the pane closes. The palette can copy the directory,

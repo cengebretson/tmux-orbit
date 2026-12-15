@@ -116,12 +116,12 @@ func (m *model) mouse(v tea.MouseMsg) tea.Cmd {
 		if delta != 0 {
 			m.move(m.cur().index + delta)
 		} else if click {
-			height := m.rowHeight()
-			i := m.cur().top + y/height
-			if i >= len(m.list) || (y/height+1)*height > m.bodyHeight() || height > 4 && y%height == height-1 {
-				return nil
+			for _, slot := range m.slots() {
+				if y >= slot.y && y < slot.y+slot.height && !(slot.height > 4 && y == slot.y+slot.height-1) {
+					m.move(slot.index)
+					break
+				}
 			}
-			m.move(i)
 		}
 	}
 	if old == m.selected().key {
@@ -182,27 +182,14 @@ func copyBuffer(value string) error {
 	return cmd.Run()
 }
 
-func (m *model) workingRows(body []string, w, h int, all []row) []string {
-	if !m.framed() || m.tab != pending || m.cur().query != "" || len(body)+3 > h || w == 0 {
-		return body
+func (m *model) workingRow(r row, w int, on bool) string {
+	bg, prefix := base, "  "
+	if on {
+		bg, prefix = surface, "› "
 	}
-	shown := false
-	for _, r := range all {
-		if !r.running || r.state != "" || r.mark.until > 0 {
-			continue
-		}
-		if len(body) == h {
-			break
-		}
-		if !shown {
-			shown = true
-			body = append(body, fill("", w, base), fill(paint("  Currently working   ·   Ctrl-T", blue, base, true), w, base))
-		}
-		status, t, _ := m.badge(r.pane)
-		left := paint("  "+m.identity(r.pane)+"   "+first(projectName(r.project), r.task, r.wname), text, base, false)
-		body = append(body, pair(left, paint(" "+status+" "+t+"  ", muted, base, false), w, base))
-	}
-	return body
+	status, t, _ := m.badge(r.pane)
+	left := paint(prefix+m.identity(r.pane)+"   "+first(projectName(r.project), r.task, r.wname), text, bg, on)
+	return pair(left, paint(" "+status+" "+t+"  ", blue, bg, on), w, bg)
 }
 
 func (m *model) panelBorder(w, h, start, total int) string {

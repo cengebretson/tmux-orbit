@@ -229,7 +229,7 @@ func (m *model) act(key string) tea.Cmd {
 		m.busy = true
 		return a.run(minutes)
 	}
-	if r.key == "" || m.tab != pending && m.tab != snoozed {
+	if !m.canManageMarker() {
 		return nil
 	}
 	if _, err := exec.LookPath("tmux-attention"); err != nil || r.mark.id == "" {

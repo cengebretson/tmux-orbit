@@ -48,7 +48,7 @@ func TestSelectionGuard(t *testing.T) {
 		t.Fatal("stale prompt")
 	}
 	m.Update(snapshot{panes: fixture()})
-	if m.tab != pending || len(m.list) != 0 {
+	if m.tab != pending || m.cardCount() != 0 {
 		t.Fatal("refresh changed tabs")
 	}
 	m.switchView("shift+tab")

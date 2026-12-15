@@ -51,15 +51,69 @@ func (m *model) panelWidth() int {
 	return (w-m.gap())*44/100 - 2
 }
 
+// Inbox requests precede compact working rows. Both sections share one cursor.
+type listLayout struct{ cards, height, limit int }
+
+func (m *model) listLayout() listLayout {
+	return listLayout{m.cardCount(), m.rowHeight(), m.bodyHeight()}
+}
+
+func (l listLayout) span(i int) int {
+	if i >= l.cards {
+		return 1
+	}
+	return l.height
+}
+
+// Reserve one line for the working heading whenever workers are visible.
+func (l listLayout) first(end int) int {
+	space := l.limit
+	if end >= l.cards {
+		space--
+	}
+	for i := end; i >= 0; i-- {
+		space -= l.span(i)
+		if space < 0 {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+type listSlot struct {
+	index, y, height int
+	heading          bool
+}
+
+func (m *model) slots() []listSlot {
+	l := m.listLayout()
+	var slots []listSlot
+	top := m.cur().top
+	y := 0
+	for i := top; i < len(m.list); i++ {
+		heading := i == max(top, l.cards)
+		if heading {
+			y++
+		}
+		h := l.span(i)
+		if y+h > l.limit {
+			break
+		}
+		slots = append(slots, listSlot{i, y, h, heading})
+		y += h
+	}
+	return slots
+}
+
 func (m *model) rowHeight() int {
 	if m.tab == workspace || m.w < 80 || m.h < 14 {
 		return 1
 	}
 	h := m.bodyHeight()
-	if m.framed() && h >= 6*max(1, len(m.list)) {
+	if m.framed() && h >= 6*max(1, m.cardCount()) {
 		return 6
 	}
-	if h >= 5*max(1, len(m.list)) {
+	if h >= 5*max(1, m.cardCount()) {
 		return 5
 	}
 	return 4
@@ -126,8 +180,11 @@ func shortPath(s string) string {
 	return s
 }
 
-func (m *model) banner(w int, counts [tabCount]int, working int) []string {
-	summary := fmt.Sprintf("● %d working   ○ %d idle", working, counts[active]-working)
+func (m *model) banner(w int, counts [tabCount]int, working, idle int) []string {
+	summary := fmt.Sprintf("● %d working   ○ %d idle", working, idle)
+	if marked := counts[active] - working - idle; marked > 0 {
+		summary += fmt.Sprintf("   ◆ %d marked", marked)
+	}
 	logo := paint("◉ ORBIT", mauve, mantle, true)
 	nav, _ := m.navigation(w, counts)
 	q, fg := m.cur().query, text
@@ -139,7 +196,12 @@ func (m *model) banner(w int, counts [tabCount]int, working int) []string {
 	if m.framed() {
 		searchWidth -= 2
 	}
-	search := pair(paint("  "+first(m.icon(""), "› "), blue, surface, true)+paint(q, fg, surface, false), paint(fmt.Sprintf(" %d  ", len(m.list)), muted, surface, false), searchWidth, surface)
+	result := fmt.Sprintf(" %d  ", len(m.list))
+	if m.tab == pending && searchWidth >= 54 {
+		n := m.cardCount()
+		result = fmt.Sprintf(" %d waiting · %d working  ", n, len(m.list)-n)
+	}
+	search := pair(paint("  "+first(m.icon(""), "› "), blue, surface, true)+paint(q, fg, surface, false), paint(result, muted, surface, false), searchWidth, surface)
 	if !m.framed() {
 
 		return []string{fill(logo+paint("  ", text, mantle, false)+nav, w, mantle), search, paint(strings.Repeat("─", w), edge, mantle, false)}

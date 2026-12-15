@@ -79,6 +79,13 @@ func rows(ps []pane, tab int, q string, closed map[string]bool) []row {
 				out = append(out, r)
 			}
 		}
+		if tab == pending {
+			for _, r := range agents(ps) {
+				if r.running && r.state == "" && r.mark.until == 0 && matches(r.pane) {
+					out = append(out, r)
+				}
+			}
+		}
 		return out
 	}
 	counts := map[string]int{}
@@ -158,18 +165,23 @@ func (m *model) selected() row {
 	return m.list[m.cur().index]
 }
 
+func (m *model) cardCount() int {
+	if m.tab != pending {
+		return len(m.list)
+	}
+	return sort.Search(len(m.list), func(i int) bool { return m.list[i].state == "" })
+}
+
+func (m *model) canManageMarker() bool {
+	return (m.tab == pending || m.tab == snoozed) && m.selected().state != ""
+}
+
 func (m *model) move(i int) {
 	c := m.cur()
 	c.index = max(0, min(i, len(m.list)-1))
 	c.key = m.selected().key
-	capacity := max(1, m.bodyHeight()/m.rowHeight())
-	c.top = max(0, min(c.top, len(m.list)-capacity))
-	if c.index < c.top {
-		c.top = c.index
-	}
-	if c.index >= c.top+capacity {
-		c.top = c.index - capacity + 1
-	}
+	layout := m.listLayout()
+	c.top = max(layout.first(c.index), min(c.top, c.index, layout.first(len(m.list)-1)))
 }
 
 func (m *model) rebuild() {

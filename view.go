@@ -334,21 +334,35 @@ func (m *model) View() string {
 	}
 	w, h := m.innerWidth(), m.bodyHeight()
 	a := agents(m.ps)
-	working := 0
+	working, idle := 0, 0
 	for _, r := range a {
-		if r.running {
+		switch r.status() {
+		case "Working":
 			working++
+		case "Idle":
+			idle++
 		}
 	}
 	counts := [tabCount]int{0, len(inboxRows(m.ps, pending)), len(a), len(inboxRows(m.ps, snoozed)), len(inboxRows(m.ps, recent))}
-	lines := m.banner(w, counts, working)
+	lines := m.banner(w, counts, working, idle)
 	left := m.leftWidth()
 	var body []string
 	if left > 0 {
-		for i := m.cur().top; i < len(m.list) && len(body)+m.rowHeight() <= h; i++ {
+		cards := m.cardCount()
+		for _, slot := range m.slots() {
+			i := slot.index
+			if slot.heading {
+				label := "Currently working"
+				if cards == 0 && m.cur().query == "" {
+					label = "All caught up · " + label
+				}
+				body = append(body, fill(paint("  "+label, blue, base, true), left, base))
+			}
 			r := m.list[i]
 			on := i == m.cur().index
-			if m.tab == 0 {
+			if i >= cards {
+				body = append(body, m.workingRow(r, left, on))
+			} else if m.tab == 0 {
 				body = append(body, m.tree(r, left, on))
 			} else {
 				body = append(body, m.card(r, left, on)...)
@@ -383,7 +397,6 @@ func (m *model) View() string {
 			body = append(body, fill(paint("  "+msg, muted, base, false), left, base))
 		}
 	}
-	body = m.workingRows(body, left, h, a)
 	for len(body) < h {
 		body = append(body, fill("", left, base))
 	}
@@ -442,7 +455,12 @@ func (m *model) View() string {
 	}
 	switch m.tab {
 	case pending:
-		hints = " Enter Jump   ^G Ack   ^S Snooze   ^P Panel   ^K Actions   ? Help"
+		hints = " ^T Active   Tab View   ? Help"
+		if m.canManageMarker() {
+			hints = " Enter Jump   ↑↓ Move   ^G Ack   ^S Snooze   ^P Panel   ^K Actions   ? Help"
+		} else if m.selected().key != "" {
+			hints = " Enter Jump   ↑↓ Move   ^T Active   ^P Panel   ^K Actions   ? Help"
+		}
 	case snoozed:
 		hints = " Enter Jump   ^O Resume   ^G Ack   ^P Panel   ^K Actions   ? Help"
 	}
