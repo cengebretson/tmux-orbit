@@ -439,14 +439,17 @@ func (m *model) render() string {
 				msg = "No visible sessions"
 				switch m.tab {
 				case pending:
-					msg = fmt.Sprintf("All caught up · %d working · %d snoozed", working, counts[snoozed])
+					msg = fmt.Sprintf("All caught up · %d working", working)
+					if n := counts[snoozed]; n > 0 {
+						msg += fmt.Sprintf(" · %d snoozed", n)
+					}
 					if left >= 61 {
 						msg += " · Ctrl-T Agents"
 					}
 				case recent:
 					msg = "No cleared requests in open panes"
 				case snoozed:
-					msg = "No reminders · Ctrl-S snoozes a pending request"
+					msg = "No reminders"
 				case active:
 					msg = "No tracked agents · Ctrl-A opens Workspace"
 				}
@@ -518,14 +521,14 @@ func (m *model) render() string {
 		} else if m.canManageMarker() && m.selected().mark.until > 0 {
 			hints = " Enter Jump   ^O Resume   ^G Ack   ^P Panel   ^K Actions   ? Help"
 		} else if m.canManageMarker() {
-			hints = " Enter Jump   ^G Ack   ^S Snooze   ^P Panel   ^K Actions   ? Help"
+			hints = " Enter Jump   ^G Ack   ^P Panel   ^K Actions   ? Help"
 		} else if m.selected().kind == session && m.selected().key != "" {
 			hints = " Enter Jump   → Workspace   ^P Panel   ^K Actions   ? Help"
 		}
 	case pending:
 		hints = " ^T Agents   Tab View   ? Help"
 		if m.canManageMarker() {
-			hints = " Enter Jump   ↑↓ Move   ^G Ack   ^S Snooze   ^P Panel   ^K Actions   ? Help"
+			hints = " Enter Jump   ↑↓ Move   ^G Ack   ^P Panel   ^K Actions   ? Help"
 		} else if m.selected().key != "" {
 			hints = " Enter Jump   ↑↓ Move   ^T Agents   ^P Panel   ^K Actions   ? Help"
 		}

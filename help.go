@@ -54,14 +54,14 @@ var helpGroups = []helpGroup{
 	{"Requests", peach, [][2]string{
 		{"Ctrl-G", "Acknowledge request"},
 		{"Ctrl-Z", "Undo recent acknowledgement"},
-		{"Ctrl-S", "Snooze a request"},
+		{"Ctrl-K", "Choose Snooze on a pending request"},
 		{"Ctrl-O", "Resume a reminder"},
 		{"Esc", "Go back or close Orbit"},
 		{"Ctrl-C", "Quit Orbit"},
 	}},
 	{"Jump to view", blue, [][2]string{
 		{"Alt-1", "Workspace"}, {"Alt-2", "Requests in Overview"}, {"Alt-3", "Agents"},
-		{"Alt-4", "Snoozed in Overview"}, {"Alt-5", "History"}, {"Alt-6", "Overview"},
+		{"Alt-5", "History"}, {"Alt-6", "Overview"},
 	}},
 }
 

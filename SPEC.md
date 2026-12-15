@@ -49,7 +49,7 @@ The masthead shows Orbit, navigation and clickable nonzero counts. Clicking the 
 | Ctrl-P or F2 / Ctrl-Y | Hide or restore the preview / switch between details and terminal |
 | Ctrl-Z | Undo the latest queued acknowledgement within five seconds |
 | Ctrl-E | Toggle the full timeline, including repeated events |
-| Ctrl-G / Ctrl-S / Ctrl-O | Acknowledge pending or snoozed, snooze pending for 5, 15, 30 or 60 minutes, or resume snoozed |
+| Ctrl-G / Ctrl-K → Snooze / Ctrl-O | Acknowledge pending or snoozed, snooze pending for 5, 15, 30 or 60 minutes, or resume snoozed |
 | Ctrl-N / Ctrl-R | Create a child appropriate to the selected level, or rename a target |
 | Ctrl-D / Ctrl-X | Detach all clients of a session, or kill the selected target. Confirm scope and target first. |
 | Ctrl-K / ? | Open a searchable action palette or key help. Ctrl-U clears only the palette filter while open. |
@@ -88,7 +88,7 @@ Use Catppuccin Mocha Mantle across the popup, list and preview, with a raised se
 - In Workspace, hover highlights a pane in the split map and clicking its interior jumps to its session-qualified pane ID. Dividers and unavailable maps have no click targets.
 - Refresh terminal mode about once per second while at the bottom. Pause on scrollback. Capture pane output only in terminal mode. Show a Ctrl-Y hint in the Details border when space allows.
 - At 120 or more popup columns, start with a split view. Below that, hide the preview initially. At phone widths, show a compact list and use Ctrl-P to open a full-width preview. Reflow on resize without losing selection. Test actual popup dimensions before settling breakpoints.
-- Keep shortcuts in the footer. Alt-2 and Alt-4 focus requests and reminders in Overview.
+- Keep shortcuts in the footer. Alt-2 focuses requests in Overview. Offer Snooze only in the action palette and hide empty reminder sections.
 
 ## Runtime contract
 

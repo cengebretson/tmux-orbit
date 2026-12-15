@@ -43,13 +43,13 @@ When multiple clients share one session they also share its selected window.
 | Tab / Shift-Tab | Accept a suggested filter with Tab, otherwise cycle views and restore each search |
 | Ctrl-A | Toggle Workspace and the last non-Workspace view |
 | Ctrl-T | Open Agents |
-| Alt-1 through Alt-6 | Workspace, requests, Agents, reminders, History or Overview |
+| Alt-1 / Alt-2 / Alt-3 / Alt-5 / Alt-6 | Workspace, requests, Agents, History or Overview |
 | Space | Expand details when search is empty, otherwise type a space |
 | Ctrl-F | Expand terminal output to fill the popup. Esc restores the previous layout. |
 | Ctrl-G | Queue acknowledgement and select the next request |
 | Ctrl-Z | Undo the most recent queued acknowledgement |
 | Ctrl-E | Toggle the full timeline, including repeated events |
-| Ctrl-S | Snooze a request for 5, 15, 30 or 60 minutes |
+| Ctrl-K → Snooze | Defer a request for 5, 15, 30 or 60 minutes |
 | Ctrl-O | Resume a Snoozed request |
 | Ctrl-K | Open the action palette. Use arrows or Tab, then Enter. |
 | Ctrl-N | Create a session on a session row, a window on a window row, or a split on a pane row |
@@ -64,9 +64,9 @@ When multiple clients share one session they also share its selected window.
 
 **Overview** opens first. Click a heading or press Left on a row to fold
 its section. Right or Enter expands it. Searching temporarily reveals matches
-inside folded sections. Alt-2 and Alt-4 clear the Overview search and jump
-to requests and snoozed reminders respectively. Reminders are ordered by wake
-time. Ctrl-O resumes the selected reminder.
+inside folded sections. Alt-2 clears the Overview search and jumps to requests.
+Snoozed appears only while reminders exist. Search `#snoozed` in Overview
+to find them in wake order. Ctrl-O resumes the selected reminder.
 
 Click a nonzero counter to focus
 working or waiting items in Overview or the first idle agent in Agents.
@@ -92,8 +92,8 @@ the selected target, then filter with a command name such as `rename`.
 Press Esc to return without running an action.
 
 Use arrows or the mouse to select rows, Enter to jump and Right on a session
-to browse its windows in Workspace. Live requests support Ctrl-G, Ctrl-Z
-and Ctrl-S. The completion list shows pending Done markers and the latest
+to browse its windows in Workspace. Use Ctrl-G to acknowledge, Ctrl-Z to undo or
+Ctrl-K → Snooze to defer a request. The completion list shows pending Done markers and the latest
 cleared Done marker on panes without newer work. Idle agents remain in Agents.
 Session rows summarize declared projects and window counts.
 

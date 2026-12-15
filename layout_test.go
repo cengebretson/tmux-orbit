@@ -111,7 +111,7 @@ func TestOrbitEmptyAndLongDetails(t *testing.T) {
 	m := dashboard()
 	m.Update(snapshot{})
 	empty := ansi.Strip(m.View().Content)
-	if !strings.Contains(empty, "All caught up") || strings.Contains(empty, "No selection") {
+	if !strings.Contains(empty, "All caught up") || strings.Contains(empty, "No selection") || strings.Contains(empty, "0 snoozed") {
 		t.Fatal("empty inbox should fill popup")
 	}
 	ps := queue()

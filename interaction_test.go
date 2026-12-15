@@ -119,7 +119,7 @@ func TestInboxWorkingNavigation(t *testing.T) {
 	}
 	for _, c := range m.choices() {
 		switch c.key {
-		case "ctrl+g", "ctrl+s", "ctrl+o":
+		case "ctrl+g", "snooze", "ctrl+o":
 			t.Fatal(c)
 		}
 	}

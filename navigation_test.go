@@ -23,7 +23,17 @@ func TestOrbitNavigation(t *testing.T) {
 		m.switchView("tab")
 	}
 	m.Update(snapshot{panes: queue()})
+	press(m, tea.KeyPressMsg{Code: '2', Mod: tea.ModAlt})
 	press(m, tea.KeyPressMsg{Code: '4', Mod: tea.ModAlt})
+	if m.selected().id != "%5" {
+		t.Fatal("Alt-4 changed selection")
+	}
+	for i, r := range m.list {
+		if r.section == reminders {
+			m.move(i)
+			break
+		}
+	}
 	if m.selected().id != "%7" || !m.canManageMarker() || m.totals[reminders] != 2 {
 		t.Fatal("missing reminder")
 	}
@@ -117,5 +127,24 @@ func TestResponsiveActivityHeader(t *testing.T) {
 		if l.Width(chart) > budget || strings.ContainsAny(chart, "█▇") || (budget >= 24 && !strings.HasPrefix(chart, "⣀⣀")) {
 			t.Fatal(budget, chart)
 		}
+	}
+}
+
+func TestSnoozePaletteOnly(t *testing.T) {
+	m := overviewFixture()
+	if strings.Contains(ansi.Strip(m.View().Content), "Snooze") {
+		t.Fatal("unexpected snooze hint or empty section")
+	}
+	press(m, ctrl('s'))
+	if m.prompt != nil || m.notice != "" {
+		t.Fatal("Ctrl-S opened snooze")
+	}
+	press(m, ctrl('k'))
+	m.Update(tea.PasteMsg{Content: "snooze"})
+	if len(m.overlay.options) != 1 || m.overlay.options[0].key != "snooze" {
+		t.Fatal("missing palette action")
+	}
+	if strings.Contains(ansi.Strip(m.View().Content), "Ctrl-S") {
+		t.Fatal("obsolete shortcut")
 	}
 }

@@ -549,12 +549,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.offset = 0
 		case "ctrl+f":
 			m.expand(true)
-		case "alt+1", "alt+2", "alt+3", "alt+4", "alt+5", "alt+6":
+		case "alt+1", "alt+2", "alt+3", "alt+5", "alt+6":
 			switch k {
 			case "alt+2":
 				m.jumpSection(attention)
-			case "alt+4":
-				m.jumpSection(reminders)
 			default:
 				m.changeView(int(k[4] - '1'))
 			}
@@ -566,7 +564,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+k", "ctrl+n", "ctrl+r", "ctrl+x", "ctrl+d":
 			m.openAction(k)
 			return m, nil
-		case "ctrl+s", "ctrl+o", "ctrl+g":
+		case "ctrl+o", "ctrl+g":
 			return m, m.act(k)
 		case "pgdown", "pgup":
 			step := max(1, m.bodyHeight()-3)

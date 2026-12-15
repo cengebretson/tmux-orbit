@@ -122,7 +122,7 @@ func (m *model) choices() []choice {
 	if m.canManageMarker() && r.mark.id != "" {
 		opts = append(opts, choice{"ctrl+g", "Acknowledge"})
 		if r.mark.until == 0 {
-			opts = append(opts, choice{"ctrl+s", "Snooze"})
+			opts = append(opts, choice{"snooze", "Snooze"})
 		} else {
 			opts = append(opts, choice{"ctrl+o", "Resume"})
 		}
@@ -263,7 +263,7 @@ func (m *model) dialogKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 			case "ctrl+y":
 				return m.Update(tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl})
-			case "ctrl+o", "ctrl+g", "ctrl+s":
+			case "ctrl+o", "ctrl+g", "snooze":
 				return m, m.act(key)
 			default:
 				m.openAction(key)

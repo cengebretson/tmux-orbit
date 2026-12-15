@@ -258,7 +258,7 @@ func (m *model) act(key string) tea.Cmd {
 	switch key {
 	case "ctrl+g":
 		return m.stageAck(a)
-	case "ctrl+s":
+	case "snooze":
 		if r.mark.until != 0 {
 			return nil
 		}

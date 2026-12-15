@@ -13,7 +13,7 @@ func (c choice) group() actionGroup {
 	switch c.key {
 	case "enter", "ctrl+p", "ctrl+y":
 		return actionGroup{"Navigation", sapphire}
-	case "ctrl+g", "ctrl+s", "ctrl+o":
+	case "ctrl+g", "snooze", "ctrl+o":
 		return actionGroup{"Requests", peach}
 	case "favorite", "copy-path", "copy-branch", "copy-ticket":
 		return actionGroup{"Utilities", green}
@@ -25,7 +25,7 @@ func (c choice) group() actionGroup {
 }
 
 var actionIcons = map[string]string{
-	"enter": "↵", "ctrl+p": "◫", "ctrl+y": "", "ctrl+g": "✓", "ctrl+s": "󰒲", "ctrl+o": "▶",
+	"enter": "↵", "ctrl+p": "◫", "ctrl+y": "", "ctrl+g": "✓", "snooze": "󰒲", "ctrl+o": "▶",
 	"new-session": "󰒋", "new-window": "", "split": "◧", "ctrl+r": "", "rename-pane": "",
 	"favorite": "", "copy-path": "", "copy-branch": "", "copy-ticket": "󰓹", "ctrl+x": "×", "ctrl+d": "󰍃",
 }
