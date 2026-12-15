@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	l "github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	l "charm.land/lipgloss/v2"
 )
 
 type panelState struct{ visible, terminal, manual bool }
@@ -65,22 +65,24 @@ func (m *model) leftWidth() int {
 func (m *model) counts() [tabCount]int {
 	var c [tabCount]int
 	for i := pending; i < tabCount; i++ {
-		c[i] = len(inboxRows(m.ps, i))
+		c[i] = len(inboxRows(m.queuePanes(i), i))
 	}
 	return c
 }
 
 // Hit testing uses the same cell widths and collapse rules as the renderer.
-func (m *model) mouse(v tea.MouseMsg) tea.Cmd {
-	if m.busy || m.prompt != nil || m.overlay != nil || m.help || m.w < 32 || m.h < 8 {
+func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
+	v := msg.Mouse()
+	if m.busy || m.prompt != nil || m.help || m.w < 32 || m.h < 8 {
 		return nil
 	}
-	click := v.Button == tea.MouseButtonLeft && v.Action == tea.MouseActionPress
+	_, pressed := msg.(tea.MouseClickMsg)
+	click := pressed && v.Button == tea.MouseLeft
 	delta := 0
 	switch v.Button {
-	case tea.MouseButtonWheelUp:
+	case tea.MouseWheelUp:
 		delta = -1
-	case tea.MouseButtonWheelDown:
+	case tea.MouseWheelDown:
 		delta = 1
 	}
 	x, y := v.X, v.Y
@@ -90,7 +92,39 @@ func (m *model) mouse(v tea.MouseMsg) tea.Cmd {
 		tabsY = 2
 		bodyY = 7
 	}
-	if x < 0 || x >= m.innerWidth() {
+	if d := m.overlay; d != nil {
+		if len(d.options) > 0 {
+			box := d.bounds(m.innerWidth(), m.bodyHeight())
+			d.hover = 0
+			if x > box.x && x < box.x+box.width-1 && y >= bodyY+box.y+3 && y < bodyY+box.y+box.height-1 {
+				j := box.first + y - bodyY - box.y - 3
+				if j < len(d.options) {
+					d.hover = j + 1
+					if click {
+						d.index = j
+					}
+				}
+			}
+		}
+		return nil
+	}
+	if _, motion := msg.(tea.MouseMotionMsg); motion {
+		m.hoverKey, m.hoverTab = "", 0
+		if x >= 0 && x < m.innerWidth() && y == tabsY {
+			_, tabs := m.navigation(m.innerWidth(), m.counts())
+			for _, t := range tabs {
+				if x >= t.start && x < t.end {
+					m.hoverTab = t.tab + 1
+				}
+			}
+		} else if x >= 0 && x < m.leftWidth() && y >= bodyY {
+			if i := m.hitRow(y - bodyY); i >= 0 {
+				m.hoverKey = m.list[i].key
+			}
+		}
+		return nil
+	}
+	if x < 0 || x >= m.innerWidth() || (!click && delta == 0) {
 		return nil
 	}
 	old := m.selected().key
@@ -116,11 +150,8 @@ func (m *model) mouse(v tea.MouseMsg) tea.Cmd {
 		if delta != 0 {
 			m.move(m.cur().index + delta)
 		} else if click {
-			for _, slot := range m.slots() {
-				if y >= slot.y && y < slot.y+slot.height && !(slot.height > 4 && y == slot.y+slot.height-1) {
-					m.move(slot.index)
-					break
-				}
+			if i := m.hitRow(y); i >= 0 {
+				m.move(i)
 			}
 		}
 	}
@@ -184,15 +215,22 @@ func copyBuffer(value string) error {
 
 func (m *model) workingRow(r row, w int, on bool) string {
 	bg, prefix := base, "  "
+	if r.key == m.hoverKey {
+		bg = tint(blue)
+	}
 	if on {
 		bg, prefix = surface, "› "
 	}
 	status, t, _ := m.badge(r.pane)
 	left := paint(prefix+m.identity(r.pane)+"   "+first(projectName(r.project), r.task, r.wname), text, bg, on)
-	return pair(left, paint(" "+status+" "+t+"  ", blue, bg, on), w, bg)
+	right := paint(" "+status+" "+t+"  ", blue, bg, on)
+	if on {
+		return m.roundedRow(pair(left, right, w-2, bg), bg, base)
+	}
+	return pair(left, right, w, bg)
 }
 
-func (m *model) panelBorder(w, h, start, total int) string {
+func (m *model) panelBorder(w, h, start, total int, tone string) string {
 	note := ""
 	if total > h {
 		note = fmt.Sprintf(" %d–%d / %d  PgUp PgDn ", start+1, start+h, total)
@@ -200,5 +238,14 @@ func (m *model) panelBorder(w, h, start, total int) string {
 			note = fmt.Sprintf(" %d/%d ", start+h, total)
 		}
 	}
-	return paint("╰"+strings.Repeat("─", w-l.Width(note))+note+"╯", muted, crust, false)
+	return paint("╰"+strings.Repeat("─", w-l.Width(note))+note+"╯", tone, mantle, false)
+}
+
+func (m *model) hitRow(y int) int {
+	for _, slot := range m.slots() {
+		if y >= slot.y && y < slot.y+slot.height && !(slot.height > 4 && y == slot.y+slot.height-1) {
+			return slot.index
+		}
+	}
+	return -1
 }

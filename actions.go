@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 type choice struct{ key, title string }
@@ -13,6 +13,7 @@ type dialog struct {
 	key, input string
 	options    []choice
 	index      int
+	hover      int // one-based, zero when the pointer is outside the options
 }
 
 func (r row) level() string { return [...]string{"session", "window", "pane"}[r.kind] }
@@ -160,8 +161,9 @@ func (d *dialog) title() string {
 func (d *dialog) editing() bool {
 	return d.key == "ctrl+r" || d.key == "new-session" || d.key == "new-window"
 }
-func (m *model) dialogKey(v tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m *model) dialogKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	d := m.overlay
+	d.hover = 0
 	k := v.String()
 	if k == "esc" || k == "ctrl+k" {
 		m.overlay = nil
@@ -181,11 +183,11 @@ func (m *model) dialogKey(v tea.KeyMsg) (tea.Model, tea.Cmd) {
 			case "favorite", "copy-path", "copy-branch", "copy-ticket":
 				return m, m.extraAction(key)
 			case "enter":
-				return m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+				return m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 			case "ctrl+p":
-				return m.Update(tea.KeyMsg{Type: tea.KeyCtrlP})
+				return m.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 			case "ctrl+y":
-				return m.Update(tea.KeyMsg{Type: tea.KeyCtrlY})
+				return m.Update(tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl})
 			case "ctrl+o", "ctrl+g", "ctrl+s":
 				return m, m.act(key)
 			default:
@@ -212,12 +214,12 @@ func (m *model) dialogKey(v tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		default:
-			if (v.Type == tea.KeyRunes || v.Type == tea.KeySpace) && !v.Alt && len(d.input) < 512 {
-				d.input += safe(string(v.Runes))
+			if v.Text != "" && v.Mod&tea.ModAlt == 0 && len(d.input) < 512 {
+				d.input += safe(v.Text)
 			}
 			return m, nil
 		}
-	} else if k != "y" || v.Paste {
+	} else if k != "y" {
 		if k == "n" {
 			m.overlay = nil
 		}

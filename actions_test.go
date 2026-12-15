@@ -4,12 +4,13 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
-func press(m *model, k tea.KeyType) tea.Cmd {
-	_, cmd := m.Update(tea.KeyMsg{Type: k})
+func ctrl(code rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: code, Mod: tea.ModCtrl} }
+func press(m *model, k tea.KeyPressMsg) tea.Cmd {
+	_, cmd := m.Update(k)
 	return cmd
 }
 
@@ -19,23 +20,23 @@ func TestManagementTarget(t *testing.T) {
 	m.Update(snapshot{panes: ps})
 	for i, key := range []string{"new-session", "new-window", "split"} {
 		m.move(i)
-		press(m, tea.KeyCtrlN)
+		press(m, ctrl('n'))
 		if m.overlay.key != key {
 			t.Fatal(i, m.overlay.key)
 		}
-		press(m, tea.KeyEsc)
+		press(m, tea.KeyPressMsg{Code: tea.KeyEsc})
 	}
-	press(m, tea.KeyCtrlD)
+	press(m, ctrl('d'))
 	if m.overlay != nil {
 		t.Fatal("detach offered for pane")
 	}
 	m.move(1)
-	press(m, tea.KeyCtrlX)
-	press(m, tea.KeyEnter)
+	press(m, ctrl('x'))
+	press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	if m.overlay == nil || m.busy {
 		t.Fatal("Enter confirmed kill")
 	}
-	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("y"), Paste: true})
+	m.Update(tea.PasteMsg{Content: "y"})
 	if m.overlay == nil || m.busy {
 		t.Fatal("paste confirmed kill")
 	}
@@ -45,13 +46,13 @@ func TestManagementTarget(t *testing.T) {
 		t.Fatal("stale window")
 	}
 	m.move(0)
-	press(m, tea.KeyCtrlD)
+	press(m, ctrl('d'))
 	ps[0].clients++
 	m.Update(snapshot{panes: ps})
 	if m.overlay != nil {
 		t.Fatal("client count changed")
 	}
-	press(m, tea.KeyCtrlX)
+	press(m, ctrl('x'))
 	m.Update(snapshot{panes: ps[2:]})
 	if m.overlay != nil || m.busy {
 		t.Fatal("confirmation followed selection")
@@ -63,9 +64,9 @@ func TestPaletteLayout(t *testing.T) {
 	m.Update(snapshot{panes: fixture()})
 	for _, size := range []tea.WindowSizeMsg{{Width: 32, Height: 8}, {Width: 65, Height: 16}, {Width: 160, Height: 32}} {
 		m.Update(size)
-		for _, key := range []tea.KeyType{tea.KeyCtrlK, tea.KeyCtrlD, tea.KeyCtrlX, tea.KeyCtrlR} {
+		for _, key := range []tea.KeyPressMsg{ctrl('k'), ctrl('d'), ctrl('x'), ctrl('r')} {
 			press(m, key)
-			lines := strings.Split(m.View(), "\n")
+			lines := strings.Split(m.View().Content, "\n")
 			if len(lines) != size.Height {
 				t.Fatal(size, len(lines))
 			}
@@ -74,7 +75,7 @@ func TestPaletteLayout(t *testing.T) {
 					t.Fatal(size, s)
 				}
 			}
-			press(m, tea.KeyEsc)
+			press(m, tea.KeyPressMsg{Code: tea.KeyEsc})
 			if m.overlay != nil || m.jump != "" {
 				t.Fatal("escape did not cancel")
 			}

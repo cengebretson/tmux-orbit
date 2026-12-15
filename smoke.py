@@ -43,7 +43,7 @@ def screen(keys=b"", delay=.7):
         if time.monotonic() >= end:
             break
     buf = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", buf)
-    return buf.decode(errors="ignore")
+    return buf.replace(b"\x1b(B", b"").decode(errors="ignore")
 
 
 def management():
@@ -189,7 +189,8 @@ with tempfile.TemporaryDirectory() as directory:
         resize(master, (35, 170))
         screen()
         screen(b"\x1bj", 1.2)
-        screen(b"workUniqueTask")
+        mapped = screen(b"workUniqueTask")
+        assert "├" in mapped and "┤" in mapped, mapped[-400:]
         screen(b"\r")
         after = tm("list-clients", "-F", "#{client_name} #{session_name}")
         assert after == before.replace(" home", " work"), after
@@ -209,15 +210,19 @@ with tempfile.TemporaryDirectory() as directory:
             def option(key):
                 return tm("show-options", "-pqv", "-t", pane, "@agent_pane_" + key)
 
+            # The v2 renderer only sends changed cells. Use distinct window
+            # names here so the shared suffix isn't omitted from the PTY stream.
+            tm("rename-window", "-t", "home:0", "worker")
             tm("set-option", "-pt", "home:0", "@agent_pane_context_active", "1")
             mark("input", "approve")
             pending = screen(b"\x1bJ", 1.2)
             assert "Inbox 1" in pending and "approve" in pending, pending[-400:]
             assert "Currently working" in pending
             worker = screen(b"\x1b[B")
-            assert "home / same" in worker, worker[-400:]
+            assert "home / worker" in worker, worker[:800]
             assert "approve" in screen(b"\x1b[A")
             tm("set-option", "-put", "home:0", "@agent_pane_context_active")
+            tm("rename-window", "-t", "home:0", "same")
             screen(b"\x13")
             mark("review", "replacement")
             screen(b"1", 1.5)
@@ -232,7 +237,11 @@ with tempfile.TemporaryDirectory() as directory:
             assert not option("snooze_until"), resume[-400:]
             screen(b"\x1b[Z")
             screen(b"\x1b[Z")
-            ack = screen(b"\x07", 1.5)
+            pending_ack = screen(b"\x07")
+            assert "Undo ack" in pending_ack and option("attention") == "review"
+            undo = screen(b"\x1a")
+            assert "replacement" in undo and option("attention") == "review"
+            ack = screen(b"\x07", 6.5)
             assert not option("attention"), ack[-400:]
             screen(b"\x1b[Z")
             recent = screen(b"\x1b[Z")

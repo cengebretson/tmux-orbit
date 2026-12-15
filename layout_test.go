@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -17,7 +17,7 @@ func TestDashboardSpacing(t *testing.T) {
 	other := pane{id: "%5", agent: "Claude", state: "done", sname: "app", wname: "scripts", mark: marker{updated: 996, reason: "response_ready"}}
 	m.Update(snapshot{panes: []pane{p, other}})
 	m.now = time.Unix(1000, 0)
-	rendered := ansi.Strip(m.View())
+	rendered := ansi.Strip(m.View().Content)
 	lines := strings.Split(rendered, "\n")
 	if len(lines) != 28 {
 		t.Fatalf("height %d", len(lines))
@@ -51,7 +51,7 @@ func TestCompactAndStatic(t *testing.T) {
 		m.Update(size)
 		m.preview = true
 		m.move(len(m.list) - 1)
-		v := ansi.Strip(m.View())
+		v := ansi.Strip(m.View().Content)
 		if strings.ContainsAny(v, "󰚩󰉋") {
 			t.Fatal("plain mode has private-use glyphs")
 		}
@@ -75,5 +75,66 @@ func TestCompactAndStatic(t *testing.T) {
 	m.Update(pulse(time.Now().Add(4 * time.Second)))
 	if m.notice != "" {
 		t.Fatal("notice did not expire")
+	}
+}
+
+func TestOrbitMotionAndUndo(t *testing.T) {
+	m := dashboard()
+	m.static = false
+	p := m.selected().pane
+	if m.pulsing(p) {
+		t.Fatal("pulse started in wrong phase")
+	}
+	before := ansi.Strip(m.View().Content)
+	m.frame = 4
+	if !m.pulsing(p) || ansi.Strip(m.View().Content) == before {
+		t.Fatal("missing fresh pulse or orbit motion")
+	}
+	m.now = m.now.Add(2 * time.Second)
+	if m.pulsing(p) {
+		t.Fatal("pulse persisted past twelve seconds")
+	}
+	stageSelected(m)
+	m.now = m.queued[0].due.Add(-2 * time.Second)
+	if !strings.Contains(ansi.Strip(m.View().Content), "━━━━┄┄┄┄┄┄") {
+		t.Fatal("wrong undo progress")
+	}
+	m.static = true
+	before = ansi.Strip(m.View().Content)
+	m.frame = 0
+	if strings.Contains(before, "┄") || !strings.Contains(before, "Undo ack (2s)") || before != ansi.Strip(m.View().Content) {
+		t.Fatal("static mode changed")
+	}
+}
+
+func TestOrbitEmptyAndLongDetails(t *testing.T) {
+	m := dashboard()
+	m.Update(snapshot{})
+	empty := ansi.Strip(m.View().Content)
+	if !strings.Contains(empty, "All caught up") || strings.Contains(empty, "No selection") {
+		t.Fatal("empty inbox should fill popup")
+	}
+	ps := queue()
+	ps[4].mark.reason = strings.Repeat("Check 文 ", 16) + "now?"
+	ps[4].path = "/" + strings.Repeat("worktree/", 18)
+	m.Update(snapshot{panes: ps})
+	if !strings.Contains(ansi.Strip(m.View().Content), "▎ Check") && !strings.Contains(ansi.Strip(m.View().Content), "▎  Check") {
+		t.Fatal("question missing")
+	}
+	for _, plain := range []bool{false, true} {
+		m.plain = plain
+		for _, w := range []int{32, 79, 80, 94, 100, 120, 153} {
+			m.Update(tea.WindowSizeMsg{Width: w, Height: 28})
+			m.preview = true
+			view := ansi.Strip(m.View().Content)
+			if plain && strings.ContainsAny(view, "󰀪󰄬󰈈") {
+				t.Fatal("private glyph in plain mode")
+			}
+			for _, line := range strings.Split(view, "\n") {
+				if lipgloss.Width(line) != w {
+					t.Fatalf("expected %d cells, got %d: %s", w, lipgloss.Width(line), line)
+				}
+			}
+		}
 	}
 }

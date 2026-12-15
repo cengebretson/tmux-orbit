@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 const (
@@ -36,6 +36,7 @@ type event struct {
 	at                  int64
 	label, kind, reason string
 	count               int
+	repeats             []int64
 }
 
 func readable(s string) string {
@@ -96,12 +97,13 @@ func timeline(entries []string) []event {
 		if len(events) > 0 {
 			last := &events[len(events)-1]
 			delta := last.at - stamp.Unix()
-			if last.label == label && last.kind == kind && last.reason == reason && delta >= 0 && delta < 60 {
+			if last.label == label && last.kind == kind && last.reason == reason && delta >= 0 && delta < 15*60 {
 				last.count++
+				last.repeats = append(last.repeats, stamp.Unix())
 				continue
 			}
 		}
-		events = append(events, event{stamp.Unix(), label, kind, reason, 1})
+		events = append(events, event{at: stamp.Unix(), label: label, kind: kind, reason: reason, count: 1})
 	}
 	return events
 }
@@ -146,7 +148,7 @@ func (m *model) switchView(key string) {
 			m.tab = m.lastInbox
 			if m.tab == workspace {
 				m.tab = pending
-				if len(inboxRows(m.ps, pending)) == 0 && len(agents(m.ps)) > 0 {
+				if len(inboxRows(m.queuePanes(pending), pending)) == 0 && len(agents(m.ps)) > 0 {
 					m.tab = active
 				}
 			}
@@ -174,6 +176,12 @@ type result string
 
 func (a action) run(minutes string) tea.Cmd {
 	return func() tea.Msg {
+		if a.verb == "ack" {
+			raw, err := tm("display-message", "-p", "-t", a.paneID, "#{pane_id}|#{@agent_pane_attention_id}|#{@agent_pane_snooze_until}")
+			if err != nil || raw != fmt.Sprintf("%s|%s|%s", a.paneID, a.markerID, deadline(a.until)) {
+				return result("Request changed · acknowledgement cancelled")
+			}
+		}
 		args := []string{a.verb, "--target", a.paneID, "--marker-id", a.markerID}
 		if a.verb == "snooze" {
 			args = append(args, "--minutes", minutes)
@@ -238,6 +246,8 @@ func (m *model) act(key string) tea.Cmd {
 	}
 	a := action{r.id, r.mark.id, "ack", r.mark.until}
 	switch key {
+	case "ctrl+g":
+		return m.stageAck(a)
 	case "ctrl+s":
 		if m.tab != pending {
 			return nil

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/sahilm/fuzzy"
 )
 
@@ -18,9 +18,9 @@ const (
 
 type row struct {
 	pane
-	key, parent  string
-	kind, count  int
-	single, last bool
+	key, parent              string
+	kind, count              int
+	single, last, parentLast bool
 }
 
 func (r row) hasChildren() bool { return r.kind == session || r.kind == window && !r.single }
@@ -119,13 +119,28 @@ func rows(ps []pane, tab int, q string, closed map[string]bool) []row {
 			out = append(out, row{pane: p, key: p.target(), parent: wk, kind: leaf})
 		}
 	}
+	// Find the final visible sibling, including expanded windows.
+	seenParent := map[string]bool{}
+	for i := len(out) - 1; i >= 0; i-- {
+		out[i].last = !seenParent[out[i].parent]
+		seenParent[out[i].parent] = true
+	}
+	last := false
 	for i := range out {
-		out[i].last = i == len(out)-1 || out[i+1].parent != out[i].parent
+		if out[i].kind == window {
+			last = out[i].last
+		}
+		if out[i].kind == leaf {
+			out[i].parentLast = last
+		}
 	}
 	return out
 }
 
 type model struct {
+	compact                                bool
+	hoverKey                               string
+	hoverTab                               int // one based
 	saved                                  *panelState
 	noSnippet                              bool
 	plain, static                          bool
@@ -137,6 +152,8 @@ type model struct {
 	lastInbox, epoch                       int
 	notice                                 string
 	prompt                                 *action
+	queued                                 []queuedAck
+	expandedHistory                        bool
 	ps                                     []pane
 	list                                   []row
 	views                                  [tabCount]cursor
@@ -186,7 +203,7 @@ func (m *model) move(i int) {
 
 func (m *model) rebuild() {
 	c := m.cur()
-	m.list = rows(m.ps, m.tab, c.query, m.closed)
+	m.list = rows(m.queuePanes(m.tab), m.tab, c.query, m.closed)
 	for i, r := range m.list {
 		if r.key == c.key {
 			m.move(i)
@@ -312,6 +329,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notice = ""
 			m.expires = time.Time{}
 		}
+		if len(m.queued) > 0 && !m.busy && !m.now.Before(m.queued[0].due) {
+			a := m.queued[0]
+			m.queued = m.queued[1:]
+			m.epoch++
+			m.busy = true
+			return m, tea.Batch(tick(), a.run(""))
+		}
 		return m, tick()
 	case tea.WindowSizeMsg:
 		m.w, m.h = v.Width, v.Height
@@ -342,6 +366,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.err = v.err
 		if v.err == nil {
 			m.ps = v.panes
+			m.reconcileAcks()
 			if m.auto {
 				m.auto = false
 				if len(inboxRows(m.ps, pending)) == 0 && len(agents(m.ps)) > 0 {
@@ -380,7 +405,23 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case copyResult:
 		m.notice = string(v)
 		m.expires = time.Now().Add(3 * time.Second)
-	case tea.KeyMsg:
+	case tea.PasteMsg:
+		if m.busy || m.prompt != nil || m.help {
+			return m, nil
+		}
+		if d := m.overlay; d != nil {
+			if d.editing() && len(d.input) < 512 {
+				d.input += safe(v.Content)
+			}
+			return m, nil
+		}
+		c := m.cur()
+		c.query += safe(v.Content)
+		c.key, c.index = "", 0
+		m.rebuild()
+		return m, m.resetPreview()
+	case tea.KeyPressMsg:
+		m.hoverKey, m.hoverTab = "", 0
 		k := v.String()
 		if k == "ctrl+c" {
 			return m, tea.Quit
@@ -410,6 +451,19 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.previewCmd()
 			}
 			return m, tea.Quit
+		case "ctrl+l":
+			m.compact = !m.compact
+			m.move(c.index)
+		case "ctrl+right":
+			if suffix := m.suggestion(); suffix != "" {
+				c.query += suffix
+			}
+		case "ctrl+z":
+			return m, m.undoAck()
+		case "ctrl+e":
+			m.expandedHistory = !m.expandedHistory
+			m.manual, m.preview, m.terminal = true, true, false
+			m.offset = 0
 		case "ctrl+f":
 			m.expand(true)
 		case "alt+1", "alt+2", "alt+3", "alt+4", "alt+5":
@@ -459,15 +513,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case "ctrl+u":
 			c.query = ""
-		case " ":
-			if q == "" && !v.Paste {
+		case "space", " ":
+			if q == "" {
 				m.expand(false)
 			} else {
 				c.query += " "
 			}
 		default:
-			if v.Type == tea.KeyRunes && !v.Alt {
-				c.query += safe(string(v.Runes))
+			if v.Text != "" && v.Mod&tea.ModAlt == 0 {
+				c.query += safe(v.Text)
 			}
 		}
 		if c.query != q {

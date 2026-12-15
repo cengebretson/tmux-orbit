@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -34,24 +34,24 @@ func TestTree(t *testing.T) {
 	if len(m.list) != 3 || m.list[0].count != 1 {
 		t.Fatal("collapse lost session or counted panes as windows")
 	}
-	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("Builder")})
+	m.Update(tea.PasteMsg{Content: "Builder"})
 	if m.selected().destination() != "$1:@1.%2" {
 		t.Fatal(m.selected())
 	}
-	m.Update(tea.KeyMsg{Type: tea.KeyCtrlT})
+	m.Update(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
 	if m.cur().query != "" || m.selected().id != "%2" {
 		t.Fatal("view state")
 	}
-	m.Update(tea.KeyMsg{Type: tea.KeyCtrlA})
+	m.Update(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
 	if m.cur().query != "Builder" {
 		t.Fatal("query lost")
 	}
-	m.Update(tea.KeyMsg{Type: tea.KeyCtrlU})
+	m.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 	if len(m.list) != 3 {
 		t.Fatal("lost collapse state")
 	}
-	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("zzzzz")})
-	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m.Update(tea.PasteMsg{Content: "zzzzz"})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if m.jump != "" {
 		t.Fatal("jump with no matches")
 	}
@@ -68,7 +68,7 @@ func TestLayouts(t *testing.T) {
 				m.Update(snapshot{panes: list})
 				for _, preview := range []bool{false, true} {
 					m.preview = preview
-					lines := strings.Split(m.View(), "\n")
+					lines := strings.Split(m.View().Content, "\n")
 					if len(lines) != 24 {
 						t.Fatalf("%d lines", len(lines))
 					}

@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 func queue() []pane {
@@ -83,7 +83,7 @@ func TestInboxLayout(t *testing.T) {
 		for _, tab := range []int{pending, snoozed, recent} {
 			m.tab = tab
 			m.rebuild()
-			v := m.View()
+			v := m.View().Content
 			if !strings.Contains(v, tabs[tab]) {
 				t.Fatal(width, tab)
 			}

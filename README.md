@@ -1,6 +1,6 @@
 # tmux-orbit
 
-Orbit is a searchable tmux popup built with Go, Bubble Tea and Lip Gloss.
+Orbit is a searchable tmux popup built with Go, Bubble Tea v2 and Lip Gloss v2.
 Workspace works with tmux alone. The four inbox views read tmux-attention
 pane state. Install its CLI on the popup's PATH for marker actions.
 
@@ -33,6 +33,8 @@ When multiple clients share one session they also share its selected window.
 | --- | --- |
 | Type, Backspace, Ctrl-U | Search, edit, clear |
 | Up / Down | Move selection |
+| Ctrl-Right | Accept the suggested search suffix for the current selection |
+| Ctrl-L | Toggle compact rows for this popup |
 | Left / Right | Collapse or expand, move to parent or first child |
 | Tab / Shift-Tab | Cycle through views and restore each search |
 | Ctrl-A | Toggle Workspace and the last inbox view |
@@ -40,7 +42,9 @@ When multiple clients share one session they also share its selected window.
 | Alt-1 through Alt-5 | Open Workspace, Inbox, Active, Snoozed or Recent |
 | Space | Expand details when search is empty, otherwise type a space |
 | Ctrl-F | Expand terminal output to fill the popup. Esc restores the previous layout. |
-| Ctrl-G | Acknowledge the selected Inbox or Snoozed request |
+| Ctrl-G | Queue acknowledgement and select the next request |
+| Ctrl-Z | Undo the most recent queued acknowledgement |
+| Ctrl-E | Expand or collapse repeated events in Details |
 | Ctrl-S | Snooze an Inbox request for 5, 15, 30 or 60 minutes |
 | Ctrl-O | Resume a Snoozed request |
 | Ctrl-K | Open the action palette. Use arrows or Tab, then Enter. |
@@ -53,6 +57,22 @@ When multiple clients share one session they also share its selected window.
 | Page Up / Page Down | Scroll details or terminal output |
 | Enter | Jump to the selected session, window or pane |
 | ? / Esc | Show help / dismiss help or exit |
+
+In Workspace, select a session to see agent activity, current tasks, declared
+projects and a window index. The percentage is the share of tracked agents
+working. A dot marks each session’s active window. Select a split window to
+see its proportions, then use Right and Up/Down to highlight individual panes.
+The map uses live tmux coordinates and falls back to the text list when
+geometry is unavailable or a split is too small to label.
+
+Hover highlights tabs and rows without changing selection. Ctrl-L hides task
+descriptions in the tree and reduces cards to one row. Search suggestions
+appear in muted text and only affect the query when accepted.
+
+Ctrl-K floats the action palette over a dimmed workspace. Hover highlights
+an option without moving the keyboard selection. Click to select it and press
+Enter to run it. The thicker segment of the right border tracks preview scroll
+position.
 
 Click a tab or card to select it. Scroll over the list to move the selection
 or over the preview to read more. A range on the lower border indicates
@@ -74,7 +94,11 @@ and animations run locally between tmux snapshots.
 
 A Nerd Font supplies the icons and rounded tab ends. Use
 `ORBIT_PLAIN=1 ./tmux-orbit` for standard Unicode symbols or
-`ORBIT_STATIC=1 ./tmux-orbit` to disable motion. Details includes a short tail of terminal output
+`ORBIT_STATIC=1 ./tmux-orbit` to disable motion. The header rotates while agents work,
+fresh requests pulse for 12 seconds, and the undo bar shrinks as its deadline
+approaches. Static mode keeps the numeric countdown. Empty views use the
+whole popup and restore the preview when a selection becomes available.
+Details includes a short tail of terminal output
 when there is room. Set `ORBIT_NO_SNIPPET=1` to hide that automatic preview
 while retaining explicit terminal access. These options can be combined.
 
@@ -84,8 +108,18 @@ Orbit honors the jumper’s `@fzf_pane_switch_exclude-sessions` filter.
 A linked pane appears under every visible parent in Workspace and once in
 Active. Single-pane windows take one row. Counts are independent of
 the current search. Details show the latest cleared event separately from
-any current request. The timeline groups neighboring repeats within a minute
-and omits stale timer bookkeeping. No history is stored by Orbit.
+any current request. Inbox cards highlight questions from the marker
+reason, activity or task when available. Orbit does not infer a question
+from terminal output. The timeline groups consecutive matching events
+within 15 minutes of the newest occurrence and skips stale timer bookkeeping.
+Ctrl-E shows individual occurrences. Orbit stores no history.
+
+Ctrl-G immediately removes a request from the queue and advances to the next
+matching request. Ctrl-Z restores the most recent queued request, including
+its original snooze deadline. Each acknowledgement waits five seconds before
+being sent to tmux-attention. Closing Orbit or jumping to a pane sends any
+remaining acknowledgements immediately. A changed marker or snooze deadline
+cancels a queued acknowledgement when detected.
 
 Orbit submits the selected marker ID to tmux-attention for every action and
 includes the original deadline when resuming. A replacement marker survives

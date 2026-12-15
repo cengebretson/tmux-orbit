@@ -5,7 +5,8 @@ import (
 	"strings"
 	"time"
 
-	l "github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	l "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -91,53 +92,18 @@ func wakeTime(at int64) string {
 	return time.Unix(at, 0).Format("15:04")
 }
 
-func (m *model) tree(r row, w int, selected bool) string {
-	bg, fg := base, text
-	if selected {
-		bg = surface
-		fg = blue
-	}
-	arrow := "▾"
-	if m.closed[r.key] && m.cur().query == "" {
-		arrow = "▸"
-	}
-	left, right := "", ""
-	switch r.kind {
-	case session:
-		left = " " + arrow + "  " + r.sname
-		right = fmt.Sprintf("%d windows", r.count)
-		if r.count == 1 {
-			right = "1 window"
-		}
-	case window:
-		if r.single {
-			arrow = "─"
-		}
-		left = "   " + arrow + "  " + r.index + "  " + r.wname
-		if !r.single {
-			right = fmt.Sprintf("%d panes", r.count)
-		}
-	case leaf:
-		branch := "├─"
-		if r.last {
-			branch = "╰─"
-		}
-		left = "      " + branch + " " + r.number + "  " + first(r.label, r.command)
-	}
-	color := muted
-	if !r.hasChildren() {
-		if r.running || r.claimed || r.state != "" {
-			right = r.agent + " · " + r.status()
-			color = hue(r.pane)
-		} else if r.single {
-			right = first(r.label, r.command)
-		}
-	}
-	return pair(paint(left, fg, bg, selected || r.kind == session), paint(right+"  ", color, bg, false), w, bg)
-}
-
 func (p pane) requestReason() string {
 	reason := strings.TrimSpace(readable(p.mark.reason))
+	if p.state == "input" || p.state == "review" || p.state == "blocked" {
+		for _, s := range []string{reason, p.activity, p.task} {
+			if strings.HasSuffix(strings.TrimSpace(s), "?") {
+				return strings.TrimSpace(s)
+			}
+		}
+		if reason == "approval_required" {
+			return "Approval requested"
+		}
+	}
 	if p.state == "" || strings.EqualFold(reason, p.state) || strings.EqualFold(reason, p.status()) {
 		return ""
 	}
@@ -148,6 +114,9 @@ func (m *model) card(r row, w int, on bool) []string {
 	p := r.pane
 	status, stamp, accent := m.badge(p)
 	bg, rail := base, edge
+	if r.key == m.hoverKey {
+		bg, rail = tint(blue), sapphire
+	}
 	title := first(projectName(p.project), p.task, p.wname)
 	note := first(p.task, p.activity)
 	if m.tab == recent {
@@ -158,41 +127,54 @@ func (m *model) card(r row, w int, on bool) []string {
 	}
 	if note == title {
 		note = p.activity
+		if note == title {
+			note = ""
+		}
 	}
 	if on {
-		bg, rail = surface, accent
-		switch accent {
-		case green:
-			bg = "#293836"
-		case peach:
-			bg = "#3c3032"
-		case red:
-			bg = "#402c3a"
-		case blue:
-			bg = "#293654"
-		case mauve:
-			bg = "#38304c"
-		}
+		bg, rail = tint(accent), accent
 	}
 	height := m.rowHeight()
 	if height == 1 {
-		return []string{pair(paint(" "+p.agent+"  "+title, text, bg, on), paint(" "+status+" "+stamp+" ", accent, bg, false), w, bg)}
+		if reason := p.requestReason(); m.tab == pending && reason != "" && reason != title {
+			title = reason + " · " + title
+		}
+		return []string{pair(m.highlight(" "+p.agent+"  "+title, text, bg, on), paint(" "+status+" "+stamp+" ", accent, bg, false), w, bg)}
 	}
 	border := func(s string) string { return paint(s, rail, bg, false) }
+	// Reserve the rail even when unselected so moving never shifts text.
+	stripe := paint(" ", base, base, false)
+	if on {
+		color := sapphire
+		if m.tab == pending && m.pulsing(p) {
+			color = accent
+		}
+		stripe = paint("▌", color, base, true)
+	}
+	w--
 	cap := func(a, b, left, right, fg string) string {
-		if right != "" {
-			right = " " + right + " "
+		right = ansi.Truncate(right, w-13, "…")
+		if a == "╭" {
+			chip := tint(accent)
+			ink := accent
+			if on {
+				chip, ink = accent, crust
+			}
+			right = m.pill(right, ink, chip, bg) + border("─")
+		} else if right != "" {
+			right = paint(" "+right+" ", muted, bg, false)
 		}
-		right = ansi.Truncate(right, w-10, "…")
 		left = " " + ansi.Truncate(left, w-l.Width(right)-6, "…") + " "
-		stampColor := accent
-		if a == "╰" {
-			stampColor = muted
+		inner := paint(left, fg, bg, a == "╭") + border(strings.Repeat("─", w-l.Width(left)-l.Width(right)-4)) + right
+		if on && !m.plain {
+			inner = m.roundedRow(inner, bg, base)
+		} else {
+			inner = border("─") + inner + border("─")
 		}
-		return border(a+"─") + paint(left, fg, bg, a == "╭") + border(strings.Repeat("─", w-l.Width(left)-l.Width(right)-4)) + paint(right, stampColor, bg, a == "╭") + border("─"+b)
+		return stripe + paint(a, rail, base, false) + inner + paint(b, rail, base, false)
 	}
 	mid := func(s, fg string, bold bool) string {
-		return border("│") + fill(paint("  "+s, fg, bg, bold), w-2, bg) + border("│")
+		return stripe + border("│") + fill(m.highlight("  "+s, fg, bg, bold), w-2, bg) + border("│")
 	}
 	identity, fg := m.identity(p), text
 	switch p.agent {
@@ -209,13 +191,17 @@ func (m *model) card(r row, w int, on bool) []string {
 		lines = append(lines, mid("", text, false))
 	}
 	titleLine := mid(title, text, true)
-	if key := ticketKey.FindString(title); key != "" && l.Width(title) <= w-4 {
-		titleLine = border("│") + fill(paint("  "+key, blue, bg, true)+paint(strings.TrimPrefix(title, key), text, bg, true), w-2, bg) + border("│")
+	if key := ticketKey.FindString(title); m.cur().query == "" && key != "" && l.Width(title) <= w-4 {
+		titleLine = stripe + border("│") + fill(paint("  "+key, blue, bg, true)+paint(strings.TrimPrefix(title, key), text, bg, true), w-2, bg) + border("│")
 	}
-	lines = append(lines, titleLine, mid(note, muted, false))
+	noteColor := muted
+	if m.tab == pending && note != "" && note == p.requestReason() && p.state != "done" {
+		noteColor = accent
+	}
+	lines = append(lines, titleLine, mid(note, noteColor, false))
 	lines = append(lines, cap("╰", "╯", m.icon("󰉋")+p.location(), stamp, muted))
 	if height > 4 {
-		lines = append(lines, fill("", w, base))
+		lines = append(lines, fill("", w+1, base))
 	}
 	return lines
 }
@@ -223,7 +209,20 @@ func (m *model) card(r row, w int, on bool) []string {
 func (m *model) details(w, h int) []string {
 	r := m.selected()
 	var lines []string
-	add := func(s, c string, b bool) { lines = append(lines, fill(paint("  "+s, c, crust, b), w, crust)) }
+	add := func(s, c string, b bool) { lines = append(lines, fill(paint("  "+s, c, base, b), w, base)) }
+	terminalLine := func(s string, fg string, cap bool) {
+		pad := paint(" ", text, base, false)
+		inner := fill(paint(s, fg, mantle, false), w-4, mantle)
+		inset := paint(" ", text, mantle, false)
+		row := inset + inner + inset
+		if cap {
+			row = m.roundedRow(inner, mantle, base)
+		}
+		lines = append(lines, pad+row+pad)
+	}
+	if h >= 10 && !m.terminal {
+		add("", text, false)
+	}
 	heading := func(s string) {
 		color, icon := mauve, "󰋚"
 		switch s {
@@ -249,32 +248,15 @@ func (m *model) details(w, h int) []string {
 		add("No selection", muted, false)
 	} else if m.terminal {
 		for _, line := range strings.Split(first(m.capture, "Reading pane…"), "\n") {
-			add(line, text, false)
+			terminalLine(line, text, false)
 		}
 	} else if r.hasChildren() {
-		title := r.sname
-		if r.kind == window {
-			title += " / " + r.wname
-		}
-		heading(title)
-		prev := ""
-		for _, p := range m.ps {
-			if p.session != r.session || r.kind == window && p.window != r.window {
-				continue
-			}
-			if p.window != prev {
-				add("", text, false)
-				add(p.index+"  "+p.wname, blue, true)
-				prev = p.window
-			}
-			line := "  " + p.number + "  " + first(p.label, p.command)
-			if p.claimed || p.running || p.state != "" {
-				line += "  ·  " + p.status()
-			}
-			add(line, muted, false)
-		}
+		lines = append(lines, m.workspaceDetails(r, w, h)...)
 	} else {
 		add(r.location(), muted, false)
+		if m.tab == workspace && r.kind == leaf {
+			lines = append(lines, m.windowMap(r, w, h)...)
+		}
 		if r.running && r.state != "" && r.started > 0 {
 			add("Turn duration  "+m.elapsed(r.started), muted, false)
 		}
@@ -282,16 +264,35 @@ func (m *model) details(w, h int) []string {
 			add("Cleared "+m.elapsed(r.clear.at)+" ago · "+r.clear.state, muted, true)
 			wrap(readable(r.clear.reason))
 		}
+		reason := r.requestReason()
+		prominent := m.tab == pending && reason != "" && r.state != "done"
+		if prominent {
+			lines = append(lines, questionLines(reason, w, hue(r.pane))...)
+		}
 		wrap(projectName(r.project))
-		wrap(r.task)
-		if r.activity != r.task {
+		if !prominent || r.task != reason {
+			wrap(r.task)
+		}
+		if r.activity != r.task && (!prominent || r.activity != reason) {
 			wrap(r.activity)
 		}
-		if reason := r.requestReason(); reason != r.task && reason != r.activity {
+		if !prominent && reason != r.task && reason != r.activity {
 			wrap(reason)
 		}
 		if len(r.events) > 0 {
-			heading("Timeline")
+			label := "Timeline"
+			for _, e := range r.events {
+				if e.count > 1 {
+					label += "   Ctrl-E "
+					if m.expandedHistory {
+						label += "collapse"
+					} else {
+						label += "expand"
+					}
+					break
+				}
+			}
+			heading(label)
 		}
 		for i, e := range r.events {
 			edge := "├─"
@@ -299,17 +300,44 @@ func (m *model) details(w, h int) []string {
 				edge = "╰─"
 			}
 			label := e.label
-			if e.count > 1 {
+			if e.count > 1 && !m.expandedHistory {
 				label += fmt.Sprintf(" ×%d", e.count)
 			}
-			add(fmt.Sprintf("%s %4s  %s", edge, m.elapsed(e.at), label), hue(pane{state: e.kind}), false)
+			times := []int64{e.at}
+			if m.expandedHistory {
+				times = append(times, e.repeats...)
+			}
+			for j, at := range times {
+				branch := edge
+				if j < len(times)-1 {
+					branch = "├─"
+				}
+				tone := hue(pane{state: e.kind})
+				if strings.Contains(label, "cleared") || strings.HasPrefix(label, "Acknowledged") {
+					tone = green
+				}
+				node := paint("  "+branch, edge, base, false) + paint("● ", tone, base, true)
+				age := paint(fmt.Sprintf("%4s  ", m.elapsed(at)), muted, base, false)
+				lines = append(lines, fill(node+age+paint(label, text, base, false), w, base))
+			}
 		}
 		if r.path != "" || m.repo.root != "" || r.cachedPR != "" {
 			heading("Git & directory")
-			if m.repo.root != "" {
-				wrap(m.repo.root + "  ·  " + m.repo.branch)
+			chip := func(icon, value, fg, bg string) {
+				if value == "" {
+					return
+				}
+				badge := m.pill(m.icon(icon)+value, fg, bg, base)
+				if l.Width(badge) > w-4 {
+					wrap(value)
+					return
+				}
+				lines = append(lines, fill(paint("  ", text, base, false)+badge, w, base))
 			}
-			wrap(shortPath(r.path))
+			if m.repo.root != "" {
+				chip("", m.repo.root+"  ·  "+m.repo.branch, green, tint(green))
+			}
+			chip("󰉋", shortPath(r.path), lavender, surface)
 			if r.cachedPR != "" {
 				wrap("PR / CI   " + r.cachedPR)
 			}
@@ -317,8 +345,9 @@ func (m *model) details(w, h int) []string {
 		if !m.noSnippet && m.capture != "" && h-len(lines) >= 4 {
 			heading("Terminal · Ctrl-F")
 			tail := strings.Split(m.capture, "\n")
-			for _, line := range tail[max(0, len(tail)-min(4, h-len(lines))):] {
-				add(line, muted, false)
+			tail = tail[max(0, len(tail)-min(4, h-len(lines))):]
+			for i, line := range tail {
+				terminalLine(line, muted, i == 0 || i == len(tail)-1)
 			}
 		}
 	}
@@ -328,7 +357,13 @@ func (m *model) details(w, h int) []string {
 	return lines
 }
 
-func (m *model) View() string {
+func (m *model) View() tea.View {
+	view := tea.NewView(m.render())
+	view.AltScreen = true
+	view.MouseMode = tea.MouseModeAllMotion
+	return view
+}
+func (m *model) render() string {
 	if m.w < 32 || m.h < 8 {
 		return ansi.Truncate("Orbit · enlarge terminal", m.w, "")
 	}
@@ -343,9 +378,13 @@ func (m *model) View() string {
 			idle++
 		}
 	}
-	counts := [tabCount]int{0, len(inboxRows(m.ps, pending)), len(a), len(inboxRows(m.ps, snoozed)), len(inboxRows(m.ps, recent))}
+	counts := m.counts()
 	lines := m.banner(w, counts, working, idle)
 	left := m.leftWidth()
+	showPanel := m.preview && len(m.list) > 0
+	if !showPanel {
+		left = w
+	}
 	var body []string
 	if left > 0 {
 		cards := m.cardCount()
@@ -388,19 +427,13 @@ func (m *model) View() string {
 					msg = "No tracked agents · Ctrl-A opens Workspace"
 				}
 			}
-			if m.framed() {
-				for i := 0; i < h/3; i++ {
-					body = append(body, fill("", left, base))
-				}
-				body = append(body, fill(paint("   ·  ✦  ◉  ✦  ·", mauve, base, false), left, base))
-			}
-			body = append(body, fill(paint("  "+msg, muted, base, false), left, base))
+			body = m.emptyState(msg, left, h)
 		}
 	}
 	for len(body) < h {
 		body = append(body, fill("", left, base))
 	}
-	if m.preview {
+	if showPanel {
 		panelWidth := m.panelWidth()
 		for i := range body {
 			body[i] += fill("", m.gap(), mantle)
@@ -408,7 +441,10 @@ func (m *model) View() string {
 		title := "Details"
 		color := mauve
 		r := m.selected()
-		if m.terminal {
+		if r.hasChildren() && !m.terminal {
+			title = m.identityTitle(r)
+		} else if m.terminal {
+			color = hue(r.pane)
 			title = "Terminal · Ctrl-F"
 		} else if r.key != "" && !r.hasChildren() {
 			title = m.identity(r.pane)
@@ -418,9 +454,10 @@ func (m *model) View() string {
 				color = c
 			}
 		}
-		title = " " + ansi.Truncate(title, panelWidth-4, "…") + " "
-		body[0] += paint("╭─"+title+strings.Repeat("─", panelWidth-1-l.Width(title))+"╮", color, crust, true)
-		rail := paint("│", edge, crust, false)
+		title = " " + ansi.Truncate(title, panelWidth-6, "…") + " "
+		tone := panelTone(color)
+		body[0] += paint("╭─", tone, mantle, false) + m.roundedRow(paint(title, color, base, true), base, mantle) + paint(strings.Repeat("─", panelWidth-3-l.Width(title))+"╮", tone, mantle, false)
+		rail := paint("│", tone, base, false)
 		details := m.details(panelWidth, h-2)
 		limit := len(details) - (h - 2)
 		start := min(m.offset, limit)
@@ -428,12 +465,16 @@ func (m *model) View() string {
 			start = limit - start
 		}
 		for i, line := range details[start : start+h-2] {
-			body[i+1] += rail + line + rail
+			right := rail
+			if limit > 0 && i == start*(h-3)/limit {
+				right = paint("┃", tone, base, false)
+			}
+			body[i+1] += rail + line + right
 		}
-		body[h-1] += m.panelBorder(panelWidth, h-2, start, len(details))
+		body[h-1] += m.panelBorder(panelWidth, h-2, start, len(details), tone)
 	}
 	if m.help {
-		keys := []string{"Orbit  /  Keys", "↑ ↓  Select    Enter  Jump", "← →  Collapse / expand", "Tab or Ctrl-A  Switch view", "Ctrl-K  Action palette", "Ctrl-N  New / split", "Ctrl-R  Rename", "Ctrl-D  Detach all clients", "Ctrl-X  Kill selected target", "Alt-1…5  Select view", "Space  Expand details", "Ctrl-F  Full terminal", "Ctrl-T  Active", "Ctrl-G  Acknowledge", "Ctrl-S  Snooze", "Ctrl-O  Resume", "Ctrl-U  Clear query", "Ctrl-P or F2  Preview", "Ctrl-Y  Terminal / details", "PgUp / PgDn  Scroll details", "Esc  Close   ·   Ctrl-C  Quit"}
+		keys := []string{"Orbit  /  Keys", "↑ ↓  Select    Enter  Jump", "← →  Collapse / expand", "Tab or Ctrl-A  Switch view", "Ctrl-K  Action palette", "Ctrl-L  Compact rows", "Ctrl-→  Complete search", "Ctrl-N  New / split", "Ctrl-R  Rename", "Ctrl-D  Detach all clients", "Ctrl-X  Kill selected target", "Alt-1…5  Select view", "Space  Expand details", "Ctrl-F  Full terminal", "Ctrl-T  Active", "Ctrl-G  Acknowledge", "Ctrl-Z  Undo acknowledgement", "Ctrl-E  Toggle timeline repeats", "Ctrl-S  Snooze", "Ctrl-O  Resume", "Ctrl-U  Clear query", "Ctrl-P or F2  Preview", "Ctrl-Y  Terminal / details", "PgUp / PgDn  Scroll details", "Esc  Close   ·   Ctrl-C  Quit"}
 		for i := range body {
 			v := ""
 			if i < len(keys) {
@@ -443,10 +484,10 @@ func (m *model) View() string {
 		}
 	}
 	if m.overlay != nil {
-		m.overlay.render(body, w)
+		m.overlay.render(body, w, m)
 	}
 	lines = append(lines, body...)
-	hints := " Enter Jump   Tab View   ^K Actions   ^P Preview   ^Y Terminal   ? Help"
+	hints := " Enter Jump   Tab View   ^L Compact   ^K Actions   ^P Preview   ^Y Terminal   ? Help"
 	if w < 75 {
 		hints = " ↵ Jump  Tab View  ^K Actions  ? Help"
 	}
@@ -464,6 +505,9 @@ func (m *model) View() string {
 	case snoozed:
 		hints = " Enter Jump   ^O Resume   ^G Ack   ^P Panel   ^K Actions   ? Help"
 	}
+	if m.compact {
+		hints = strings.Replace(hints, "^L Compact", "^L Spacious", 1)
+	}
 	if m.saved != nil {
 		hints = " Esc Back   ^Y Mode   PgUp Scroll   Enter Jump"
 	}
@@ -478,6 +522,18 @@ func (m *model) View() string {
 	}
 	if m.notice != "" {
 		hints = " " + m.notice
+	}
+	if n := len(m.queued); n > 0 && m.overlay == nil {
+		secs := max(1, min(5, int(m.queued[n-1].due.Sub(m.now).Seconds()+0.99)))
+		undo := fmt.Sprintf(" ^Z Undo ack (%ds)", secs)
+		if !m.static && w >= 60 {
+			steps := max(0, min(10, int(m.queued[n-1].due.Sub(m.now).Seconds()*2+0.99)))
+			undo += " " + strings.Repeat("━", steps) + strings.Repeat("┄", 10-steps)
+		}
+		if n > 1 {
+			undo += fmt.Sprintf(" · %d queued", n)
+		}
+		hints = undo + "  " + hints
 	}
 	if m.busy {
 		hints = " Updating…"
@@ -494,21 +550,23 @@ func (m *model) View() string {
 	return m.finish(lines, hints)
 }
 
-func (d *dialog) render(body []string, w int) {
+type dialogBounds struct{ x, y, width, height, first int }
+
+func (d *dialog) bounds(w, h int) dialogBounds {
 	width := min(68, w-2)
-	n := min(len(body), max(6, 4+len(d.options)))
-	y := (len(body) - n) / 2
-	margin := (w - width) / 2
+	n := min(h, max(6, 4+len(d.options)))
+	return dialogBounds{(w - width) / 2, (h - n) / 2, width, n, max(0, d.index-max(1, n-4)+1)}
+}
+
+func (d *dialog) render(body []string, w int, m *model) {
+	box := d.bounds(w, len(body))
+	width, n := box.width, box.height
 	color := mauve
 	if d.key == "ctrl+x" || d.key == "ctrl+d" {
 		color = red
 	}
-	line := func(i int, s string) {
-		body[y+i] = fill("", margin, mantle) + s + fill("", w-margin-width, mantle)
-	}
-	for i := range body {
-		body[i] = fill("", w, mantle)
-	}
+	panel := make([]string, n)
+	line := func(i int, s string) { panel[i] = s }
 	line(0, paint("╭"+strings.Repeat("─", width-2)+"╮", color, crust, false))
 	line(n-1, paint("╰"+strings.Repeat("─", width-2)+"╯", color, crust, false))
 	rail := paint("│", color, crust, false)
@@ -524,13 +582,15 @@ func (d *dialog) render(body []string, w int) {
 			fg = muted
 		default:
 			if len(d.options) > 0 {
-				capacity := n - 4
-				j := max(0, d.index-capacity+1) + i - 3
+				j := box.first + i - 3
 				if j < len(d.options) {
 					item := d.options[j]
 					s = item.title
 					if strings.HasPrefix(item.key, "ctrl+") {
 						s += "  " + strings.ToUpper(strings.Replace(item.key, "ctrl+", "^", 1))
+					}
+					if d.hover == j+1 {
+						fg, bg = lavender, surface
 					}
 					if j == d.index {
 						fg = crust
@@ -546,6 +606,20 @@ func (d *dialog) render(body []string, w int) {
 				fg = muted
 			}
 		}
-		line(i, rail+fill(paint(" "+s, fg, bg, i == 1), width-2, bg)+rail)
+		row := fill(paint(" "+s, fg, bg, i == 1), width-2, bg)
+		if bg != crust {
+			row = m.roundedRow(fill(paint(" "+s, fg, bg, bg == blue), width-4, bg), bg, crust)
+		}
+		line(i, rail+row+rail)
 	}
+
+	backdrop := paint(ansi.Strip(strings.Join(body, "\n")), edge, crust, false)
+	layers := l.NewCompositor(l.NewLayer(backdrop))
+	if box.x >= 2 && len(body) > 1 {
+		rows := min(n, len(body)-box.y-1)
+		shadow := l.NewStyle().Background(l.Color("#0b0b12")).Width(width).Height(rows).Render("")
+		layers.AddLayers(l.NewLayer(shadow).X(box.x + 2).Y(box.y + 1).Z(1))
+	}
+	layers.AddLayers(l.NewLayer(strings.Join(panel, "\n")).X(box.x).Y(box.y).Z(2))
+	copy(body, strings.Split(layers.Render(), "\n"))
 }

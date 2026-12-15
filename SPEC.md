@@ -12,7 +12,7 @@ Orbit is a keyboard-first tmux popup for finding a terminal, seeing which agents
 
 ## First working slice
 
-Build a Go binary with Bubble Tea for interaction and Lip Gloss for layout. Launch `tmux-orbit` in a tmux popup for Workspace or `tmux-orbit --inbox` for the inbox. These are proposed commands. Use a disposable tmux server for development.
+Build a Go binary with Bubble Tea v2 for interaction and Lip Gloss v2 for layout and overlay composition. Launch `tmux-orbit` in a tmux popup for Workspace or `tmux-orbit --inbox` for the inbox. These are proposed commands. Use a disposable tmux server for development.
 
 The first demo should show the same pane in a live, searchable Workspace tree and an Active list. Open either view, switch with Ctrl-A, inspect a pane, and jump to it. Include a compact layout and an empty state. This slice is read-only apart from navigation. Defer attention mutations and destructive actions until targeting is tested.
 
@@ -41,10 +41,14 @@ Tab counts reflect unfiltered totals. Count a shared pane once per inbox view. A
 | --- | --- |
 | Type, Backspace, Ctrl-U | Fuzzy search the current view, edit or clear the query |
 | Up / Down, Enter | Move selection and jump to the selected target |
+| Ctrl-Right | Accept the suggested search suffix for the current selection |
+| Ctrl-L | Toggle compact rows for this popup |
 | Left / Right | Collapse or expand a tree branch, or move to its parent or first child |
 | Tab / Shift-Tab | Cycle through the five available views in either direction |
 | Ctrl-A / Ctrl-T | Toggle Workspace and the last inbox view / go directly to Active |
 | Ctrl-P or F2 / Ctrl-Y | Hide or restore the preview / switch between details and terminal |
+| Ctrl-Z | Undo the latest queued acknowledgement within five seconds |
+| Ctrl-E | Expand or collapse repeated events in Details |
 | Ctrl-G / Ctrl-S / Ctrl-O | Acknowledge pending or snoozed, snooze pending for 5, 15, 30 or 60 minutes, or resume snoozed |
 | Ctrl-N / Ctrl-R | Create a child appropriate to the selected level, or rename a target |
 | Ctrl-D / Ctrl-X | Detach all clients of a session, or kill the selected target. Confirm scope and target first. |
@@ -76,7 +80,9 @@ Use Catppuccin Mocha surfaces with a dark preview, one-line search, bright activ
 
 - Keep card heights stable when moving the selection. Align ages by terminal cell width. Clip long text at grapheme boundaries and retain full text in Details. Provide plain glyphs for terminals without Nerd Fonts.
 - Workspace uses tree connectors, disclosure arrows and small activity badges. Show children and counts for a selected session or window. Pane Details shows identity, task, location, elapsed time, Git worktree and branch, and cached PR or CI status when attributable to the pane. Omit missing fields.
-- Show a newest-first timeline in natural language. Combine adjacent identical events with the same state and reason within a minute. Hide stale timer housekeeping in the normal view. Preserve raw history in tmux-attention. A cleared marker does not imply a successful task.
+- Highlight a supplied question on Inbox cards and in Details. Prefer the marker reason, then activity and task metadata. Keep terminal capture separate.
+- On acknowledgement, advance to the next matching request and allow undo for five seconds. Send outstanding acknowledgements on exit or jump. Discard queued actions if the marker or snooze deadline changes.
+- Show a newest-first timeline in natural language. Group adjacent identical events with the same state and reason within 15 minutes of the newest event. Allow expansion to show each occurrence. Hide stale timer housekeeping in the normal view. Preserve raw history in tmux-attention. A cleared marker does not imply a successful task.
 - At 120 or more popup columns, start with a split view. Below that, hide the preview initially. At phone widths, show a compact list and use Ctrl-P to open a full-width preview. Reflow on resize without losing selection. Test actual popup dimensions before settling breakpoints.
 - Keep shortcuts in the footer. When Pending is empty, show working and snoozed counts and a shortcut to Active.
 

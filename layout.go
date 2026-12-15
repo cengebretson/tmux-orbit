@@ -7,8 +7,8 @@ import (
 	"time"
 	"unicode"
 
-	tea "github.com/charmbracelet/bubbletea"
-	l "github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	l "charm.land/lipgloss/v2"
 )
 
 var accents = [tabCount]string{"#b4befe", peach, blue, mauve, green}
@@ -106,7 +106,7 @@ func (m *model) slots() []listSlot {
 }
 
 func (m *model) rowHeight() int {
-	if m.tab == workspace || m.w < 80 || m.h < 14 {
+	if m.compact || m.tab == workspace || m.w < 80 || m.h < 14 {
 		return 1
 	}
 	h := m.bodyHeight()
@@ -136,6 +136,11 @@ func (m *model) identity(p pane) string {
 	return m.icon("󰆍") + p.agent
 }
 
+func (m *model) pulsing(p pane) bool {
+	age := m.now.Unix() - p.mark.updated
+	return !m.static && p.mark.updated > 0 && age >= 0 && age < 12 && m.frame%8 >= 4
+}
+
 func (m *model) badge(p pane) (string, string, string) {
 	glyph, at := "●", p.mark.updated
 	switch p.status() {
@@ -149,7 +154,7 @@ func (m *model) badge(p pane) (string, string, string) {
 		at = 0
 	case "Input required":
 		glyph = "◆"
-		if !m.static && m.frame%8 >= 4 {
+		if m.pulsing(p) {
 			glyph = "◇"
 		}
 	case "Done":
@@ -158,6 +163,16 @@ func (m *model) badge(p pane) (string, string, string) {
 		glyph = "▲"
 	case "Snoozed":
 		return "◷ Snoozed", "Until " + wakeTime(p.mark.until), mauve
+	}
+	if !m.plain {
+		switch p.status() {
+		case "Review":
+			glyph = "󰈈"
+		case "Blocked":
+			glyph = "󰀪"
+		case "Done":
+			glyph = "󰄬"
+		}
 	}
 	return glyph + " " + p.status(), m.elapsed(at), hue(p)
 }
@@ -181,10 +196,6 @@ func shortPath(s string) string {
 }
 
 func (m *model) banner(w int, counts [tabCount]int, working, idle int) []string {
-	summary := fmt.Sprintf("● %d working   ○ %d idle", working, idle)
-	if marked := counts[active] - working - idle; marked > 0 {
-		summary += fmt.Sprintf("   ◆ %d marked", marked)
-	}
 	logo := paint("◉ ORBIT", mauve, mantle, true)
 	nav, _ := m.navigation(w, counts)
 	q, fg := m.cur().query, text
@@ -201,24 +212,20 @@ func (m *model) banner(w int, counts [tabCount]int, working, idle int) []string 
 		n := m.cardCount()
 		result = fmt.Sprintf(" %d waiting · %d working  ", n, len(m.list)-n)
 	}
-	search := pair(paint("  "+first(m.icon(""), "› "), blue, surface, true)+paint(q, fg, surface, false), paint(result, muted, surface, false), searchWidth, surface)
+	search := pair(paint("  "+first(m.icon(""), "› "), blue, surface, true)+paint(q, fg, surface, false)+paint(m.suggestion(), muted, surface, false), paint(result, muted, surface, false), searchWidth-2, surface)
+	search = m.roundedRow(search, surface, mantle)
 	if !m.framed() {
 
 		return []string{fill(logo+paint("  ", text, mantle, false)+nav, w, mantle), search, paint(strings.Repeat("─", w), edge, mantle, false)}
 	}
 	line := func(a, b string) string { return paint(a+strings.Repeat("─", w-2)+b, edge, mantle, false) }
 	search = paint("│", edge, mantle, false) + search + paint("│", edge, mantle, false)
-	right := paint(summary, muted, mantle, false)
 	total := fmt.Sprintf("%d agents", counts[active])
 	if counts[active] == 1 {
 		total = "1 agent"
 	}
 	meta := paint(total, muted, mantle, false)
-	if l.Width(nav)+l.Width(right)+2 > w {
-		meta = right
-		right = ""
-	}
-	return []string{pair(logo, meta, w, mantle), pair(nav, right, w, mantle), line("╭", "╮"), search, line("╰", "╯"), fill("", w, mantle)}
+	return []string{m.masthead(w, working, counts[pending], idle), pair(nav, meta, w, mantle), line("╭", "╮"), search, line("╰", "╯"), fill("", w, mantle)}
 }
 
 func (m *model) finish(lines []string, hints string) string {
@@ -230,7 +237,7 @@ func (m *model) finish(lines []string, hints string) string {
 			footer = paint(hints, green, mantle, false)
 			break
 		}
-		part := paint(" "+key+" ", blue, surface, true) + paint(" "+name+"  ", text, mantle, false)
+		part := m.pill(key, blue, surface, mantle) + paint(" "+name+"  ", text, mantle, false)
 		if l.Width(footer+part) > w {
 			break
 		}
@@ -256,6 +263,9 @@ func (m *model) navigation(w int, counts [tabCount]int) (string, []tabHit) {
 			name += fmt.Sprintf(" %d", counts[i])
 		}
 		bg, fg := surface, text
+		if m.hoverTab == i+1 {
+			bg, fg = "#41455e", lavender
+		}
 		if m.tab == i {
 			bg, fg = accents[i], crust
 		}

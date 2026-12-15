@@ -1,0 +1,112 @@
+package main
+
+import (
+	tea "charm.land/bubbletea/v2"
+	l "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	"strings"
+	"testing"
+)
+
+func splitWorkspace() *model {
+	ps := fixture()
+	ps[0].width, ps[0].height = 59, 29
+	ps[0].current = true
+	ps[1].x, ps[1].width, ps[1].height = 60, 39, 14
+	ps[1].focused = true
+	ps[1].project = "DEMO-7 · test-project"
+	third := ps[1]
+	third.id, third.number, third.y = "%3", "2", 15
+	third.running, third.focused, third.claimed = false, false, true
+	third.agent = "Claude"
+	third.task = "Audit"
+	ps = append(ps[:2], third, ps[2])
+	m := newModel(false)
+	m.Update(tea.WindowSizeMsg{Width: 153, Height: 30})
+	m.Update(snapshot{panes: ps})
+	return m
+}
+
+func TestWorkspaceDashboardAndMap(t *testing.T) {
+	m := splitWorkspace()
+	v := ansi.Strip(m.View().Content)
+	for _, label := range []string{"1 window  ·  3 panes  ·  2 agents", "50%", "Working now", "Find tests", "DEMO-7 · Test project", "Windows"} {
+		if !strings.Contains(v, label) {
+			t.Fatal(label, v)
+		}
+	}
+	m.move(1)
+	lines := m.windowMap(m.selected(), 55, 20)
+	if len(lines) != 10 {
+		t.Fatal("missing map")
+	}
+	for _, line := range lines {
+		if l.Width(line) != 55 {
+			t.Fatal(line)
+		}
+	}
+	diagram := ansi.Strip(strings.Join(lines, "\n"))
+	if !strings.Contains(diagram, "›1 Codex") || !strings.Contains(diagram, "├") || !strings.Contains(diagram, "┬") {
+		t.Fatal(diagram)
+	}
+	if []rune(diagram)[32] != '┬' {
+		t.Fatal("wrong split ratio", diagram)
+	}
+	m.move(4)
+	diagram = ansi.Strip(strings.Join(m.windowMap(m.selected(), 55, 20), "\n"))
+	if !strings.Contains(diagram, "›2 Claude") {
+		t.Fatal(diagram)
+	}
+	m.ps[0].width = 1
+	if len(m.windowMap(m.selected(), 55, 20)) != 0 {
+		t.Fatal("expected text fallback")
+	}
+}
+
+func TestWorkspacePointerAndDensity(t *testing.T) {
+	m := splitWorkspace()
+	before := m.selected().key
+	m.Update(tea.MouseMotionMsg{X: 14, Y: 8})
+	if m.hoverKey != m.list[1].key || m.selected().key != before {
+		t.Fatal("row hover changed focus")
+	}
+	_, hits := m.navigation(m.innerWidth(), m.counts())
+	m.Update(tea.MouseMotionMsg{X: hits[active].start + 4, Y: 2})
+	if m.hoverTab != active+1 || m.tab != workspace {
+		t.Fatal("tab hover changed view")
+	}
+	m.Update(tea.PasteMsg{Content: "Bui"})
+	if m.suggestion() != "lder" {
+		t.Fatal(m.suggestion())
+	}
+	press(m, ctrl(tea.KeyRight))
+	if m.cur().query != "Builder" {
+		t.Fatal(m.cur().query)
+	}
+	m.changeView(active)
+	key := m.selected().key
+	press(m, ctrl('l'))
+	if m.rowHeight() != 1 || m.selected().key != key {
+		t.Fatal("compact mode lost selection")
+	}
+	press(m, ctrl('l'))
+	if m.rowHeight() == 1 {
+		t.Fatal("did not restore cards")
+	}
+}
+
+func TestSplitWidths(t *testing.T) {
+	m := splitWorkspace()
+	for _, w := range []int{32, 65, 80, 99, 100, 119, 120, 153} {
+		m.Update(tea.WindowSizeMsg{Width: w, Height: 24})
+		m.preview = true
+		for i := range m.list {
+			m.move(i)
+			for _, line := range strings.Split(m.View().Content, "\n") {
+				if l.Width(line) != w {
+					t.Fatal(w, line)
+				}
+			}
+		}
+	}
+}

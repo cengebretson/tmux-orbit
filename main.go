@@ -14,7 +14,7 @@ import (
 	"time"
 	"unicode"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -64,8 +64,13 @@ func run(inbox bool, client string, ui bool) error {
 		return cmd.Run()
 	}
 	m := newModel(inbox)
-	if _, err := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion()).Run(); err != nil {
+	if _, err := tea.NewProgram(m).Run(); err != nil {
 		return err
+	}
+	for _, a := range m.queued {
+		if msg := a.run("")().(result); msg != "Acknowledged" {
+			fmt.Fprintln(os.Stderr, msg)
+		}
 	}
 	if m.jump != "" {
 		_, err := tm("switch-client", "-c", client, "-t", m.jump)
@@ -79,8 +84,10 @@ type scope struct {
 	grouped                 bool
 }
 type pane struct {
-	favorite bool
-	cachedPR string
+	x, y, width, height int
+	current, focused    bool
+	favorite            bool
+	cachedPR            string
 	scope
 	mark                                                 marker
 	clear                                                receipt
@@ -137,7 +144,7 @@ var fields = []string{"session_id", "window_id", "pane_id", "session_name", "win
 	"@agent_pane_attention_id", "@agent_pane_attention_reason", "@agent_pane_attention_updated_at",
 	"@agent_history_0", "@agent_history_1", "@agent_history_2", "@agent_history_3",
 	"@agent_history_4", "@agent_history_5", "@agent_history_6", "@agent_history_7",
-	"session_windows", "window_panes", "session_attached", "session_grouped", "?pane_active,#{@agent_context_pr},", "@orbit_favorite", "@agent_last_clear"}
+	"session_windows", "window_panes", "session_attached", "session_grouped", "?pane_active,#{@agent_context_pr},", "@orbit_favorite", "pane_left", "pane_top", "pane_width", "pane_height", "window_active", "pane_active", "@agent_last_clear"}
 
 func parse(raw string) []pane {
 	var panes []pane
@@ -160,6 +167,9 @@ func parse(raw string) []pane {
 		p.scope = scope{num(f[30]), num(f[31]), num(f[32]), f[33] == "1"}
 		p.cachedPR = f[34]
 		p.favorite = f[35] == "1"
+		p.x, p.y = int(num(f[36])), int(num(f[37]))
+		p.width, p.height = int(num(f[38])), int(num(f[39]))
+		p.current, p.focused = f[40] == "1", f[41] == "1"
 		p.events = timeline(f[22:30])
 		if len(receiptFields) == 3 {
 			p.clear = receipt{num(receiptFields[0]), safe(receiptFields[1]), safe(receiptFields[2])}
