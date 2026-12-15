@@ -21,6 +21,14 @@ func (m *model) pill(s, fg, bg, outer string) string {
 	return paint("", bg, outer, false) + paint(s, fg, bg, true) + paint("", bg, outer, false)
 }
 
+// Keep disclosure markers one cell wide in both icon and plain modes.
+func disclosure(collapsed bool) string {
+	if collapsed {
+		return "▶"
+	}
+	return "▼"
+}
+
 func tint(accent string) string {
 	switch accent {
 	case green:
@@ -37,34 +45,84 @@ func tint(accent string) string {
 	return surface
 }
 
-func (m *model) masthead(w, working, waiting, idle int) string {
-	orbit := "◉"
-	if working > 0 && !m.static {
-		orbit = string([]rune("◐◓◑◒")[m.frame/2%4])
+func (m *model) stats() (working, idle int) {
+	for _, r := range agents(m.ps) {
+		switch r.status() {
+		case "Working":
+			working++
+		case "Idle":
+			idle++
+		}
 	}
-	logo := paint(orbit+" ", lavender, mantle, true)
+	return
+}
+
+const (
+	workingHit = iota
+	waitingHit
+	idleHit
+)
+
+func (m *model) counters(w, working, waiting, idle int) (string, []tabHit) {
+	var stats string
+	var hits []tabHit
+	for i, c := range []struct {
+		n                 int
+		icon, name, color string
+	}{
+		{working, "●", "working", sapphire}, {waiting, "◆", "waiting", peach}, {idle, "○", "idle", muted},
+	} {
+		if c.n == 0 {
+			continue
+		}
+		if stats != "" {
+			stats += paint("   ", text, mantle, false)
+		}
+		start := l.Width(stats)
+		pulse := i == 1 && m.fresh(m.feedback.requestAt) && m.frame%4 < 2
+		if pulse {
+			c.color = "#ffe3c9"
+		}
+		stats += paint(fmt.Sprintf("%s %d %s", c.icon, c.n, c.name), c.color, mantle, pulse)
+		hits = append(hits, tabHit{i, start, l.Width(stats)})
+	}
+	for i := range hits {
+		hits[i].start += w - l.Width(stats)
+		hits[i].end += w - l.Width(stats)
+	}
+	return stats, hits
+}
+
+func (m *model) wordmark(working, waiting int) string {
+	tone := lavender
+	if waiting > 0 {
+		tone = peach
+	} else if working > 0 {
+		tone = sapphire
+	}
+	orbit := " ◉ "
+	if working > 0 && !m.static {
+		orbit = [...]string{"⠂◉ ", "⠈◉ ", " ◉⠁", " ◉⠐", " ◉⠠", " ◉⡀", "⢀◉ ", "⠄◉ "}[m.frame/2%8]
+	}
+	if m.fresh(m.feedback.completedAt) {
+		orbit = " ✓ "
+		tone = [...]string{green, "#87c494", "#668e7c", "#455269"}[max(0, m.now.Sub(m.feedback.completedAt).Milliseconds()/500)]
+	}
+	logo := paint(orbit+" ", tone, mantle, true)
 	for i, c := range "ORBIT" {
 		logo += paint(string(c), []string{mauve, "#bfaffc", lavender, blue, sapphire}[i], mantle, true)
 	}
-	stats := paint(fmt.Sprintf("● %d working", working), sapphire, mantle, false) +
-		paint(fmt.Sprintf("   ◆ %d waiting", waiting), peach, mantle, false) +
-		paint(fmt.Sprintf("   ○ %d idle", idle), muted, mantle, false)
-	space := w - l.Width(logo) - l.Width(stats)
-	if space < 14 {
-		return pair(logo, stats, w, mantle)
-	}
-	trail := paint("  · ✦  ", mauve, mantle, false) + paint(strings.Repeat("─", space-12), surface, mantle, false) + paint("  ·  ", edge, mantle, false)
-	return logo + trail + stats
+	return logo
 }
 
 func (m *model) emptyState(msg string, w, h int) []string {
 	if !m.framed() {
-		return []string{fill(paint("  "+msg, muted, base, false), w, base)}
+		return []string{fill(paint("  "+msg, muted, mantle, false), w, mantle)}
 	}
 	var lines []string
 	center := func(s, fg string, bold bool) {
 		s = ansi.Truncate(s, w, "…")
-		lines = append(lines, fill(paint(strings.Repeat(" ", (w-l.Width(s))/2)+s, fg, base, bold), w, base))
+		lines = append(lines, fill(paint(strings.Repeat(" ", (w-l.Width(s))/2)+s, fg, mantle, bold), w, mantle))
 	}
 	for i := 0; i < (h-7)/2; i++ {
 		center("", text, false)
@@ -83,7 +141,7 @@ func (m *model) emptyState(msg string, w, h int) []string {
 func questionLines(s string, w int, accent string) []string {
 	var lines []string
 	for _, line := range strings.Split(ansi.Hardwrap(s, w-7, true), "\n") {
-		lines = append(lines, paint("  ▎ ", accent, base, true)+fill(paint(" "+line, accent, tint(accent), true), w-6, tint(accent))+paint("  ", text, base, false))
+		lines = append(lines, paint("  ▎ ", accent, mantle, true)+fill(paint(" "+line, accent, tint(accent), true), w-6, tint(accent))+paint("  ", text, mantle, false))
 	}
 	return lines
 }

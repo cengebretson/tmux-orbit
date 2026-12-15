@@ -32,17 +32,22 @@ func tm(args ...string) (string, error) {
 }
 
 func main() {
+	tree := flag.Bool("workspace", false, "open the workspace tree")
+	dashboard := flag.Bool("overview", false, "open the activity overview")
 	inbox := flag.Bool("inbox", false, "open the attention inbox")
 	client := flag.String("client", "", "initiating client name for tmux bindings")
 	ui := flag.Bool("ui", false, "render inside an existing popup")
 	flag.Parse()
-	if err := run(*inbox, *client, *ui); err != nil {
+	if err := run(*inbox, *dashboard, *tree, *client, *ui); err != nil {
 		fmt.Fprintln(os.Stderr, "orbit:", err)
 		os.Exit(1)
 	}
 }
 
-func run(inbox bool, client string, ui bool) error {
+func run(inbox, dashboard, tree bool, client string, ui bool) error {
+	if inbox && dashboard || tree && (inbox || dashboard) {
+		return errors.New("choose one of --workspace, --inbox or --overview")
+	}
 	if client == "" {
 		var err error
 		client, err = tm("display-message", "-p", "#{client_name}")
@@ -56,7 +61,11 @@ func run(inbox bool, client string, ui bool) error {
 			return err
 		}
 		args := []string{"display-popup", "-c", client, "-E", "-B", "-w", "90%", "-h", "88%", exe, "--ui", "--client", client}
-		if inbox {
+		if tree {
+			args = append(args, "--workspace")
+		} else if dashboard {
+			args = append(args, "--overview")
+		} else if inbox {
 			args = append(args, "--inbox")
 		}
 		cmd := exec.Command("tmux", args...)
@@ -64,6 +73,10 @@ func run(inbox bool, client string, ui bool) error {
 		return cmd.Run()
 	}
 	m := newModel(inbox)
+
+	if !tree && !inbox {
+		m.changeView(overview)
+	}
 	if _, err := tea.NewProgram(m).Run(); err != nil {
 		return err
 	}

@@ -18,10 +18,12 @@ const (
 	active
 	snoozed
 	recent
+	overview
 	tabCount
 )
 
-var tabs = [tabCount]string{"Workspace", "Inbox", "Active", "Snoozed", "Recent"}
+var tabs = [tabCount]string{"Workspace", "Inbox", "Agents", "Snoozed", "History", "Overview"}
+var navigationTabs = [...]int{overview, workspace, active, recent}
 var priority = map[string]int{"input": 0, "blocked": 1, "review": 2, "done": 3}
 
 type marker struct {
@@ -140,27 +142,35 @@ func inboxRows(ps []pane, tab int) []row {
 	return list
 }
 func (m *model) switchView(key string) {
+	tab := m.tab
 	switch key {
 	case "ctrl+t":
-		m.tab = active
+		tab = active
 	case "ctrl+a":
-		if m.tab == workspace {
-			m.tab = m.lastInbox
-			if m.tab == workspace {
-				m.tab = pending
-				if len(inboxRows(m.queuePanes(pending), pending)) == 0 && len(agents(m.ps)) > 0 {
-					m.tab = active
-				}
+		if tab == workspace {
+			tab = m.lastInbox
+			if tab == workspace {
+				tab = overview
 			}
 		} else {
-			m.tab = workspace
+			tab = workspace
 		}
-	case "shift+tab":
-		m.tab = (m.tab + tabCount - 1) % tabCount
 	default:
-		m.tab = (m.tab + 1) % tabCount
+		step := 1
+		if key == "shift+tab" {
+			step = -1
+		}
+		if tab == pending || tab == snoozed {
+			tab = overview
+		}
+		for i, t := range navigationTabs {
+			if t == tab {
+				tab = navigationTabs[(i+step+len(navigationTabs))%len(navigationTabs)]
+				break
+			}
+		}
 	}
-	m.changeView(m.tab)
+	m.changeView(tab)
 }
 
 type action struct {
@@ -249,14 +259,14 @@ func (m *model) act(key string) tea.Cmd {
 	case "ctrl+g":
 		return m.stageAck(a)
 	case "ctrl+s":
-		if m.tab != pending {
+		if r.mark.until != 0 {
 			return nil
 		}
 		a.verb = "snooze"
 		m.prompt = &a
 		return nil
 	case "ctrl+o":
-		if m.tab != snoozed {
+		if r.mark.until == 0 {
 			return nil
 		}
 		a.verb = "wake"

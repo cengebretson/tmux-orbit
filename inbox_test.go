@@ -51,7 +51,11 @@ func TestSelectionGuard(t *testing.T) {
 	if m.tab != pending || m.cardCount() != 0 {
 		t.Fatal("refresh changed tabs")
 	}
+	m.switchView("tab")
 	m.switchView("shift+tab")
+	if m.tab != overview {
+		t.Fatal(m.tab)
+	}
 	m.switchView("shift+tab")
 	if m.tab != recent {
 		t.Fatal(m.tab)
@@ -84,7 +88,7 @@ func TestInboxLayout(t *testing.T) {
 			m.tab = tab
 			m.rebuild()
 			v := m.View().Content
-			if !strings.Contains(v, tabs[tab]) {
+			if !strings.Contains(v, tabs[tab]) && !strings.Contains(v, "Overview") {
 				t.Fatal(width, tab)
 			}
 			for _, line := range strings.Split(v, "\n") {

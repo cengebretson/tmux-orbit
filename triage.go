@@ -10,6 +10,7 @@ import (
 // Delay the guarded clear so undo never recreates a stale marker.
 type queuedAck struct {
 	action
+	tab int
 	due time.Time
 }
 
@@ -52,7 +53,7 @@ func (m *model) reconcileAcks() {
 
 func (m *model) stageAck(a action) tea.Cmd {
 	index := m.cur().index
-	m.queued = append(m.queued, queuedAck{a, time.Now().Add(5 * time.Second)})
+	m.queued = append(m.queued, queuedAck{action: a, tab: m.tab, due: time.Now().Add(5 * time.Second)})
 	m.rebuild()
 	if n := m.cardCount(); n > 0 && index >= n {
 		m.move(0)
@@ -67,14 +68,19 @@ func (m *model) undoAck() tea.Cmd {
 	}
 	a := m.queued[i]
 	m.queued = m.queued[:i]
-	tab := pending
-	if a.until > 0 {
-		tab = snoozed
+	tab := a.tab
+	if tab == overview {
+		for _, r := range overviewRows(m.ps, func(pane) bool { return true }, false) {
+			if a.current(r) && r.kind == leaf {
+				m.folded[r.section] = false
+				break
+			}
+		}
 	}
 	m.views[tab].key = a.paneID
 	m.changeView(tab)
 	if !a.current(m.selected()) {
-		m.cur().query = ""
+		m.cur().input.Reset()
 		m.cur().key = a.paneID
 		m.rebuild()
 	}

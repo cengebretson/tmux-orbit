@@ -39,11 +39,11 @@ func TestTree(t *testing.T) {
 		t.Fatal(m.selected())
 	}
 	m.Update(tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
-	if m.cur().query != "" || m.selected().id != "%2" {
+	if m.cur().input.Value() != "" || m.selected().id != "%2" {
 		t.Fatal("view state")
 	}
 	m.Update(tea.KeyPressMsg{Code: 'a', Mod: tea.ModCtrl})
-	if m.cur().query != "Builder" {
+	if m.cur().input.Value() != "Builder" {
 		t.Fatal("query lost")
 	}
 	m.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})

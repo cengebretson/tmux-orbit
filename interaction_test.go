@@ -24,7 +24,7 @@ func dashboard() *model {
 func TestCompactTimeline(t *testing.T) {
 	m := dashboard()
 	view := ansi.Strip(m.View().Content)
-	for _, s := range []string{"Inbox 1", "Currently working", "Review tests", "Task completed", "example  ·  main", "last"} {
+	for _, s := range []string{"1 waiting", "Currently working", "Review tests", "Task completed", "Worktree  example", "Branch    main", "Ctrl-Y View terminal"} {
 		if !strings.Contains(view, s) {
 			t.Errorf("missing %s", s)
 		}
@@ -32,9 +32,8 @@ func TestCompactTimeline(t *testing.T) {
 	if strings.Count(view, "Verify changes") != 2 || len(m.list) != 2 {
 		t.Fatal("wrong selection or duplicate rows")
 	}
-	m.noSnippet = true
-	if strings.Contains(ansi.Strip(m.View().Content), "last") {
-		t.Fatal("snippet disabled")
+	if strings.Contains(view, "last") {
+		t.Fatal("unexpected terminal output in Details")
 	}
 	if t.Failed() || testing.Verbose() {
 		t.Log("\n" + view)
@@ -46,18 +45,18 @@ func TestMouseTargets(t *testing.T) {
 		m.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
 	}
 	_, hits := m.navigation(m.innerWidth(), m.counts())
-	click(hits[active].start+4, 2)
+	click(hits[active].start+4, m.tabsY())
 	if m.tab != active {
 		t.Fatal("tab click")
 	}
 	m.Update(snapshot{panes: fixture()})
 	m.Update(snapshot{panes: append(fixture(), pane{id: "%9", claimed: true, agent: "Claude"})})
-	click(8, 7+m.rowHeight())
+	click(8, m.bodyY()+m.rowHeight())
 	if m.selected().id != "%9" {
 		t.Fatal("second card")
 	}
 	m.openAction("ctrl+x")
-	click(8, 7)
+	click(8, m.bodyY())
 	if m.selected().id != "%9" {
 		t.Fatal("clicked through confirmation")
 	}
@@ -93,8 +92,8 @@ func TestFocusModes(t *testing.T) {
 	}
 	m.Update(tea.PasteMsg{Content: "DEMO-1"})
 	press(m, tea.KeyPressMsg{Code: tea.KeySpace})
-	if m.cur().query != "DEMO-1 " {
-		t.Fatal(m.cur().query)
+	if m.cur().input.Value() != "DEMO-1 " {
+		t.Fatal(m.cur().input.Value())
 	}
 }
 func TestPinnedOrder(t *testing.T) {
@@ -136,11 +135,11 @@ func TestInboxWorkingNavigation(t *testing.T) {
 	click := func(y int) {
 		m.Update(tea.MouseClickMsg{Button: tea.MouseLeft, X: 10, Y: y})
 	}
-	click(7 + m.rowHeight())
+	click(m.bodyY() + m.rowHeight())
 	if m.selected().id != "%1" {
 		t.Fatal("heading took focus")
 	}
-	click(8 + m.rowHeight())
+	click(m.bodyY() + 1 + m.rowHeight())
 	if m.selected().id != "%2" {
 		t.Fatal("worker click")
 	}
@@ -195,7 +194,7 @@ func TestFloatingPalette(t *testing.T) {
 	if !strings.Contains(ansi.Strip(m.View().Content), "Verify changes") {
 		t.Fatal("palette backdrop lost the selected task")
 	}
-	pointer := tea.MouseMotionMsg{X: 3 + box.x + 4, Y: 7 + box.y + 4}
+	pointer := tea.MouseMotionMsg{X: 3 + box.x + 4, Y: m.bodyY() + box.y + box.start + 1}
 	m.Update(pointer)
 	if d.hover != 2 || d.index != 0 {
 		t.Fatal("hover changed the keyboard target")
@@ -222,12 +221,12 @@ func TestDetailsFrameAndScroll(t *testing.T) {
 	if strings.TrimSpace(ansi.Strip(lines[0])) != "" {
 		t.Fatal("expected space beneath header")
 	}
+	m.terminal = true
 	view := ansi.Strip(m.View().Content)
-	if !strings.Contains(view, "first") || strings.Contains(view, "second") {
-		t.Fatal("terminal inset must be continuous")
+	if !strings.Contains(view, "first") || strings.Contains(view, "first") {
+		t.Fatal("terminal lines should share the preview background")
 	}
 	m.capture = strings.Repeat("terminal output\n", 48)
-	m.terminal = true
 	position := func() int {
 		for i, line := range strings.Split(ansi.Strip(m.View().Content), "\n") {
 			if strings.Contains(line, "┃") {
@@ -255,7 +254,7 @@ func TestV2InputAndView(t *testing.T) {
 	}
 	press(m, tea.KeyPressMsg{Code: 'v', Text: "V", Mod: tea.ModShift})
 	m.Update(tea.PasteMsg{Content: "erify?"})
-	if m.cur().query != "Verify?" || m.help {
+	if m.cur().input.Value() != "Verify?" || m.help {
 		t.Fatal("paste interpreted as a shortcut")
 	}
 	press(m, ctrl('u'))
@@ -270,5 +269,57 @@ func TestV2InputAndView(t *testing.T) {
 	m.Update(tea.PasteMsg{Content: "ctrl+x"})
 	if m.overlay == nil || m.overlay.input != "ctrl+x" || m.busy {
 		t.Fatal("paste should edit name only")
+	}
+}
+
+func TestPaletteFilter(t *testing.T) {
+	m := dashboard()
+	m.Update(tea.PasteMsg{Content: "Verify"})
+	target := m.selected()
+	press(m, ctrl('k'))
+	d := m.overlay
+	initial := d.bounds(m.innerWidth(), m.bodyHeight())
+	for _, r := range "rnme" {
+		press(m, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+	if len(d.options) != 1 || d.options[0].key != "ctrl+r" || d.bounds(m.innerWidth(), m.bodyHeight()) != initial {
+		t.Fatal("expected a stable menu filtered to rename", d.options)
+	}
+	m.Update(tea.PasteMsg{Content: "???"})
+	for _, key := range []rune{tea.KeyDown, tea.KeyUp, tea.KeyTab, tea.KeyEnter} {
+		press(m, tea.KeyPressMsg{Code: key})
+	}
+	if m.overlay != d || !strings.Contains(ansi.Strip(m.View().Content), "No matches") || m.jump != "" {
+		t.Fatal("empty filter ran an action")
+	}
+	press(m, ctrl('u'))
+	if len(d.options) != len(d.all) || d.index != 0 {
+		t.Fatal("filter failed to clear")
+	}
+	m.Update(tea.PasteMsg{Content: "killx"})
+	press(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.overlay == nil || m.overlay.key != "ctrl+x" || m.busy || !m.overlay.target.sameTarget(target) {
+		t.Fatal("kill must open confirmation for original target")
+	}
+	press(m, tea.KeyPressMsg{Code: tea.KeyEsc})
+	if m.cur().input.Value() != "Verify" || !m.selected().sameTarget(target) {
+		t.Fatal("palette leaked into main search")
+	}
+}
+
+func TestFilteredPaletteClick(t *testing.T) {
+	m := dashboard()
+	press(m, ctrl('k'))
+	d := m.overlay
+	m.Update(tea.PasteMsg{Content: "new"})
+	box := d.bounds(m.innerWidth(), m.bodyHeight())
+	m.Update(tea.MouseClickMsg{X: box.x + 5, Y: m.bodyY() + box.y + box.start + 1, Button: tea.MouseLeft})
+	if d.index != 1 || len(d.options) != 2 {
+		t.Fatal("wrong filtered target", d.options)
+	}
+	press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.overlay == nil || m.overlay.key != d.options[1].key || m.overlay.input != "" {
+		t.Fatal("expected a fresh creation prompt")
 	}
 }

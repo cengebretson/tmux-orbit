@@ -2,10 +2,12 @@ package main
 
 import (
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/sahilm/fuzzy"
 )
@@ -19,6 +21,9 @@ const (
 type row struct {
 	pane
 	key, parent              string
+	section                  overviewSection
+	folded                   bool
+	summary                  string
 	kind, count              int
 	single, last, parentLast bool
 }
@@ -59,19 +64,41 @@ func agents(ps []pane) []row {
 }
 
 type cursor struct {
-	query      string
+	input      textinput.Model
 	index, top int
 	key        string
 }
 
 func rows(ps []pane, tab int, q string, closed map[string]bool) []row {
 	var out []row
+	filter, value, term := searchTerms(q)
 	matches := func(p pane) bool {
-		if q == "" {
+		field := ""
+		switch filter {
+		case '@':
+			if !p.claimed && !p.running && p.state == "" {
+				return false
+			}
+			field = p.agent
+		case '#':
+			if !p.claimed && !p.running && p.state == "" && p.mark.until == 0 {
+				return false
+			}
+			field = p.status()
+		case '/':
+			field = p.sname
+		}
+		if filter != 0 && !strings.Contains(strings.ToLower(field), value) {
+			return false
+		}
+		if term == "" {
 			return true
 		}
 		s := strings.Join([]string{p.sname, p.wname, p.label, p.command, p.agent, p.path, p.task, p.project, p.activity, p.id, p.mark.reason, p.clear.reason, p.clear.state}, " ")
-		return len(fuzzy.Find(q, []string{s})) > 0
+		return len(fuzzy.Find(term, []string{s})) > 0
+	}
+	if tab == overview {
+		return overviewRows(ps, matches, filter == '@' || filter == '#' || ticketKey.MatchString(strings.ToUpper(term)))
 	}
 	if tab != workspace {
 		for _, r := range inboxRows(ps, tab) {
@@ -138,11 +165,18 @@ func rows(ps []pane, tab int, q string, closed map[string]bool) []row {
 }
 
 type model struct {
+	blurred bool
+
+	folded                                 [sectionCount]bool
+	totals                                 [sectionCount]int
 	compact                                bool
-	hoverKey                               string
+	hoverKey, hoverPane                    string
+	capturing                              bool
 	hoverTab                               int // one based
 	saved                                  *panelState
-	noSnippet                              bool
+	activityRange                          int
+	helpOffset                             int
+	feedback                               activityFeedback
 	plain, static                          bool
 	frame                                  int
 	now, expires                           time.Time
@@ -166,7 +200,14 @@ type model struct {
 }
 
 func newModel(inbox bool) *model {
-	m := &model{noSnippet: os.Getenv("ORBIT_NO_SNIPPET") == "1", now: time.Now(), plain: os.Getenv("ORBIT_PLAIN") == "1", static: os.Getenv("ORBIT_STATIC") == "1", closed: map[string]bool{}, auto: inbox, lastInbox: workspace}
+	m := &model{now: time.Now(), plain: os.Getenv("ORBIT_PLAIN") == "1", static: os.Getenv("ORBIT_STATIC") == "1", closed: map[string]bool{}, auto: inbox, lastInbox: workspace}
+	for i := range m.views {
+		input := textinput.New()
+		input.Prompt = ""
+		input.SetVirtualCursor(false)
+		input.Focus()
+		m.views[i].input = input
+	}
 	if inbox {
 		m.tab = pending
 	}
@@ -176,7 +217,7 @@ func newModel(inbox bool) *model {
 func (m *model) cur() *cursor { return &m.views[m.tab] }
 
 func (m *model) selected() row {
-	if len(m.list) == 0 {
+	if len(m.list) == 0 || m.list[m.cur().index].folded {
 		return row{}
 	}
 	return m.list[m.cur().index]
@@ -190,31 +231,43 @@ func (m *model) cardCount() int {
 }
 
 func (m *model) canManageMarker() bool {
-	return (m.tab == pending || m.tab == snoozed) && m.selected().state != ""
+	r := m.selected()
+	return r.state != "" && (m.tab == pending || m.tab == snoozed || m.tab == overview && r.kind == leaf)
 }
 
 func (m *model) move(i int) {
 	c := m.cur()
 	c.index = max(0, min(i, len(m.list)-1))
-	c.key = m.selected().key
+	c.key = ""
+	if len(m.list) > 0 {
+		c.key = m.list[c.index].key
+	}
 	layout := m.listLayout()
 	c.top = max(layout.first(c.index), min(c.top, c.index, layout.first(len(m.list)-1)))
 }
 
 func (m *model) rebuild() {
 	c := m.cur()
-	m.list = rows(m.queuePanes(m.tab), m.tab, c.query, m.closed)
+	m.list = rows(m.queuePanes(m.tab), m.tab, c.input.Value(), m.closed)
+	if m.tab == overview && len(m.queued) > 0 {
+		m.list = slices.DeleteFunc(m.list, func(r row) bool {
+			return r.kind == leaf && slices.ContainsFunc(m.queued, func(a queuedAck) bool { return a.current(r) })
+		})
+	}
+	if m.tab == overview {
+		m.groupSections()
+	}
 	for i, r := range m.list {
-		if r.key == c.key {
+		if c.key != "" && r.key == c.key {
 			m.move(i)
 			return
 		}
 	}
 	i := c.index
-	if c.key == "" && c.query != "" {
+	if c.key == "" && c.input.Value() != "" {
 		// Keep the tree ordered while focusing the strongest destination.
 		best := -1
-		q := strings.ToLower(c.query)
+		q := strings.ToLower(c.input.Value())
 		for j, r := range m.list {
 			score := 0
 			if !r.hasChildren() {
@@ -257,13 +310,13 @@ func (m *model) fold(right bool) {
 		if !r.hasChildren() {
 			return
 		}
-		if m.closed[r.key] && m.cur().query == "" {
+		if m.closed[r.key] && m.cur().input.Value() == "" {
 			delete(m.closed, r.key)
 			m.rebuild()
 		} else {
 			m.move(m.cur().index + 1)
 		}
-	} else if r.hasChildren() && !m.closed[r.key] && m.cur().query == "" {
+	} else if r.hasChildren() && !m.closed[r.key] && m.cur().input.Value() == "" {
 		m.closed[r.key] = true
 		m.rebuild()
 	} else {
@@ -288,34 +341,24 @@ type captured struct {
 
 func (m *model) previewCmd() tea.Cmd {
 	m.generation++
+	m.capturing = false
 	r := m.selected()
 	if !m.preview || r.key == "" {
 		return nil
 	}
 	g := m.generation
-	var git tea.Cmd
 	if !m.terminal {
-		if r.hasChildren() {
+		m.capture = ""
+		if r.hasChildren() || r.path == "" {
 			return nil
 		}
-		if r.path != "" {
-			git = inspect(g, r.path)
-		}
-		if m.noSnippet || m.bodyHeight() < 12 {
-			return git
-		}
+		return inspect(g, r.path)
 	}
-	return tea.Batch(git, func() tea.Msg {
-		raw, err := tm("capture-pane", "-p", "-S", "-60", "-t", r.destination())
-		if err != nil {
-			return captured{g, "Terminal unavailable"}
-		}
-		lines := strings.Split(strings.TrimRight(raw, "\n"), "\n")
-		for i, s := range lines {
-			lines[i] = safe(s)
-		}
-		return captured{g, strings.Join(lines, "\n")}
-	})
+	if m.offset > 0 && m.capture != "" {
+		return nil
+	}
+	m.capturing = true
+	return capturePane(g, r.destination())
 }
 
 func (m *model) Init() tea.Cmd { return tea.Batch(tick(), func() tea.Msg { return load() }) }
@@ -336,13 +379,24 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.busy = true
 			return m, tea.Batch(tick(), a.run(""))
 		}
+		if m.frame%4 == 0 && m.terminal && m.preview && !m.capturing && m.offset == 0 && m.selected().key != "" && m.err == nil {
+			m.capturing = true
+			return m, tea.Batch(tick(), capturePane(m.generation, m.selected().destination()))
+		}
 		return m, tick()
+	case tea.BlurMsg:
+		m.blurred = true
+	case tea.FocusMsg:
+		m.blurred = false
 	case tea.WindowSizeMsg:
 		m.w, m.h = v.Width, v.Height
 		if !m.manual {
 			m.preview = m.w >= 120
 		}
 		m.move(m.cur().index)
+		if m.terminal && m.offset > 0 && m.h >= 8 && m.w >= 32 {
+			m.scroll(0)
+		}
 		return m, m.previewCmd()
 	case refresh:
 		if int(v) != m.epoch || m.busy {
@@ -361,6 +415,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, func() tea.Msg { return loaded{epoch, load()} }
 	case snapshot:
 		prev := m.selected().key
+		if v.err == nil {
+			m.trackChanges(v.panes)
+		}
 		m.ready = true
 		m.busy = false
 		m.err = v.err
@@ -398,7 +455,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case captured:
 		if v.gen == m.generation {
-			m.capture = v.text
+			m.capturing = false
+			// Wheel scrolling can pause the feed while a capture is in flight.
+			if m.terminal && m.offset == 0 {
+				m.capture = v.text
+			}
 		}
 	case tea.MouseMsg:
 		return m, m.mouse(v)
@@ -410,18 +471,16 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if d := m.overlay; d != nil {
-			if d.editing() && len(d.input) < 512 {
+			if d.key == "ctrl+k" {
+				d.filterActions(tea.PasteMsg{Content: safe(v.Content)})
+			} else if d.editing() && len(d.input) < 512 {
 				d.input += safe(v.Content)
 			}
 			return m, nil
 		}
-		c := m.cur()
-		c.query += safe(v.Content)
-		c.key, c.index = "", 0
-		m.rebuild()
-		return m, m.resetPreview()
+		return m, m.editSearch(tea.PasteMsg{Content: safe(v.Content)})
 	case tea.KeyPressMsg:
-		m.hoverKey, m.hoverTab = "", 0
+		m.hoverKey, m.hoverTab, m.hoverPane = "", 0, ""
 		k := v.String()
 		if k == "ctrl+c" {
 			return m, tea.Quit
@@ -438,11 +497,36 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.act(k)
 		}
 		if m.help {
-			m.help = false
+			m.helpKey(k)
 			return m, nil
 		}
 		c := m.cur()
-		q := c.query
+		if k == "ctrl+u" {
+			c.input.Reset()
+			return m, m.filterSearch()
+		}
+		if k == "tab" {
+			if options := m.filterSuggestions(); len(options) > 0 {
+				suffix := m.suffix(options)
+				return m, m.editSearch(tea.PasteMsg{Content: suffix})
+			}
+		}
+		if k == "ctrl+right" {
+			if suffix := m.completion(); suffix != "" {
+				return m, m.editSearch(tea.PasteMsg{Content: suffix})
+			}
+		}
+		switch k {
+		case "left", "right", " ", "space":
+			if c.input.Value() != "" {
+				if v.Code == tea.KeySpace {
+					v.Text = " "
+				}
+				return m, m.editSearch(v)
+			}
+		case "home", "end", "delete", "backspace", "ctrl+h", "ctrl+w", "ctrl+backspace", "ctrl+delete", "alt+backspace", "alt+delete", "ctrl+left", "ctrl+right", "alt+left", "alt+right":
+			return m, m.editSearch(v)
+		}
 		old := m.selected().key
 		switch k {
 		case "esc":
@@ -451,13 +535,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.previewCmd()
 			}
 			return m, tea.Quit
+		case "f3":
+			m.cycleActivity()
+			return m, nil
 		case "ctrl+l":
 			m.compact = !m.compact
 			m.move(c.index)
-		case "ctrl+right":
-			if suffix := m.suggestion(); suffix != "" {
-				c.query += suffix
-			}
 		case "ctrl+z":
 			return m, m.undoAck()
 		case "ctrl+e":
@@ -466,9 +549,17 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.offset = 0
 		case "ctrl+f":
 			m.expand(true)
-		case "alt+1", "alt+2", "alt+3", "alt+4", "alt+5":
-			m.changeView(int(k[4] - '1'))
+		case "alt+1", "alt+2", "alt+3", "alt+4", "alt+5", "alt+6":
+			switch k {
+			case "alt+2":
+				m.jumpSection(attention)
+			case "alt+4":
+				m.jumpSection(reminders)
+			default:
+				m.changeView(int(k[4] - '1'))
+			}
 		case "?":
+			m.helpOffset = 0
 			m.help = true
 		case "tab", "shift+tab", "ctrl+a", "ctrl+t":
 			m.switchView(k)
@@ -488,7 +579,16 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "down":
 			m.move(c.index + 1)
 		case "left", "right":
-			m.fold(k == "right")
+			if m.tab == overview && len(m.list) > 0 && (k == "left" || m.list[c.index].folded) {
+				m.toggleSection(c.index, k == "left")
+			} else if m.tab == overview && m.selected().kind == session && k == "right" {
+				m.views[workspace].key = m.selected().key
+				m.views[workspace].input.Reset()
+				delete(m.closed, m.selected().key)
+				m.changeView(workspace)
+			} else if m.tab == workspace {
+				m.fold(k == "right")
+			}
 		case "ctrl+p", "f2":
 			if m.saved != nil {
 				m.restorePanel()
@@ -502,32 +602,20 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.preview = true
 			m.terminal = !m.terminal
 		case "enter":
-			if m.err == nil && old != "" {
+			if m.tab == overview && len(m.list) > 0 && m.list[c.index].folded {
+				m.toggleSection(c.index, false)
+			} else if m.err == nil && old != "" {
 				m.jump = m.selected().destination()
 				return m, tea.Quit
 			}
-		case "backspace", "ctrl+h":
-			if q != "" {
-				rs := []rune(q)
-				c.query = string(rs[:len(rs)-1])
-			}
-		case "ctrl+u":
-			c.query = ""
 		case "space", " ":
-			if q == "" {
-				m.expand(false)
-			} else {
-				c.query += " "
-			}
+			m.expand(false)
 		default:
 			if v.Text != "" && v.Mod&tea.ModAlt == 0 {
-				c.query += safe(v.Text)
+				v.Text = safe(v.Text)
+				return m, m.editSearch(v)
 			}
-		}
-		if c.query != q {
-			c.index = 0
-			c.key = ""
-			m.rebuild()
+			return m, nil
 		}
 		if old != m.selected().key {
 			m.offset = 0

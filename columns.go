@@ -1,0 +1,76 @@
+package main
+
+import (
+	"strings"
+
+	l "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+// Measure the filtered list once so scrolling and selection keep the same stops.
+type listColumns struct {
+	index, number, description, agent, status, age, location int
+}
+
+func (m *model) columns(w int) listColumns {
+	c := listColumns{index: 1, number: 1}
+	var windowName, paneName int
+	for _, r := range m.list {
+		if r.kind == session {
+			continue
+		}
+		if m.tab == workspace {
+			c.index = max(c.index, l.Width(r.index))
+			c.number = max(c.number, l.Width(r.number))
+			if r.kind == window {
+				windowName = max(windowName, l.Width(r.wname))
+			} else {
+				paneName = max(paneName, l.Width(first(r.label, r.command)))
+			}
+			if !r.hasBadge() {
+				continue
+			}
+		}
+		label, age, _ := m.badge(r.pane)
+		name := r.agent
+		switch m.tab {
+		case workspace:
+			if w < 54 {
+				label = r.status()
+			}
+		case overview:
+			name = m.identity(r.pane)
+			c.location = max(c.location, l.Width(r.location()))
+			if r.section == completed {
+				label, age = "✓ Done", m.elapsed(completionTime(r.pane))
+			}
+		case recent:
+			label, age = "✓ Cleared · "+r.clear.state, m.elapsed(r.clear.at)
+		}
+		c.agent = max(c.agent, l.Width(name))
+		c.status = max(c.status, l.Width(label))
+		c.age = max(c.age, l.Width(age))
+	}
+	// Include branch, index and marker cells before each name.
+	stop := max(8+c.index+windowName, 10+c.number+paneName)
+	c.description = min(stop+l.Width(m.icon(" ")), w/3)
+	c.location = min(c.location, w/3)
+	c.agent = min(c.agent, 12)
+	return c
+}
+
+func padded(s string, width int) string {
+	s = ansi.Truncate(s, width, "…")
+	return s + strings.Repeat(" ", max(0, width-l.Width(s)))
+}
+
+func (c listColumns) timing(status, age string, w int) string {
+	if w < 52 || c.status+c.age > w/2 {
+		return strings.TrimSpace(status + " " + age)
+	}
+	label := padded(status, c.status)
+	if c.age == 0 {
+		return label
+	}
+	return label + "  " + strings.Repeat(" ", max(0, c.age-l.Width(age))) + age
+}

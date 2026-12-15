@@ -6,8 +6,15 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+func mapSize(w, h int) (int, int) { return w - 4, min(11, max(5, h/2)) }
+
+type paneBox struct {
+	x, y, end, bottom int
+	pane              pane
+}
+
 // Use the separator cell shared by neighboring panes as their boundary.
-func (m *model) windowMap(r row, w, h int) []string {
+func (m *model) mapBoxes(r row, w, h int) []paneBox {
 	var panes []pane
 	width, height := 0, 0
 	for _, p := range m.ps {
@@ -24,12 +31,9 @@ func (m *model) windowMap(r row, w, h int) []string {
 	if len(panes) < 2 || w < 24 {
 		return nil
 	}
-	cols, rows := w-4, min(11, max(5, h/2))
-	type rect struct {
-		x, y, end, bottom int
-		pane              pane
-	}
-	var boxes []rect
+	cols, rows := mapSize(w, h)
+	var boxes []paneBox
+	covered := 0
 	for _, p := range panes {
 		x := p.x * (cols - 1) / width
 		y := p.y * (rows - 1) / height
@@ -43,8 +47,22 @@ func (m *model) windowMap(r row, w, h int) []string {
 				return nil
 			}
 		}
-		boxes = append(boxes, rect{x, y, end, bottom, p})
+		covered += (end - x) * (bottom - y)
+		boxes = append(boxes, paneBox{x, y, end, bottom, p})
 	}
+	// Never expose hidden click targets if geometry is incomplete.
+	if covered != (cols-1)*(rows-1) {
+		return nil
+	}
+	return boxes
+}
+
+func (m *model) windowMap(r row, w, h int) []string {
+	boxes := m.mapBoxes(r, w, h)
+	if len(boxes) == 0 {
+		return nil
+	}
+	cols, rows := mapSize(w, h)
 	// Join edges by combining north, east, south and west bits at intersections.
 	grid := make([]byte, rows*cols)
 	for _, b := range boxes {
@@ -65,10 +83,10 @@ func (m *model) windowMap(r row, w, h int) []string {
 	lines := make([]string, 0, rows)
 	for y := 0; y < rows; y++ {
 		var line strings.Builder
-		line.WriteString(paint("  ", text, base, false))
+		line.WriteString(paint("  ", text, mantle, false))
 		for x := 0; x < cols; {
 			if mask := grid[y*cols+x]; mask != 0 {
-				line.WriteString(paint(string(glyph[mask]), muted, base, false))
+				line.WriteString(paint(string(glyph[mask]), muted, mantle, false))
 				x++
 				continue
 			}
@@ -79,8 +97,10 @@ func (m *model) windowMap(r row, w, h int) []string {
 				}
 				p := b.pane
 				on := r.kind == leaf && p.id == r.id || r.kind == window && p.focused
-				bg, fg := base, text
-				if on {
+				bg, fg := mantle, text
+				if m.hoverPane == p.target() {
+					bg, fg = tint(mauve), lavender
+				} else if on {
 					bg, fg = tint(blue), sapphire
 				}
 				label := ""
@@ -109,7 +129,35 @@ func (m *model) windowMap(r row, w, h int) []string {
 				return nil
 			}
 		}
-		lines = append(lines, fill(line.String(), w, base))
+		lines = append(lines, fill(line.String(), w, mantle))
 	}
-	return lines
+	return append(lines, fill(paint("  Click a pane to jump", muted, mantle, false), w, mantle))
+}
+
+// Coordinates are relative to the body, after the header and outer margins.
+func (m *model) mapTarget(x, y int) string {
+	r := m.selected()
+	if m.tab != workspace || !m.preview || m.terminal || m.err != nil || r.key == "" || r.kind == session || r.single {
+		return ""
+	}
+	w, h := m.panelWidth(), m.bodyHeight()-2
+	x -= m.leftWidth() + m.gap() + 1
+	if x < 0 || x >= w || y < 1 || y > h {
+		return ""
+	}
+	// The window summary and the pane location each occupy one line.
+	y -= 2
+	if h >= 10 {
+		y--
+	}
+	if m.offset > 0 {
+		y += min(m.offset, len(m.details(w, h))-h)
+	}
+	x -= 2
+	for _, b := range m.mapBoxes(r, w, h) {
+		if x > b.x && x < b.end && y > b.y && y < b.bottom {
+			return b.pane.target()
+		}
+	}
+	return ""
 }

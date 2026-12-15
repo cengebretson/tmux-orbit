@@ -37,7 +37,7 @@ func TestWorkspaceDashboardAndMap(t *testing.T) {
 	}
 	m.move(1)
 	lines := m.windowMap(m.selected(), 55, 20)
-	if len(lines) != 10 {
+	if len(lines) != 11 {
 		t.Fatal("missing map")
 	}
 	for _, line := range lines {
@@ -66,12 +66,12 @@ func TestWorkspaceDashboardAndMap(t *testing.T) {
 func TestWorkspacePointerAndDensity(t *testing.T) {
 	m := splitWorkspace()
 	before := m.selected().key
-	m.Update(tea.MouseMotionMsg{X: 14, Y: 8})
+	m.Update(tea.MouseMotionMsg{X: 14, Y: m.bodyY() + 1})
 	if m.hoverKey != m.list[1].key || m.selected().key != before {
 		t.Fatal("row hover changed focus")
 	}
 	_, hits := m.navigation(m.innerWidth(), m.counts())
-	m.Update(tea.MouseMotionMsg{X: hits[active].start + 4, Y: 2})
+	m.Update(tea.MouseMotionMsg{X: hits[active].start + 4, Y: m.tabsY()})
 	if m.hoverTab != active+1 || m.tab != workspace {
 		t.Fatal("tab hover changed view")
 	}
@@ -80,8 +80,8 @@ func TestWorkspacePointerAndDensity(t *testing.T) {
 		t.Fatal(m.suggestion())
 	}
 	press(m, ctrl(tea.KeyRight))
-	if m.cur().query != "Builder" {
-		t.Fatal(m.cur().query)
+	if m.cur().input.Value() != "Builder" {
+		t.Fatal(m.cur().input.Value())
 	}
 	m.changeView(active)
 	key := m.selected().key
@@ -107,6 +107,27 @@ func TestSplitWidths(t *testing.T) {
 					t.Fatal(w, line)
 				}
 			}
+		}
+	}
+}
+
+func TestWorkspaceInlineStatus(t *testing.T) {
+	m := splitWorkspace()
+	m.preview = false
+	m.list = []row{
+		{key: "first", kind: window, single: true, pane: pane{claimed: true, agent: "Codex", wname: "first"}},
+		{key: "second", kind: window, single: true, pane: pane{claimed: true, agent: "Claude", wname: "second"}},
+	}
+	m.move(0)
+	for _, plain := range []bool{false, true} {
+		m.plain = plain
+		lines := strings.Split(m.View().Content, "\n")
+		second := lines[m.bodyY()+1]
+		if m.hitRow(1) != 1 || !strings.Contains(ansi.Strip(second), "second") || l.Width(second) != m.w {
+			t.Fatal("badges must stay on consecutive rows")
+		}
+		if strings.Contains(second, ";58;2;") || strings.ContainsAny(ansi.Strip(second), "") || !strings.Contains(ansi.Strip(second), "Claude  ○ Idle") {
+			t.Fatalf("unexpected workspace status in %q", second)
 		}
 	}
 }

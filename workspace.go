@@ -11,8 +11,8 @@ import (
 )
 
 func (m *model) suggestion() string {
-	q := m.cur().query
-	if q == "" || len(m.list) == 0 {
+	q := m.cur().input.Value()
+	if filter, _, _ := searchTerms(q); filter != 0 || q == "" || len(m.list) == 0 {
 		return ""
 	}
 	r := m.selected()
@@ -25,7 +25,10 @@ func (m *model) suggestion() string {
 }
 
 func (m *model) highlight(s, fg, bg string, bold bool) string {
-	q := m.cur().query
+	_, value, q := searchTerms(m.cur().input.Value())
+	if q == "" {
+		q = value
+	}
 	if q == "" {
 		return paint(s, fg, bg, bold)
 	}
@@ -52,18 +55,19 @@ func (m *model) identityTitle(r row) string {
 	return m.icon("󰆍") + r.location()
 }
 
-func (m *model) tree(r row, w int, on bool) string {
-	bg, fg := base, text
+func (r row) hasBadge() bool {
+	return !r.hasChildren() && (r.claimed || r.running || r.state != "")
+}
+
+func (m *model) tree(r row, w int, on bool, cols listColumns) string {
+	bg, fg := m.rowBackground(r), text
 	if r.key == m.hoverKey {
 		bg = tint(blue)
 	}
 	if on {
 		bg, fg = surface, sapphire
 	}
-	arrow := "▾"
-	if m.closed[r.key] && m.cur().query == "" {
-		arrow = "▸"
-	}
+	arrow := disclosure(m.closed[r.key] && m.cur().input.Value() == "")
 	branch := "├─"
 	if r.last {
 		branch = "╰─"
@@ -79,9 +83,13 @@ func (m *model) tree(r row, w int, on bool) string {
 		} else {
 			right = paint(quantity(r.count, "pane")+" ", muted, bg, false)
 		}
-		prefix = " " + branch + arrow + " " + r.index + "  "
+		marker := "   "
 		if r.current {
-			prefix = " " + branch + arrow + " " + r.index + " ● "
+			marker = " ● "
+		}
+		prefix = " " + branch + arrow + " " + padded(r.index, cols.index) + marker
+		if !r.single {
+			prefix += m.icon(" ")
 		}
 		name = r.wname
 	case leaf:
@@ -89,14 +97,14 @@ func (m *model) tree(r row, w int, on bool) string {
 		if r.parentLast {
 			stem = "     "
 		}
-		prefix = stem + branch + " " + r.number + "  "
+		prefix = stem + branch + " " + padded(r.number, cols.number) + "  "
 		name = first(r.label, r.command)
 	}
 	extra := ""
 	if !r.hasChildren() {
-		if r.claimed || r.running || r.state != "" {
+		if r.hasBadge() {
 			if r.agent == "Claude" {
-				prefix += "✳ "
+				prefix += m.icon("✳")
 			} else {
 				prefix += m.icon("󰚩")
 			}
@@ -104,7 +112,12 @@ func (m *model) tree(r row, w int, on bool) string {
 			if w < 54 {
 				label = r.status()
 			}
-			right = m.pill(r.agent+" "+label, tone, tint(tone), bg)
+			agent, gap := r.agent, " "
+			if w >= 52 {
+				agent, gap = padded(agent, cols.agent), "  "
+				label = padded(label, cols.status)
+			}
+			right = paint(" "+agent+gap, muted, bg, false) + paint(label+" ", tone, bg, on || r.status() != "Idle")
 			if !m.compact && w >= 56 {
 				extra = first(projectName(r.project), r.task, r.activity)
 			}
@@ -116,12 +129,15 @@ func (m *model) tree(r row, w int, on bool) string {
 		}
 	}
 	left := paint(prefix, fg, bg, false) + m.highlight(name, fg, bg, on || r.kind == session)
-	if extra != "" && extra != name && w-l.Width(left+right) > 15 {
-		left += m.highlight("   ·  "+extra, muted, bg, false)
+	if extra != "" && extra != name {
+		stop := cols.description
+		if stop >= l.Width(prefix)+4 && w-2-l.Width(right)-stop >= 14 {
+			left = fill(left, stop, bg) + m.highlight("  ·  "+extra, muted, bg, false)
+		}
 	}
 	line := pair(left, right, w-2, bg)
 	if on || r.key == m.hoverKey {
-		return m.roundedRow(line, bg, base)
+		return m.roundedRow(line, bg, mantle)
 	}
 	space := paint(" ", fg, bg, false)
 	return space + line + space
@@ -136,7 +152,7 @@ func quantity(n int, word string) string {
 
 func (m *model) workspaceDetails(r row, w, h int) []string {
 	var lines []string
-	add := func(s, fg string, bold bool) { lines = append(lines, fill(paint("  "+s, fg, base, bold), w, base)) }
+	add := func(s, fg string, bold bool) { lines = append(lines, fill(paint("  "+s, fg, mantle, bold), w, mantle)) }
 	var panes, windows []pane
 	var projects []string
 	seen := map[string]bool{}
@@ -186,11 +202,11 @@ func (m *model) workspaceDetails(r row, w, h int) []string {
 		add(fmt.Sprintf("● %d working   ○ %d idle   ◆ %d waiting", working, idle, waiting), muted, false)
 		size := min(28, w-12)
 		n := (working*size + total/2) / total
-		bar := paint("  "+strings.Repeat("━", n), sapphire, base, false)
+		bar := paint("  "+strings.Repeat("━", n), sapphire, mantle, false)
 		if n > 0 && !m.static && m.frame%8 < 4 {
-			bar = paint("  "+strings.Repeat("━", n-1), sapphire, base, false) + paint("━", lavender, base, true)
+			bar = paint("  "+strings.Repeat("━", n-1), sapphire, mantle, false) + paint("━", lavender, mantle, true)
 		}
-		lines = append(lines, fill(bar+paint(strings.Repeat("━", size-n), edge, base, false)+paint(fmt.Sprintf("  %d%%", working*100/total), sapphire, base, false), w, base))
+		lines = append(lines, fill(bar+paint(strings.Repeat("━", size-n), edge, mantle, false)+paint(fmt.Sprintf("  %d%%", working*100/total), sapphire, mantle, false), w, mantle))
 	}
 	if working > 0 {
 		add("", text, false)
@@ -213,15 +229,15 @@ func (m *model) workspaceDetails(r row, w, h int) []string {
 	cols := min(3, max(1, (w-4)/18))
 	cell := (w - 4) / cols
 	for i := 0; i < len(windows); i += cols {
-		line := paint("  ", text, base, false)
+		line := paint("  ", text, mantle, false)
 		for _, p := range windows[i:min(i+cols, len(windows))] {
 			fg := text
 			if p.current {
 				fg = sapphire
 			}
-			line += fill(paint(ansi.Truncate(p.index+" "+p.wname, cell-1, "…"), fg, base, p.current), cell, base)
+			line += fill(paint(ansi.Truncate(p.index+" "+p.wname, cell-1, "…"), fg, mantle, p.current), cell, mantle)
 		}
-		lines = append(lines, fill(line, w, base))
+		lines = append(lines, fill(line, w, mantle))
 	}
 	return lines
 }

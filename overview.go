@@ -1,0 +1,297 @@
+package main
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	l "charm.land/lipgloss/v2"
+)
+
+type overviewSection int
+
+const (
+	attention overviewSection = iota
+	inProgress
+	reminders
+	completed
+	idlePanes
+	sessions
+	sectionCount
+)
+
+var sections = []struct{ name, accent string }{
+	{"Needs attention", peach}, {"Working now", sapphire}, {"Snoozed", mauve}, {"Recently completed", green}, {"Idle panes", muted}, {"Sessions & projects", lavender},
+}
+
+func completionTime(p pane) int64 {
+	if p.state == "done" {
+		return p.mark.updated
+	}
+	return p.clear.at
+}
+
+// Keep each pane in one section. Filter before deduplicating so a search
+// for a linked session jumps through the matching parent.
+func overviewRows(ps []pane, matches func(pane) bool, paneSearch bool) []row {
+	var filtered []pane
+	var workspaces []row
+	bySession := map[string]int{}
+	projects := map[string][]string{}
+	seen := map[[2]string]bool{}
+	windows := map[[2]string]bool{}
+	for _, p := range ps {
+		if matches(p) {
+			filtered = append(filtered, p)
+			if _, ok := bySession[p.session]; !ok {
+				bySession[p.session] = len(workspaces)
+				workspaces = append(workspaces, row{pane: p, kind: session, key: p.session, section: sessions})
+			}
+		}
+		if key := [2]string{p.session, p.project}; p.project != "" && !seen[key] {
+			seen[key] = true
+			projects[p.session] = append(projects[p.session], projectName(p.project))
+		}
+		windows[[2]string{p.session, p.window}] = true
+	}
+	for key := range windows {
+		if i, ok := bySession[key[0]]; ok {
+			workspaces[i].count++
+		}
+	}
+	for i, r := range workspaces {
+		workspaces[i].summary = strings.Join(projects[r.session], " · ")
+	}
+	var out, done []row
+	for _, r := range inboxRows(filtered, pending) {
+		if r.state == "done" {
+			r.section = completed
+			done = append(done, r)
+		} else {
+			r.section = attention
+			out = append(out, r)
+		}
+	}
+	for _, r := range agents(filtered) {
+		if r.status() == "Working" {
+			r.section = inProgress
+			out = append(out, r)
+		}
+	}
+	for _, r := range inboxRows(filtered, snoozed) {
+		r.section = reminders
+		out = append(out, r)
+	}
+	for _, r := range inboxRows(filtered, recent) {
+		if !paneSearch && r.clear.state == "done" && r.state == "" && !r.running && r.mark.until == 0 {
+			r.section = completed
+			done = append(done, r)
+		}
+	}
+	sort.SliceStable(done, func(i, j int) bool { return completionTime(done[i].pane) > completionTime(done[j].pane) })
+	out = append(out, done...)
+	if paneSearch {
+		seenPanes := map[string]bool{}
+		for _, p := range filtered {
+			if p.status() == "Idle" && !seenPanes[p.id] {
+				seenPanes[p.id] = true
+				out = append(out, row{pane: p, kind: leaf, key: p.id, section: idlePanes})
+			}
+		}
+		return out
+	}
+	return append(out, workspaces...)
+}
+
+func (m *model) overviewHeading(i, w int) string {
+	s := sections[m.list[i].section]
+	r := m.list[i]
+	arrow := disclosure(r.folded)
+	if r.folded && i == m.cur().index {
+		label := fmt.Sprintf(" %s %s  %d   ·   Enter to expand", arrow, s.name, m.totals[r.section])
+		return m.roundedRow(fill(paint(label, s.accent, surface, true), w-2, surface), surface, mantle)
+	}
+	label := fmt.Sprintf(" %s %s  %d  ", arrow, s.name, m.totals[r.section])
+	return fill(paint(label, s.accent, mantle, true)+paint(strings.Repeat("─", max(0, w-l.Width(label)-2)), edge, mantle, false), w, mantle)
+}
+
+func (m *model) overviewLine(r row, w int, on bool, cols listColumns) string {
+	bg := m.rowBackground(r)
+	if on {
+		bg = surface
+	} else if r.key == m.hoverKey {
+		bg = tint(blue)
+	}
+	tone := sections[r.section].accent
+	name := m.identity(r.pane)
+	context := first(r.task, projectName(r.project), r.activity)
+	status, age, _ := m.badge(r.pane)
+	switch r.section {
+	case reminders:
+		context = first(r.requestReason(), context)
+	case attention:
+		tone = hue(r.pane)
+		context = first(r.requestReason(), context)
+	case completed:
+		status, age = "✓ Done", m.elapsed(completionTime(r.pane))
+		if r.state == "" {
+			context = first(readable(r.clear.reason), r.wname)
+		}
+	case sessions:
+		name = m.identityTitle(r)
+		context = r.summary
+		status, age = quantity(r.count, "window"), ""
+	}
+	if r.kind == leaf {
+		if context == r.wname {
+			context = ""
+		}
+		if !m.compact && context != "" {
+			context = padded(r.location(), cols.location) + "  " + context
+		} else {
+			context = r.location()
+		}
+	}
+	timing := status
+	if r.kind == leaf {
+		name = padded(name, cols.agent)
+		timing = cols.timing(status, age, w)
+	}
+	right := paint(" "+timing+" ", tone, bg, true)
+	if w < 46 && r.kind == leaf {
+		right = paint(" "+first(age, status), tone, bg, true)
+	}
+	left := m.highlight(" "+name, text, bg, on)
+	if m.compact && r.kind == session {
+		context = ""
+	}
+	if context != "" {
+		left += m.highlight("   "+context, muted, bg, false)
+	}
+	return m.roundedRow(pair(left, right, w-2, bg), bg, mantle)
+}
+
+var activityHours = [...]int64{12, 24, 1, 3, 6}
+
+func (m *model) cycleActivity() {
+	m.activityRange = (m.activityRange + 1) % len(activityHours)
+}
+
+func (m *model) rangeLabel() string {
+	return fmt.Sprintf("%2dh ↻", activityHours[m.activityRange])
+}
+
+// Twelve equal rolling buckets, oldest first, from retained pane history.
+func activityBins(ps []pane, now, hours int64) [12]int {
+	var bins [12]int
+	span := hours * 3600
+	step := span / int64(len(bins))
+	seen := map[string]bool{}
+	count := func(at int64) {
+		age := now - at
+		if at > 0 && age >= 0 && age < span {
+			bins[int64(len(bins))-1-age/step]++
+		}
+	}
+	for _, p := range ps {
+		if seen[p.id] {
+			continue
+		}
+		seen[p.id] = true
+		for _, e := range p.events {
+			count(e.at)
+			for _, at := range e.repeats {
+				count(at)
+			}
+		}
+	}
+	return bins
+}
+
+func (m *model) overviewActivity(w int) string {
+	bins := activityBins(m.ps, m.now.Unix(), activityHours[m.activityRange])
+	peak, total := 1, 0
+	for _, n := range bins {
+		peak = max(peak, n)
+		total += n
+	}
+	label := fmt.Sprintf("  %d / ", total)
+	selector := m.rangeLabel()
+	if w < len(bins)+l.Width(label)+l.Width(selector) {
+		return ""
+	}
+	// One time bucket per cell. Connect adjacent heights using the
+	// two dot columns so steep changes still read as a continuous line.
+	tones := [...]string{lavender, "#acbbfc", "#a4bdfb", "#9cbffa", "#94c1f9", "#8cc3f8", "#84c5f7", "#7cc7f6", "#74c9f5", "#6ccbf4", "#64cdf3", sapphire}
+	dots := [2][4]rune{{0x40, 4, 2, 1}, {0x80, 32, 16, 8}}
+	prev := 0
+	var chart strings.Builder
+	for i, n := range bins {
+		level := (n*3 + peak - 1) / peak
+		left := level
+		if i > 0 {
+			left = (prev + level + 1) / 2
+		}
+		glyph := string(rune(0x2800) | dots[0][left] | dots[1][level])
+		tone := tones[i]
+		if n == 0 && prev == 0 {
+			tone = edge
+		}
+		if i == len(bins)-1 {
+			tone = "#a7f3ff"
+		}
+		chart.WriteString(paint(glyph, tone, mantle, i == len(bins)-1))
+		prev = level
+	}
+	return chart.String() + paint(label, muted, mantle, false) + paint(selector, sapphire, mantle, true)
+}
+
+func (m *model) groupSections() {
+	m.totals = [sectionCount]int{}
+	visible := m.list[:0]
+	for _, r := range m.list {
+		section := r.section
+		m.totals[section]++
+		if m.folded[section] && m.cur().input.Value() == "" {
+			if m.totals[section] > 1 {
+				continue
+			}
+			r = row{section: section, folded: true, key: fmt.Sprintf("fold:%d", section)}
+		}
+		visible = append(visible, r)
+	}
+	m.list = visible
+}
+
+func (m *model) toggleSection(index int, collapse bool) {
+	if m.cur().input.Value() != "" {
+		return
+	}
+	section := m.list[index].section
+	m.folded[section] = collapse
+	for index > 0 && m.list[index-1].section == section {
+		index--
+	}
+	m.cur().key = ""
+	m.cur().index = index
+	m.rebuild()
+}
+
+func (m *model) jumpSection(section overviewSection) {
+	m.folded[section] = false
+	m.views[overview].input.Reset()
+	m.changeView(overview)
+	for i, r := range m.list {
+		if r.section == section && (section != completed || r.state == "done") {
+			m.move(i)
+			return
+		}
+	}
+	if section == attention && m.counts()[pending] > 0 {
+		m.jumpSection(completed)
+		return
+	}
+	m.notice = "No items in " + sections[section].name
+	m.expires = time.Now().Add(2 * time.Second)
+}

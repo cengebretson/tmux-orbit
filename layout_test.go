@@ -35,7 +35,7 @@ func TestDashboardSpacing(t *testing.T) {
 	if strings.Count(rendered, "Fix outcome replay") != 2 || strings.Count(rendered, "7s") != 2 || strings.Contains(rendered, "%3") || strings.Contains(rendered, "Current request") {
 		t.Error("inconsistent details")
 	}
-	if m.rowHeight() != 6 || strings.TrimSpace(strings.Split(lines[12], "│")[1]) != "" {
+	if m.rowHeight() != 6 || strings.TrimSpace(strings.Split(lines[m.bodyY()+5], "│")[1]) != "" {
 		t.Error("expected a gap between cards")
 	}
 	if t.Failed() || testing.Verbose() {
@@ -136,5 +136,54 @@ func TestOrbitEmptyAndLongDetails(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestSelectedCardOutline(t *testing.T) {
+	m := dashboard()
+	m.preview = false
+	m.compact = false
+	m.plain = false
+	m.changeView(active)
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 22})
+	m.list = nil
+	for _, name := range []string{"one", "two", "three", "four"} {
+		m.list = append(m.list, row{kind: leaf, key: name, pane: pane{agent: "Codex", task: name, claimed: true}})
+	}
+	m.move(0)
+	w := m.leftWidth()
+	card := func(on bool) []string {
+		lines := m.card(m.list[0], w, on, m.columns(w))
+		for i, line := range lines {
+			lines[i] = ansi.Strip(line)
+			if lipgloss.Width(line) != w || strings.ContainsAny(lines[i], "▌") {
+				t.Fatal("overlapping decoration or width mismatch", lines[i])
+			}
+		}
+		return lines
+	}
+	selected, normal := card(true), card(false)
+	if len(selected) != 4 || !strings.HasPrefix(selected[0], "╭─") || !strings.Contains(selected[0], "○ Idle") || !strings.HasPrefix(selected[1], "│ › one") || !strings.HasPrefix(normal[1], "│   one") || !strings.HasPrefix(selected[2], "╰─") || m.hitRow(3) != -1 || m.hitRow(4) != 1 {
+		t.Fatal(selected)
+	}
+	m.list[0].task = strings.Repeat("界", 60)
+	if lines := card(true); !strings.Contains(lines[2], "界") || m.hitRow(3) != 0 {
+		t.Fatal(lines)
+	}
+}
+
+func TestWorkingSpinnerWidth(t *testing.T) {
+	m := newModel(false)
+	m.static = false
+	seen := map[string]bool{}
+	for m.frame = 0; m.frame < 4; m.frame++ {
+		label, _, _ := m.badge(pane{running: true})
+		if lipgloss.Width(label) != lipgloss.Width("● Working") || !strings.HasSuffix(label, " Working") {
+			t.Fatal(label)
+		}
+		seen[label] = true
+	}
+	if len(seen) != 4 {
+		t.Fatal(seen)
 	}
 }

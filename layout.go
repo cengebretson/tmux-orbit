@@ -11,8 +11,8 @@ import (
 	l "charm.land/lipgloss/v2"
 )
 
-var accents = [tabCount]string{"#b4befe", peach, blue, mauve, green}
-var symbols = [tabCount]string{"󰆍", "󱐋", "󰚩", "󰒲", "󰋚"}
+var accents = [tabCount]string{"#b4befe", peach, blue, mauve, green, sapphire}
+var symbols = [tabCount]string{"󰆍", "󱐋", "󰚩", "󰒲", "󰋚", "󰕮"}
 
 type pulse time.Time
 
@@ -29,11 +29,35 @@ func (m *model) innerWidth() int {
 	return m.w
 }
 
+func (m *model) tabsY() int {
+	if !m.framed() {
+		return 0
+	}
+	if m.innerWidth() >= 140 {
+		return 1
+	}
+	return 2
+}
+
+func (m *model) bodyY() int {
+	if !m.framed() || m.h >= 26 {
+		return m.searchY() + 2
+	}
+	return m.searchY() + 1
+}
+
+func (m *model) footerGap() int {
+	if m.framed() && m.h >= 32 {
+		return 1
+	}
+	return 0
+}
+
 func (m *model) bodyHeight() int {
 	if m.framed() {
-		return m.h - 10
+		return m.h - m.bodyY() - 3 - m.footerGap()
 	}
-	return max(1, m.h-5)
+	return max(1, m.h-m.bodyY()-2)
 }
 
 func (m *model) gap() int {
@@ -52,10 +76,17 @@ func (m *model) panelWidth() int {
 }
 
 // Inbox requests precede compact working rows. Both sections share one cursor.
-type listLayout struct{ cards, height, limit int }
+type listLayout struct {
+	cards, height, limit int
+	grouped              []row
+}
 
 func (m *model) listLayout() listLayout {
-	return listLayout{m.cardCount(), m.rowHeight(), m.bodyHeight()}
+	l := listLayout{cards: m.cardCount(), height: m.rowHeight(), limit: m.bodyHeight()}
+	if m.tab == overview {
+		l.grouped = m.list
+	}
+	return l
 }
 
 func (l listLayout) span(i int) int {
@@ -72,6 +103,9 @@ func (l listLayout) first(end int) int {
 		space--
 	}
 	for i := end; i >= 0; i-- {
+		if len(l.grouped) > 0 && !l.grouped[i].folded && (i == end || l.grouped[i].section != l.grouped[i+1].section) {
+			space--
+		}
 		space -= l.span(i)
 		if space < 0 {
 			return i + 1
@@ -92,6 +126,9 @@ func (m *model) slots() []listSlot {
 	y := 0
 	for i := top; i < len(m.list); i++ {
 		heading := i == max(top, l.cards)
+		if len(l.grouped) > 0 {
+			heading = !l.grouped[i].folded && (i == top || l.grouped[i].section != l.grouped[i-1].section)
+		}
 		if heading {
 			y++
 		}
@@ -106,7 +143,7 @@ func (m *model) slots() []listSlot {
 }
 
 func (m *model) rowHeight() int {
-	if m.compact || m.tab == workspace || m.w < 80 || m.h < 14 {
+	if m.tab == overview || m.compact || m.tab == workspace || m.w < 80 || m.h < 14 {
 		return 1
 	}
 	h := m.bodyHeight()
@@ -147,7 +184,9 @@ func (m *model) badge(p pane) (string, string, string) {
 	case "Working":
 		at = p.started
 		if !m.static {
-			glyph = string([]rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")[m.frame%10])
+			// Half circles keep the same vertical center as the idle and static dots.
+			frames := [...]string{"◐", "◓", "◑", "◒"}
+			glyph = frames[m.frame%len(frames)]
 		}
 	case "Idle":
 		glyph = "○"
@@ -195,37 +234,43 @@ func shortPath(s string) string {
 	return s
 }
 
+func (m *model) activityPosition(w, navWidth, statsWidth int) (string, int) {
+	end := w
+	if m.tabsY() == 1 && statsWidth > 0 {
+		end -= statsWidth + 5
+	}
+	chart := m.overviewActivity(end - navWidth - 3)
+	return chart, end - l.Width(chart)
+}
+
 func (m *model) banner(w int, counts [tabCount]int, working, idle int) []string {
 	logo := paint("◉ ORBIT", mauve, mantle, true)
 	nav, _ := m.navigation(w, counts)
-	q, fg := m.cur().query, text
-	if q == "" {
-		q = "Search sessions, projects, tasks…"
-		fg = muted
-	}
-	searchWidth := w
-	if m.framed() {
-		searchWidth -= 2
-	}
-	result := fmt.Sprintf(" %d  ", len(m.list))
-	if m.tab == pending && searchWidth >= 54 {
-		n := m.cardCount()
-		result = fmt.Sprintf(" %d waiting · %d working  ", n, len(m.list)-n)
-	}
-	search := pair(paint("  "+first(m.icon(""), "› "), blue, surface, true)+paint(q, fg, surface, false)+paint(m.suggestion(), muted, surface, false), paint(result, muted, surface, false), searchWidth-2, surface)
-	search = m.roundedRow(search, surface, mantle)
+	search := m.searchBar(w)
 	if !m.framed() {
-
-		return []string{fill(logo+paint("  ", text, mantle, false)+nav, w, mantle), search, paint(strings.Repeat("─", w), edge, mantle, false)}
+		bottom := paint(strings.Repeat("─", w), edge, mantle, false)
+		return []string{fill(logo+paint("  ", text, mantle, false)+nav, w, mantle), search, bottom}
 	}
-	line := func(a, b string) string { return paint(a+strings.Repeat("─", w-2)+b, edge, mantle, false) }
-	search = paint("│", edge, mantle, false) + search + paint("│", edge, mantle, false)
-	total := fmt.Sprintf("%d agents", counts[active])
-	if counts[active] == 1 {
-		total = "1 agent"
+	blank := fill("", w, mantle)
+	stats, _ := m.counters(w, working, counts[pending], idle)
+	var lines []string
+	if m.tabsY() != 1 {
+		lines = append(lines, pair(m.wordmark(working, counts[pending]), stats, w, mantle))
+		stats = ""
 	}
-	meta := paint(total, muted, mantle, false)
-	return []string{m.masthead(w, working, counts[pending], idle), pair(nav, meta, w, mantle), line("╭", "╮"), search, line("╰", "╯"), fill("", w, mantle)}
+	chart, x := m.activityPosition(w, l.Width(nav), l.Width(stats))
+	if chart != "" {
+		nav = fill(nav, x, mantle) + chart
+		if stats != "" {
+			nav += paint("  │  ", edge, mantle, false)
+		}
+	}
+	nav = pair(nav, stats, w, mantle)
+	lines = append(lines, fill(nav, w, mantle), blank, search)
+	if m.bodyY() > m.searchY()+1 {
+		lines = append(lines, blank)
+	}
+	return lines
 }
 
 func (m *model) finish(lines []string, hints string) string {
@@ -243,6 +288,9 @@ func (m *model) finish(lines []string, hints string) string {
 		}
 		footer += part
 	}
+	if m.footerGap() > 0 {
+		lines = append(lines, fill("", w, mantle))
+	}
 	lines = append(lines, paint(strings.Repeat("─", w), edge, mantle, false), fill(footer, w, mantle))
 	if m.framed() {
 		left, right := paint("│  ", edge, mantle, false), paint("  │", edge, mantle, false)
@@ -258,41 +306,76 @@ func (m *model) finish(lines []string, hints string) string {
 
 func (m *model) navigation(w int, counts [tabCount]int) (string, []tabHit) {
 	var pills []string
-	for i, name := range tabs {
-		if i != workspace {
-			name += fmt.Sprintf(" %d", counts[i])
+	selected := m.tab
+	if selected == pending || selected == snoozed {
+		selected = overview
+	}
+	for _, i := range navigationTabs {
+		name, count := tabs[i], ""
+		if i != workspace && i != overview && counts[i] > 0 {
+			count = fmt.Sprintf(" %d", counts[i])
 		}
-		bg, fg := surface, text
+		bg, fg := mantle, text
+		if i != workspace && i != overview && counts[i] == 0 {
+			fg = muted
+		}
 		if m.hoverTab == i+1 {
-			bg, fg = "#41455e", lavender
+			fg = lavender
 		}
-		if m.tab == i {
+		if selected == i {
 			bg, fg = accents[i], crust
 		}
 		left, right := "", ""
 		if !m.plain && m.framed() {
-			left = paint("", bg, mantle, false)
-			right = paint("", bg, mantle, false)
+			if selected == i {
+				left = paint("", bg, mantle, false)
+				right = paint("", bg, mantle, false)
+			} else {
+				left = paint(" ", text, mantle, false)
+				right = left
+			}
 		}
-		if w >= 94 {
-			name = m.icon(symbols[i]) + name
+		icon, ink, countInk := "", accents[i], muted
+		if w >= 110 {
+			icon = m.icon(symbols[i])
 		}
-		pills = append(pills, left+paint(" "+name+" ", fg, bg, i == m.tab)+right)
+		if selected == i {
+			ink, countInk = crust, crust
+		}
+		label := paint(" "+icon, ink, bg, false) + paint(name, fg, bg, i == selected) + paint(count+" ", countInk, bg, i == selected)
+		if i == overview && counts[pending] > 0 {
+			right += paint("●", peach, mantle, true)
+		}
+		pills = append(pills, left+label+right)
 	}
-	nav := strings.Join(pills, paint("  ", text, mantle, false))
+	gap := 2
+	if m.tabsY() == 1 {
+		gap = 1
+	}
+	nav := strings.Join(pills, paint(strings.Repeat(" ", gap), text, mantle, false))
 
 	x := 0
+	if m.tabsY() == 1 {
+		working, _ := m.stats()
+		logo := m.wordmark(working, counts[pending]) + paint("  │  ", edge, mantle, false)
+		x = l.Width(logo)
+		nav = logo + nav
+	}
 	if !m.framed() {
 		x = l.Width("◉ ORBIT  ")
 	}
-	if l.Width(nav)+x > w {
-		return pills[m.tab] + paint("   Tab ›", muted, mantle, false), nil
+	if !m.framed() && l.Width(nav)+x > w {
+		for i, t := range navigationTabs {
+			if t == selected {
+				return pills[i] + paint("   Tab ›", muted, mantle, false), nil
+			}
+		}
 	}
 	var hits []tabHit
 	for i, p := range pills {
 		end := x + l.Width(p)
-		hits = append(hits, tabHit{i, x, end})
-		x = end + 2
+		hits = append(hits, tabHit{navigationTabs[i], x, end})
+		x = end + gap
 	}
 	return nav, hits
 }

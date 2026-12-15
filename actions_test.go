@@ -82,3 +82,62 @@ func TestPaletteLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestSmartRename(t *testing.T) {
+	for _, tab := range []int{overview, pending, active, recent, snoozed, workspace} {
+		m := newModel(false)
+		m.tab = tab
+		p := fixture()[1]
+		p.panes = 1
+		p.mark = marker{id: "req", updated: 1}
+		p.state = "input"
+		if tab == snoozed {
+			p.mark.until = 10000
+		}
+		if tab == recent {
+			p.state = ""
+			p.mark = marker{}
+			p.clear = receipt{1, "done", "done"}
+			p.running = false
+		}
+		m.Update(snapshot{panes: []pane{p}})
+		if tab == workspace {
+			m.move(1)
+		}
+		if m.selected().id != p.id || m.selected().kind == session {
+			t.Fatalf("tab %d missing test row", tab)
+		}
+		press(m, ctrl('r'))
+		if m.overlay == nil || m.overlay.title() != "Rename window" {
+			t.Fatalf("tab %d expected window", tab)
+		}
+		press(m, tea.KeyPressMsg{Code: tea.KeyEsc})
+		press(m, ctrl('k'))
+		m.Update(tea.PasteMsg{Content: "rename pane"})
+		press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+		if m.overlay == nil || m.overlay.title() != "Rename pane" || !m.overlay.editing() {
+			t.Fatalf("tab %d missing pane override", tab)
+		}
+		press(m, tea.KeyPressMsg{Code: tea.KeyEsc})
+		press(m, ctrl('r'))
+		p.panes = 2
+		other := fixture()[0]
+		other.panes = 2
+		m.Update(snapshot{panes: []pane{other, p}})
+		if m.overlay != nil || !strings.Contains(m.notice, "cancelled") {
+			t.Fatalf("tab %d kept stale rename", tab)
+		}
+	}
+}
+
+func TestFilteredSplitRename(t *testing.T) {
+	m := newModel(false)
+	ps := fixture()[:2]
+	ps[0].panes, ps[1].panes = 2, 2
+	m.Update(snapshot{panes: ps})
+	m.Update(tea.PasteMsg{Content: "Builder"})
+	press(m, ctrl('r'))
+	if m.overlay == nil || m.overlay.title() != "Rename pane" || m.overlay.target.id != ps[1].id {
+		t.Fatal("filtered split should rename pane")
+	}
+}

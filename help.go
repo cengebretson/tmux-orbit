@@ -1,0 +1,161 @@
+package main
+
+import (
+	l "charm.land/lipgloss/v2"
+	"fmt"
+	"github.com/charmbracelet/x/ansi"
+	"strings"
+)
+
+type helpGroup struct {
+	title, tone string
+	items       [][2]string
+}
+
+var helpGroups = []helpGroup{
+	{"Smart Search", sapphire, [][2]string{
+		{"@codex", "Filter by agent"},
+		{"#working", "Filter by state, e.g. #idle or #blocked"},
+		{"/django", "Filter by session"},
+		{">rename", "Find an action for the selected row"},
+		{"DEMO-123", "Find a ticket"},
+		{"@codex tests", "Filter first, then fuzzy search"},
+		{"Tab", "Accept a suggested filter"},
+		{"Ctrl-→", "Complete the suggested text"},
+		{"Ctrl-U", "Clear the search"},
+	}},
+	{"Navigation", lavender, [][2]string{
+		{"↑ ↓", "Select a row"},
+		{"Enter", "Jump to selection"},
+		{"← →", "Fold or expand with an empty search"},
+		{"Tab", "Next view without a suggestion"},
+		{"Shift-Tab", "Previous view"},
+		{"Ctrl-A", "Switch Workspace and last activity view"},
+		{"Ctrl-T", "Open Agents"},
+		{"Ctrl-L", "Toggle compact rows"},
+		{"F3", "Cycle graph range · click graph for History"},
+	}},
+	{"Workspace", green, [][2]string{
+		{"Ctrl-K", "Search actions"},
+		{"Ctrl-R", "Rename session, window or split pane"},
+		{"Rename pane", "Use Ctrl-K to label a lone pane"},
+		{"Ctrl-N", "Create session, window or split"},
+		{"Ctrl-D", "Confirm detaching all session clients"},
+		{"Ctrl-X", "Confirm killing the selected target"},
+	}},
+	{"Preview", mauve, [][2]string{
+		{"Ctrl-P / F2", "Show or hide preview"},
+		{"Ctrl-Y", "Switch details and terminal"},
+		{"Space", "Expand details with an empty search"},
+		{"Ctrl-F", "Expand terminal"},
+		{"Ctrl-E", "Toggle full timeline"},
+		{"PgUp / PgDn", "Scroll preview"},
+	}},
+	{"Requests", peach, [][2]string{
+		{"Ctrl-G", "Acknowledge request"},
+		{"Ctrl-Z", "Undo recent acknowledgement"},
+		{"Ctrl-S", "Snooze a request"},
+		{"Ctrl-O", "Resume a reminder"},
+		{"Esc", "Go back or close Orbit"},
+		{"Ctrl-C", "Quit Orbit"},
+	}},
+	{"Jump to view", blue, [][2]string{
+		{"Alt-1", "Workspace"}, {"Alt-2", "Requests in Overview"}, {"Alt-3", "Agents"},
+		{"Alt-4", "Snoozed in Overview"}, {"Alt-5", "History"}, {"Alt-6", "Overview"},
+	}},
+}
+
+func (g helpGroup) lines(w int) []string {
+	title := "  " + g.title + "  "
+	lines := []string{fill(paint(title, g.tone, mantle, true)+paint(strings.Repeat("─", max(0, w-l.Width(title)-2)), edge, mantle, false), w, mantle)}
+	for _, item := range g.items {
+		key, label := item[0], item[1]
+		tone := g.tone
+		if strings.ContainsAny(key[:1], "@#/>") {
+			tone = filterColor(key[0])
+		}
+		left := paint("  "+padded(key, 14), tone, mantle, true)
+		if w < 46 {
+			lines = append(lines, fill(left, w, mantle))
+			left = paint("    ", text, mantle, false)
+		}
+		for _, part := range strings.Split(ansi.Wrap(label, w-l.Width(left)-1, ""), "\n") {
+			lines = append(lines, fill(left+paint(part, text, mantle, false), w, mantle))
+			left = fill("", l.Width(left), mantle)
+		}
+	}
+	return lines
+}
+
+func helpLines(w int) []string {
+	var lines []string
+	cols := 1
+	if w >= 110 {
+		cols = 2
+	}
+	width := w / cols
+	for i := 0; i < len(helpGroups); i += cols {
+		if i > 0 {
+			lines = append(lines, fill("", w, mantle))
+		}
+		if cols == 1 || i+1 == len(helpGroups) {
+			lines = append(lines, helpGroups[i].lines(w)...)
+			continue
+		}
+		left := helpGroups[i].lines(width)
+		right := helpGroups[i+1].lines(w - width)
+		lines = append(lines, strings.Split(l.JoinHorizontal(l.Top, strings.Join(left, "\n"), strings.Join(right, "\n")), "\n")...)
+	}
+	return lines
+}
+
+func (m *model) helpHeight() int {
+	// Reserve a title, footer rule and key hints, plus the outer frame.
+	h := m.h - 3 - m.footerGap()
+	if m.framed() {
+		h -= 2
+	}
+	return max(1, h)
+}
+
+func (m *model) scrollHelp(delta int) {
+	limit := max(0, len(helpLines(m.innerWidth()))-m.helpHeight())
+	m.helpOffset = max(0, min(limit, min(limit, m.helpOffset)+delta))
+}
+
+func (m *model) helpKey(k string) {
+	switch k {
+	case "up", "k":
+		m.scrollHelp(-1)
+	case "down", "j":
+		m.scrollHelp(1)
+	case "pgup":
+		m.scrollHelp(-m.helpHeight())
+	case "pgdown", "space", " ":
+		m.scrollHelp(m.helpHeight())
+	case "home":
+		m.helpOffset = 0
+	case "end":
+		m.helpOffset = len(helpLines(m.innerWidth()))
+	default:
+		m.help = false
+	}
+}
+
+func (m *model) renderHelp() string {
+	w, h := m.innerWidth(), m.helpHeight()
+	rows := helpLines(w)
+	start := min(m.helpOffset, max(0, len(rows)-h))
+	end := min(len(rows), start+h)
+	title := paint("  ◉ ORBIT  ", lavender, mantle, true) + paint("Help", text, mantle, true)
+	count := paint(fmt.Sprintf("%d–%d / %d  ", start+1, end, len(rows)), muted, mantle, false)
+	lines := append([]string{pair(title, count, w, mantle)}, rows[start:end]...)
+	for i := end - start; i < h; i++ {
+		lines = append(lines, fill("", w, mantle))
+	}
+	hints := " Esc Back   ↑↓ Scroll   PgUp/PgDn Page"
+	if len(rows) <= h {
+		hints = " Esc Back   ? Close help"
+	}
+	return m.finish(lines, hints)
+}

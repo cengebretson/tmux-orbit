@@ -4,20 +4,38 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"github.com/sahilm/fuzzy"
 )
 
 type choice struct{ key, title string }
 type dialog struct {
-	target     row
-	key, input string
-	options    []choice
-	index      int
-	hover      int // one-based, zero when the pointer is outside the options
+	target       row
+	key, input   string
+	all, options []choice
+	filter       textinput.Model
+	index        int
+	hover        int // one-based, zero when the pointer is outside the options
 }
 
 func (r row) level() string { return [...]string{"session", "window", "pane"}[r.kind] }
-func (r row) description() string {
+
+// Keep the original row for refresh checks. Resolve rename scope only for
+// presentation and dispatch, using tmux's pane count even during search.
+func (r row) actionTarget(key string) row {
+	switch key {
+	case "ctrl+r":
+		if r.kind == leaf && r.panes == 1 {
+			r.kind = window
+		}
+	case "rename-pane":
+		r.kind = leaf
+	}
+	return r
+}
+
+func (r row) displayName() string {
 	if r.key == "" {
 		return "Workspace"
 	}
@@ -28,12 +46,12 @@ func (r row) description() string {
 	if r.kind == leaf {
 		name += " / " + first(r.label, r.command)
 	}
-	return r.destination() + "  " + name
+	return name
 }
 
 // A refresh may move the cursor to a neighbor. A dialog never follows it.
 func (r row) sameTarget(other row) bool {
-	if r.key != other.key || r.kind != other.kind || r.destination() != other.destination() || r.description() != other.description() {
+	if r.key != other.key || r.kind != other.kind || r.destination() != other.destination() || r.displayName() != other.displayName() {
 		return false
 	}
 	if r.kind == session {
@@ -67,23 +85,43 @@ func (r row) scopeText(key string) string {
 			return "New window in all grouped sessions."
 		}
 		return "Leave blank for an automatic name."
-	case "ctrl+r":
+	case "ctrl+r", "rename-pane":
 		if r.kind != session {
 			return "Shared by all links to this window."
 		}
 	}
 	return ""
 }
+func (r row) createAction() string {
+	return [...]string{"new-session", "new-window", "split"}[r.kind]
+}
+
 func (m *model) choices() []choice {
 	r := m.selected()
 	opts := []choice{{"new-session", "New session"}}
 	if r.key == "" {
 		return opts
 	}
-	opts = []choice{{"enter", "Jump"}, {"ctrl+p", "Toggle preview"}, {"ctrl+y", "Details / terminal"}}
-	if m.canManageMarker() {
+	preview, mode := "Show preview", "View terminal"
+	if m.preview {
+		preview = "Hide preview"
+	}
+	if !m.preview && m.terminal {
+		preview = "Show terminal"
+	}
+	if m.saved != nil {
+		preview = "Restore layout"
+	}
+	if m.terminal {
+		mode = "View details"
+	}
+	opts = []choice{{"enter", "Jump"}, {"ctrl+p", preview}}
+	if !r.hasChildren() || m.terminal {
+		opts = append(opts, choice{"ctrl+y", mode})
+	}
+	if m.canManageMarker() && r.mark.id != "" {
 		opts = append(opts, choice{"ctrl+g", "Acknowledge"})
-		if m.tab == pending {
+		if r.mark.until == 0 {
 			opts = append(opts, choice{"ctrl+s", "Snooze"})
 		} else {
 			opts = append(opts, choice{"ctrl+o", "Resume"})
@@ -93,15 +131,15 @@ func (m *model) choices() []choice {
 	if r.kind == leaf || r.single {
 		opts = append(opts, choice{"split", "Split pane"})
 	}
-	opts = append(opts, choice{"ctrl+r", "Rename " + r.level()})
-	if r.kind == session {
-		opts = append(opts, choice{"ctrl+d", "Detach all clients"})
+	opts = append(opts, choice{"ctrl+r", "Rename " + r.actionTarget("ctrl+r").level()})
+	if r.panes == 1 && r.kind != session {
+		opts = append(opts, choice{"rename-pane", "Rename pane"})
 	}
 	if !r.hasChildren() {
 		if r.running || r.claimed {
-			label := "Pin in Active"
+			label := "Pin in Agents"
 			if r.favorite {
-				label = "Unpin in Active"
+				label = "Unpin in Agents"
 			}
 			opts = append(opts, choice{"favorite", label})
 		}
@@ -114,6 +152,9 @@ func (m *model) choices() []choice {
 		if ticketKey.MatchString(r.project) {
 			opts = append(opts, choice{"copy-ticket", "Copy ticket key"})
 		}
+	}
+	if r.kind == session && r.clients > 0 {
+		opts = append(opts, choice{"ctrl+d", "Detach all clients"})
 	}
 	return append(opts, choice{"ctrl+x", "Kill " + r.level()})
 }
@@ -129,12 +170,21 @@ func (m *model) openAction(key string) {
 	d := &dialog{target: r, key: key}
 	switch key {
 	case "ctrl+k":
-		d.options = m.choices()
+		d.all = m.choices()
+		d.options = d.all
+		d.filter = textinput.New()
+		d.filter.SetVirtualCursor(false)
+		d.filter.CharLimit = 128
+		d.filter.Focus()
 	case "ctrl+n":
-		d.key = [...]string{"new-session", "new-window", "split"}[r.kind]
+		d.key = r.createAction()
 	case "ctrl+d":
 		if r.kind != session {
-			m.notice = "Select a Workspace session to detach"
+			m.notice = "Select a session to detach"
+			return
+		}
+		if r.clients == 0 {
+			m.notice = "No attached clients"
 			return
 		}
 	}
@@ -144,8 +194,8 @@ func (d *dialog) title() string {
 	switch d.key {
 	case "ctrl+k":
 		return "Actions"
-	case "ctrl+r":
-		return "Rename " + d.target.level()
+	case "ctrl+r", "rename-pane":
+		return "Rename " + d.target.actionTarget(d.key).level()
 	case "ctrl+x":
 		return "Kill " + d.target.level() + "?"
 	case "ctrl+d":
@@ -159,8 +209,30 @@ func (d *dialog) title() string {
 	}
 }
 func (d *dialog) editing() bool {
-	return d.key == "ctrl+r" || d.key == "new-session" || d.key == "new-window"
+	return d.key == "ctrl+r" || d.key == "rename-pane" || d.key == "new-session" || d.key == "new-window"
 }
+func (d *dialog) filterActions(msg tea.Msg) {
+	before := d.filter.Value()
+	d.filter, _ = d.filter.Update(msg)
+	if before == d.filter.Value() {
+		return
+	}
+	d.index, d.hover = 0, 0
+	query := strings.TrimSpace(d.filter.Value())
+	if query == "" {
+		d.options = d.all
+		return
+	}
+	labels := make([]string, len(d.all))
+	for i, option := range d.all {
+		labels[i] = option.title
+	}
+	d.options = nil
+	for _, hit := range fuzzy.Find(query, labels) {
+		d.options = append(d.options, d.all[hit.Index])
+	}
+}
+
 func (m *model) dialogKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	d := m.overlay
 	d.hover = 0
@@ -171,6 +243,9 @@ func (m *model) dialogKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if d.key == "ctrl+k" {
 		n := len(d.options)
+		if n == 0 && (k == "enter" || k == "up" || k == "down" || k == "tab" || k == "shift+tab") {
+			return m, nil
+		}
 		switch k {
 		case "up", "shift+tab":
 			d.index = (d.index + n - 1) % n
@@ -192,6 +267,18 @@ func (m *model) dialogKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m, m.act(key)
 			default:
 				m.openAction(key)
+			}
+		case "ctrl+u":
+			d.filter.Reset()
+			d.options, d.index = d.all, 0
+		case " ", "space":
+			v.Text = " "
+			d.filterActions(v)
+		case "left", "right", "home", "end", "delete", "backspace", "ctrl+h", "ctrl+w", "ctrl+left", "ctrl+right":
+			d.filterActions(v)
+		default:
+			if v.Text != "" && v.Mod&(tea.ModCtrl|tea.ModAlt) == 0 {
+				d.filterActions(v)
 			}
 		}
 		return m, nil
@@ -228,11 +315,11 @@ func (m *model) dialogKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	m.overlay = nil
 	m.busy = true
 	m.epoch++
-	tab := m.tab
-	return m, func() tea.Msg { return d.execute(tab) }
+	tab, query := m.tab, m.cur().input.Value()
+	return m, func() tea.Msg { return d.execute(tab, query) }
 }
 
-func (d dialog) execute(tab int) result {
+func (d dialog) execute(tab int, query string) result {
 	r := d.target
 	if d.key != "new-session" {
 		data := load()
@@ -240,7 +327,7 @@ func (d dialog) execute(tab int) result {
 			return result("Cannot verify target")
 		}
 		found := false
-		for _, candidate := range rows(data.panes, tab, "", nil) {
+		for _, candidate := range rows(data.panes, tab, query, nil) {
 			if r.sameTarget(candidate) {
 				found = true
 				break
@@ -270,7 +357,8 @@ func (d dialog) execute(tab int) result {
 			target = r.session
 		}
 		args = []string{"kill-" + r.level(), "-t", target}
-	case "ctrl+r":
+	case "ctrl+r", "rename-pane":
+		r = r.actionTarget(d.key)
 		if r.kind == leaf {
 			args = []string{"set-option", "-p", "-t", r.target(), "@pane_name", d.input, ";", "select-pane", "-t", r.target(), "-T", d.input}
 		} else if r.kind == session {

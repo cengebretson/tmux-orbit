@@ -10,7 +10,7 @@ fi
 binary=${binary//\#/\#\#}
 binary=${binary//\'/\'\\\'\'}
 launch="'$binary' --client #{q:client_name}"
-tmux bind-key -n M-j run-shell -b "$launch" \; \
-    bind-key -n M-J run-shell -b "$launch --inbox" \; \
-    bind-key -n MouseDown1StatusLeft run-shell -b "$launch" \; \
-    bind-key -n M-MouseDown1StatusLeft run-shell -b "$launch --inbox"
+tmux bind-key -n M-j run-shell -b "$launch --workspace" \; \
+    bind-key -n M-J run-shell -b "$launch --overview" \; \
+    bind-key -n MouseDown1StatusLeft run-shell -b "$launch --workspace" \; \
+    bind-key -n M-MouseDown1StatusLeft run-shell -b "$launch --overview"
