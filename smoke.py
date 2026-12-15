@@ -86,10 +86,17 @@ def management():
     choose("buildtest")
     output = named(b"\x12", "draft")
     assert "draft" in windows(), output[-300:]
+    choose("draft")
+    screen(b"\x0b", .25)
+    screen(b"rename pane", .3)
+    output = named(b"\r", "solo-label")
+    assert tm("show-options", "-pqv", "-t", "renamed:draft", "@pane_name") == "solo-label", output[-300:]
+    assert "draft" in windows()
     # Single-pane windows offer a split through the palette.
     choose("draft")
     palette = screen(b"\x0b", .25)
     assert "Split pane" in palette, palette[-300:]
+    assert "Navigation" in palette and "Danger zone" in palette, palette[-400:]
     screen(b"\t"*5, .3)
     screen(b"\r", .25)
     output = screen(b"y")
@@ -143,7 +150,8 @@ with tempfile.TemporaryDirectory() as directory:
         tm("new-session", "-ds", "other", "sleep 180")
         tm("new-session", "-ds", "work", "-n", "same", "sleep 180")
         pane = tm("split-window", "-dP", "-F", "#{pane_id}", "-t", "work",
-                  "echo ORBIT_CAPTURE; sleep 180")
+                  r"printf '\033[32mORBIT_CAPTURE\033[0m\n'; read -r line; "
+                  r"printf '\033[35mLIVE_UPDATE\033[0m\n'; sleep 180")
         tm("link-window", "-s", "work:0", "-t", "other:1")
         tm("rename-window", "-t", "home:0", "same")
         tm("set-option", "-pt", pane, "@agent_pane_owner", "codex-123")
@@ -156,29 +164,46 @@ with tempfile.TemporaryDirectory() as directory:
         screen()
         second = attach("other")
         screen()
-        for button, expected in [(0, "Workspace"), (8, "UniqueTask")]:
+        for button, expected in [(0, "Workspace"), (8, "Sessions & projects")]:
             click = f"\x1b[<{button};2;35M\x1b[<{button};2;35m".encode()
             popup = screen(click, 1.2)
             assert expected in popup, (button, re.sub(' +', ' ', popup)[:700])
             screen(b"\x1b", .8)
         before = tm("list-clients", "-F", "#{client_name} #{session_name}")
         view = screen(b"\x1bj", 1.5)
-        assert "Workspace" in view, view[-400:]
-        assert "Active 1" in view, view[-300:]
-        # Popup is 90% x 88% of the 170x35 fixture. Click the Active pill.
-        active = screen(b"\x1b[<0;55;5M\x1b[<0;55;5m")
+        assert "Workspace" in view and "·  home" not in view, view[:450]
+        # A partial redraw can send only the changed count after loading.
+        home_client = next(line.split()[0] for line in before.splitlines()
+                           if line.endswith(" home"))
+        if "Agents 1" not in view:
+            tm("refresh-client", "-t", home_client)
+            view = screen()
+        assert "Agents 1" in view, view[:650]
+        suggestions = screen(b"@co", .4)
+        assert "Tab Complete" in suggestions, suggestions[-350:]
+        screen(b"\t", .3)
+        guide = screen(b"?", .5)
+        assert "Smart Search" in guide, guide[:450]
+        restored = screen(b"\x1b", .5)
+        assert "@codex" in restored, restored[:450]
+        screen(b"\x15", .3)
+        # Popup is 90% x 88% of the 170x35 fixture. Click the Agents tab.
+        active = screen(b"\x1b[<0;60;4M\x1b[<0;60;4m")
         assert "UniqueTask" in active, re.sub(" +", " ", active)[-350:]
         assert "ORBIT_CAPTURE" in screen(b"\x06")
+        tm("send-keys", "-t", pane, "Enter")
+        assert "LIVE_UPDATE" in screen(delay=2)
         screen(b"\x06", .3)
-        for index, label in [(7, "Pin in Active"), (8, "Copy directory")]:
+        for query, label in [(b"pin", "Pin in Agents"), (b"copy dir", "Copy directory")]:
             palette = screen(b"\x0b", .4)
             assert label in palette, re.sub(" +", " ", palette)[-400:]
-            screen(b"\t" * index, .3)
+            screen(query, .3)
             screen(b"\r", .85)
         assert tm("show-option", "-pqv", "-t", pane, "@orbit_favorite") == "1"
         assert tm("show-buffer") == tm("display-message", "-pt", pane, "#{pane_current_path}")
         screen(b"\x1b", .6)
-        reopened = screen(b"\x1bJ", 1.2)
+        screen(b"\x1bJ", 1.2)
+        reopened = screen(b"\x14")
         assert "★" in reopened, re.sub(" +", " ", reopened)[-300:]
         assert "ORBIT_CAPTURE" in screen(b"\x19")
         screen(b"\x10")
@@ -191,13 +216,21 @@ with tempfile.TemporaryDirectory() as directory:
         screen(b"\x1bj", 1.2)
         mapped = screen(b"workUniqueTask")
         assert "├" in mapped and "┤" in mapped, mapped[-400:]
+        # Select the upper pane from the map while search selects the lower one.
+        top = tm("display-message", "-pt", "work:0.0", "#{pane_id}")
+        assert top != pane
+        screen(b"\x1b[<0;124;13M\x1b[<0;124;13m")
+        assert tm("display-message", "-pt", "work:", "#{pane_id}") == top
+        assert tm("list-clients", "-F", "#{client_name} #{session_name}") == before.replace(" home", " work")
+        screen(b"\x1bj", 1.2)
+        screen(b"workUniqueTask")
         screen(b"\r")
         after = tm("list-clients", "-F", "#{client_name} #{session_name}")
         assert after == before.replace(" home", " work"), after
         assert tm("display-message", "-pt", "work:", "#{pane_id}") == pane
         tm("set-option", "-put", pane, "@agent_pane_owner")
         empty = screen(b"\x1bJ", 1.3)
-        assert "All caught up" in empty, empty[-300:]
+        assert "Sessions & projects" in empty and "Needs attention" not in empty, empty[-300:]
         screen(b"\x1b")
         print("Two-client navigation and empty inbox passed")
 
@@ -216,10 +249,23 @@ with tempfile.TemporaryDirectory() as directory:
             tm("set-option", "-pt", "home:0", "@agent_pane_context_active", "1")
             mark("input", "approve")
             pending = screen(b"\x1bJ", 1.2)
-            assert "Inbox 1" in pending and "approve" in pending, pending[-400:]
-            assert "Currently working" in pending
+            if "Needs attention" not in pending or "approve" not in pending:
+                tm("refresh-client", "-t", home_client)
+                pending = screen()
+            assert "Needs attention" in pending and "approve" in pending, re.sub(" +", " ", pending)[:850]
+            assert "Working now" in pending
+            screen(b"\x1b1")
+            overview = screen(b"\x1b6")
+            assert "Needs attention" in overview and "Working now" in overview
+            screen(b"\x1b2")
             worker = screen(b"\x1b[B")
             assert "home / worker" in worker, worker[:800]
+            screen(b"\x12", .3)
+            screen(b"reviewdesk", .3)
+            output = screen(b"\r", 1.2)
+            assert tm("display-message", "-pt", "home:0", "#{window_name}") == "reviewdesk", output[-300:]
+            tm("rename-window", "-t", "home:0", "worker")
+            screen(delay=3.3)
             assert "approve" in screen(b"\x1b[A")
             tm("set-option", "-put", "home:0", "@agent_pane_context_active")
             tm("rename-window", "-t", "home:0", "same")
@@ -231,23 +277,23 @@ with tempfile.TemporaryDirectory() as directory:
             screen(b"\x13")
             snooze = screen(b"1", 1.5)
             assert option("snooze_until"), snooze[-400:]
-            screen(b"\t")
-            screen(b"\t")
+            screen(b"\x1b4")
             resume = screen(b"\x0f", 1.5)
             assert not option("snooze_until"), resume[-400:]
-            screen(b"\x1b[Z")
-            screen(b"\x1b[Z")
+            screen(b"\x1b2")
             pending_ack = screen(b"\x07")
             assert "Undo ack" in pending_ack and option("attention") == "review"
             undo = screen(b"\x1a")
             assert "replacement" in undo and option("attention") == "review"
             ack = screen(b"\x07", 6.5)
             assert not option("attention"), ack[-400:]
-            screen(b"\x1b[Z")
+            screen(b"\x1b1")
+            overview = screen(b"\x1b6")
+            assert "Sessions & projects" in overview
             recent = screen(b"\x1b[Z")
             assert "Cleared" in recent and "replacement" in recent, recent[-400:]
             screen(b"\x1b")
-            print("Replacement, snooze, resume, acknowledgement and Recent passed")
+            print("Replacement, snooze, resume, acknowledgement and History passed")
         management()
     finally:
         tm("kill-server")

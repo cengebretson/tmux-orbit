@@ -12,28 +12,26 @@ Orbit is a keyboard-first tmux popup for finding a terminal, seeing which agents
 
 ## First working slice
 
-Build a Go binary with Bubble Tea v2 for interaction and Lip Gloss v2 for layout and overlay composition. Launch `tmux-orbit` in a tmux popup for Workspace or `tmux-orbit --inbox` for the inbox. These are proposed commands. Use a disposable tmux server for development.
+Build a Go binary with Bubble Tea v2 for interaction and Lip Gloss v2 for layout and overlay composition. Use a disposable tmux server for development.
 
-The first demo should show the same pane in a live, searchable Workspace tree and an Active list. Open either view, switch with Ctrl-A, inspect a pane, and jump to it. Include a compact layout and an empty state. This slice is read-only apart from navigation. Defer attention mutations and destructive actions until targeting is tested.
-
-## One picker, two entry points
+## Navigation
 
 | Entry | Initial view |
 | --- | --- |
-| Option-J or status-left click | Workspace |
-| Shift-Option-J or Option-click on status-left | Pending when requests exist, otherwise Active when tracked agents exist, otherwise empty Pending |
+| Default, `--overview`, Shift-Option-J or Option-click on status-left | Overview |
+| `--workspace`, Option-J or status-left click | Workspace |
+| `--inbox` | Legacy focused queue with Agents fallback |
 
 Choose the initial view once. A refresh must never change tabs, steal focus or reset the search. Without attention data or integration, offer Workspace and explain how to enable the inbox if requested. Existing pane data remains readable when the attention CLI is unavailable. Disable unsupported actions with a short explanation.
 
 | View | Contents and default order |
 | --- | --- |
-| Workspace | Sessions by last attachment, then windows and panes by index. Keep manual names. Collapse single-pane windows to one actionable window row. |
-| Pending | Unsnoozed input, blocked, review and done markers in that priority order, newest first within each state. Include shell requests. |
-| Active | Panes with an active turn or claimed owner. Working turns first, then idle owners. Show a pending request on its agent even when the pane also appears in Pending. |
-| Snoozed | Paused requests ordered by wake time, with remaining time. |
-| Recent | Last cleared marker per open pane, newest first. Show a muted Cleared label and the previous state. A newer live request remains distinct. |
+| Overview | Requests ordered by priority, working agents, snoozed reminders by wake time, completions and sessions. Hide empty sections, show counts and allow independent folding. |
+| Workspace | Sessions by last attachment, then windows and panes by index. Preserve manual names. |
+| Agents | Pinned first, then working and idle agents. |
+| History | Latest cleared marker per open pane, newest first. Keep later live requests distinct. |
 
-Tab counts reflect unfiltered totals. Count a shared pane once per inbox view. Active counts include idle agents. A separate summary shows working, idle and pending counts without adding overlapping totals.
+The masthead shows Orbit, navigation and clickable nonzero counts. Clicking the activity chart opens History. Activity beside the tabs counts events from open panes in twelve equal buckets over 12 hours by default. F3 or clicking the range cycles through 12h, 24h, 1h, 3h and 6h. Count linked panes once. Hide the chart when space is limited.
 
 ## Interaction
 
@@ -43,26 +41,30 @@ Tab counts reflect unfiltered totals. Count a shared pane once per inbox view. A
 | Up / Down, Enter | Move selection and jump to the selected target |
 | Ctrl-Right | Accept the suggested search suffix for the current selection |
 | Ctrl-L | Toggle compact rows for this popup |
-| Left / Right | Collapse or expand a tree branch, or move to its parent or first child |
-| Tab / Shift-Tab | Cycle through the five available views in either direction |
-| Ctrl-A / Ctrl-T | Toggle Workspace and the last inbox view / go directly to Active |
+| Left / Right | Move the cursor while searching. With an empty query, navigate the workspace tree. |
+| Home / End | Move to the start or end of the query |
+| Delete / Ctrl-W | Delete the next character or the previous word |
+| Tab / Shift-Tab | Tab accepts an inline filter suggestion when present. Otherwise cycle views forward or backward. |
+| Ctrl-A / Ctrl-T | Toggle Workspace and the last non-Workspace view / go directly to Agents |
 | Ctrl-P or F2 / Ctrl-Y | Hide or restore the preview / switch between details and terminal |
 | Ctrl-Z | Undo the latest queued acknowledgement within five seconds |
-| Ctrl-E | Expand or collapse repeated events in Details |
+| Ctrl-E | Toggle the full timeline, including repeated events |
 | Ctrl-G / Ctrl-S / Ctrl-O | Acknowledge pending or snoozed, snooze pending for 5, 15, 30 or 60 minutes, or resume snoozed |
 | Ctrl-N / Ctrl-R | Create a child appropriate to the selected level, or rename a target |
 | Ctrl-D / Ctrl-X | Detach all clients of a session, or kill the selected target. Confirm scope and target first. |
-| Ctrl-K / ? | Open a contextual action palette or key help |
+| Ctrl-K / ? | Open a searchable action palette or key help. Ctrl-U clears only the palette filter while open. |
 | Esc | Cancel the current prompt or overlay, otherwise close without switching |
+
+Show a scrollable shortcut guide on `?` with Smart Search examples first. Restore the current query and selection on dismissal. Color the leading filter and suggest live agents (`@`), states (`#`) and sessions (`/`). Treat the rest of the query as fuzzy text. A leading `>` opens the filtered action palette for the selection.
 
 Search session, window, pane label, command, path, agent, project, ticket and task summary. Preserve ancestors of matches in Workspace, expand them temporarily and restore collapse state when the query clears. Retain query, selected target and scroll offset per view for the life of the popup. Distinguish no matches from an empty queue. Never jump or act on an empty selection.
 
 ## Visual direction
 
-Use Catppuccin Mocha surfaces with a dark preview, one-line search, bright active tab and a short contextual footer. Reserve a rounded outline for the selected card. Keep other rows compact. Selection should be apparent without color. A state glyph and text carry meaning together. Use one identity icon per agent and a moving spinner for Working, with a static option.
+Use Catppuccin Mocha Mantle across the popup, list and preview, with a raised search field, bright active tab and a short contextual footer. Show Directory and Git before the three newest timeline groups. Ctrl-E reveals the full retained timeline. Reserve a rounded outline for the selected card. Keep other rows compact. Selection should be apparent without color. A state glyph and text carry meaning together. Use one identity icon per agent and a moving spinner for Working, with a static option.
 
 ```text
- Workspace   Pending 1   [ Active 3 ]   Snoozed 0   Recent 4
+ Overview   Workspace   [ Agents 3 ]   History 4
  Search  ›                                      2 working · 1 idle
 
  ╭─ Codex ─────────── Working ── 32s ─╮   ╭─ Details ──────────────╮
@@ -83,8 +85,10 @@ Use Catppuccin Mocha surfaces with a dark preview, one-line search, bright activ
 - Highlight a supplied question on Inbox cards and in Details. Prefer the marker reason, then activity and task metadata. Keep terminal capture separate.
 - On acknowledgement, advance to the next matching request and allow undo for five seconds. Send outstanding acknowledgements on exit or jump. Discard queued actions if the marker or snooze deadline changes.
 - Show a newest-first timeline in natural language. Group adjacent identical events with the same state and reason within 15 minutes of the newest event. Allow expansion to show each occurrence. Hide stale timer housekeeping in the normal view. Preserve raw history in tmux-attention. A cleared marker does not imply a successful task.
+- In Workspace, hover highlights a pane in the split map and clicking its interior jumps to its session-qualified pane ID. Dividers and unavailable maps have no click targets.
+- Refresh terminal mode about once per second while at the bottom. Pause on scrollback. Capture pane output only in terminal mode. Show a Ctrl-Y hint in the Details border when space allows.
 - At 120 or more popup columns, start with a split view. Below that, hide the preview initially. At phone widths, show a compact list and use Ctrl-P to open a full-width preview. Reflow on resize without losing selection. Test actual popup dimensions before settling breakpoints.
-- Keep shortcuts in the footer. When Pending is empty, show working and snoozed counts and a shortcut to Active.
+- Keep shortcuts in the footer. Alt-2 and Alt-4 focus requests and reminders in Overview.
 
 ## Runtime contract
 
@@ -92,15 +96,15 @@ Use Catppuccin Mocha surfaces with a dark preview, one-line search, bright activ
 2. Use the initiating client and tmux socket. Key tree selections by session, window and pane IDs. A linked window may appear under multiple sessions. Qualify jumps with the chosen session and preserve existing phone mirror hooks. Respect the current session exclusion glob in all views, including counts.
 3. Isolate tmux-attention formats in one adapter. Read pane owner, context activity, project, summary, marker state, marker ID, timestamps, snooze deadline, last-clear receipt and history slots. Treat owner IDs as opaque except for known identity prefixes. Never display owner tokens. Validate the adapter against the sibling plugin.
 4. Send attention actions to the selected pane with the marker ID captured at selection. Use the existing ack and snooze commands. Resume via the guarded wake command with the original deadline. Clear inherited agent ownership for user actions. If the marker changes, refresh and explain the stale selection. Never retry against a replacement.
-5. If a target vanishes, select the nearest survivor and cancel any open confirmation for the old target. Use direct argument arrays for commands. Treat terminal captures and labels as untrusted display data. Strip control sequences, bound preview size and avoid logging pane contents.
+5. If a target vanishes, select the nearest survivor and cancel any open confirmation for the old target. Use direct argument arrays for commands. Treat terminal captures and labels as untrusted display data. Reconstruct text and SGR styling only, discard other terminal controls, bound preview size and avoid logging pane contents.
 6. On snapshot failure, mark displayed data stale and disable mutations until refresh succeeds. If the popup cannot start, leave the current client untouched and report the error.
 
 ## Delivery and acceptance
 
 | Phase | Exit check |
 | --- | --- |
-| 1. Navigation prototype | Workspace and Active work on an isolated tmux socket. Search, tree expansion, preview, resize, cancellation and exact jumps work with linked windows and duplicate names. |
-| 2. Inbox | All five views, counts, refresh and attention actions work. Replacing a marker during a snooze prompt leaves the new request untouched. Recent distinguishes old and current state. |
+| 1. Navigation prototype | Workspace and Agents work on an isolated tmux socket. Search, tree expansion, preview, resize, cancellation and exact jumps work with linked windows and duplicate names. |
+| 2. Inbox | All four views, counts, refresh and attention actions work. Replacing a marker during a snooze prompt leaves the new request untouched. History distinguishes old and current state. |
 | 3. Jumper parity | Create, rename, detach and confirmed kill behave correctly at each supported level. Manual names, session filtering, grouped sessions, phone routing, mouse launch and preview toggles survive migration. |
 | 4. Distribution | TPM launcher and documented local builds work. Provide checksummed macOS and Linux binaries for arm64 and amd64. Verify an opt-in switch and rollback to the existing jumper before retiring it locally. |
 

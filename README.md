@@ -1,16 +1,15 @@
 # tmux-orbit
 
 Orbit is a searchable tmux popup built with Go, Bubble Tea v2 and Lip Gloss v2.
-Workspace works with tmux alone. The four inbox views read tmux-attention
+Workspace works with tmux alone. Orbit reads tmux-attention
 pane state. Install its CLI on the popup's PATH for marker actions.
 
 | View | Contents |
 | --- | --- |
+| Overview | Requests, working agents, snoozed reminders, completions and sessions |
 | Workspace | Session, window and pane tree |
-| Inbox | Input, blocked, review and done requests, newest first per state |
-| Active | Pinned agents first, then working turns and idle owners |
-| Snoozed | Paused requests, earliest wake time first |
-| Recent | Latest cleared marker per open pane, newest first |
+| Agents | Pinned agents first, then working turns and idle owners |
+| History | Latest cleared marker per open pane, newest first |
 
 ## Try it
 
@@ -20,11 +19,14 @@ Build with Go 1.26.3 or newer and run from an attached tmux client.
 go build -o tmux-orbit .
 ./tmux-orbit
 ./tmux-orbit --inbox
+./tmux-orbit --workspace
 ```
 
-Each command opens a popup. The second picks Inbox if there are requests,
-Active if only tracked agents are present, or empty Inbox otherwise. Only
-the initial launch makes that choice. The launcher uses
+Orbit opens Overview by default. Use `--workspace` for the tree or
+`--overview` for an explicit dashboard launch. The legacy `--inbox`
+entry point opens a focused request queue, falling back to Agents when
+there are only tracked agents. Tab cycles through the four main views.
+The launcher uses
 the current tmux socket. For a custom tmux binding pass
 `--client "#{client_name}"` to identify the invoking client explicitly.
 When multiple clients share one session they also share its selected window.
@@ -35,17 +37,19 @@ When multiple clients share one session they also share its selected window.
 | Up / Down | Move selection |
 | Ctrl-Right | Accept the suggested search suffix for the current selection |
 | Ctrl-L | Toggle compact rows for this popup |
-| Left / Right | Collapse or expand, move to parent or first child |
-| Tab / Shift-Tab | Cycle through views and restore each search |
-| Ctrl-A | Toggle Workspace and the last inbox view |
-| Ctrl-T | Open Active |
-| Alt-1 through Alt-5 | Open Workspace, Inbox, Active, Snoozed or Recent |
+| Left / Right | Move the cursor while searching. With an empty query, navigate the workspace tree. |
+| Home / End | Move to the start or end of the query |
+| Delete / Ctrl-W | Delete the next character or the previous word |
+| Tab / Shift-Tab | Accept a suggested filter with Tab, otherwise cycle views and restore each search |
+| Ctrl-A | Toggle Workspace and the last non-Workspace view |
+| Ctrl-T | Open Agents |
+| Alt-1 through Alt-6 | Workspace, requests, Agents, reminders, History or Overview |
 | Space | Expand details when search is empty, otherwise type a space |
 | Ctrl-F | Expand terminal output to fill the popup. Esc restores the previous layout. |
 | Ctrl-G | Queue acknowledgement and select the next request |
 | Ctrl-Z | Undo the most recent queued acknowledgement |
-| Ctrl-E | Expand or collapse repeated events in Details |
-| Ctrl-S | Snooze an Inbox request for 5, 15, 30 or 60 minutes |
+| Ctrl-E | Toggle the full timeline, including repeated events |
+| Ctrl-S | Snooze a request for 5, 15, 30 or 60 minutes |
 | Ctrl-O | Resume a Snoozed request |
 | Ctrl-K | Open the action palette. Use arrows or Tab, then Enter. |
 | Ctrl-N | Create a session on a session row, a window on a window row, or a split on a pane row |
@@ -53,34 +57,88 @@ When multiple clients share one session they also share its selected window.
 | Ctrl-D | Confirm detaching all clients of the selected session |
 | Ctrl-X | Confirm killing the selected session, window or pane |
 | Ctrl-P or F2 | Toggle the preview |
-| Ctrl-Y | Switch between details and recent terminal output |
+| Ctrl-Y | Switch between Details and live terminal output |
 | Page Up / Page Down | Scroll details or terminal output |
 | Enter | Jump to the selected session, window or pane |
 | ? / Esc | Show help / dismiss help or exit |
 
+**Overview** opens first. Click a heading or press Left on a row to fold
+its section. Right or Enter expands it. Searching temporarily reveals matches
+inside folded sections. Alt-2 and Alt-4 clear the Overview search and jump
+to requests and snoozed reminders respectively. Reminders are ordered by wake
+time. Ctrl-O resumes the selected reminder.
+
+Click a nonzero counter to focus
+working or waiting items in Overview or the first idle agent in Agents.
+The orbit indicator moves while agents work unless `ORBIT_STATIC=1` is set.
+At 146 columns and above, the title, tabs and counters share a single row.
+Click the activity graph or event count to open History. The graph
+shades from lavender to cyan and highlights the most recent interval.
+
+Press `?` for grouped shortcuts and Smart Search examples. Use the arrow
+keys, mouse wheel, Page Up or Page Down to scroll. Esc returns to the
+same selection and search.
+
+Type `@`, `#` or `/` to see suggestions from live panes. Keep typing to
+narrow them and press Tab to accept the inline suggestion. Without a
+suggested filter, Tab switches views. Ctrl-Right also completes ordinary
+search text.
+
+Start a search with `@codex` for an agent, `#working` or `#blocked` for a
+state, or `/tools` for a session. Add a space and a fuzzy query to narrow
+the results. In Overview, an agent, state, or ticket search such as
+`DEMO-123` also finds matching idle panes. Type `>` to open actions for
+the selected target, then filter with a command name such as `rename`.
+Press Esc to return without running an action.
+
+Use arrows or the mouse to select rows, Enter to jump and Right on a session
+to browse its windows in Workspace. Live requests support Ctrl-G, Ctrl-Z
+and Ctrl-S. The completion list shows pending Done markers and the latest
+cleared Done marker on panes without newer work. Idle agents remain in Agents.
+Session rows summarize declared projects and window counts.
+
+Click the range label or press F3 to cycle through 12h, 24h, 1h, 3h and
+6h. Each popup starts at 12h. The count is the total for that range.
+The sparkline divides the range into twelve equal intervals, newest on
+the right. It counts retained timeline events from visible open panes,
+including repeated events. Linked panes count once. Search filters the rows
+while the chart stays global. History is limited to the entries still
+available from tmux-attention.
+
 In Workspace, select a session to see agent activity, current tasks, declared
 projects and a window index. The percentage is the share of tracked agents
 working. A dot marks each session’s active window. Select a split window to
-see its proportions, then use Right and Up/Down to highlight individual panes.
+see its proportions. Hover highlights a pane and a single left click inside
+it jumps directly there, even when the pane is outside the search results.
+Dividers do nothing. For keyboard navigation use Right, Up/Down and Enter.
 The map uses live tmux coordinates and falls back to the text list when
 geometry is unavailable or a split is too small to label.
 
 Hover highlights tabs and rows without changing selection. Ctrl-L hides task
 descriptions in the tree and reduces cards to one row. Search suggestions
-appear in muted text and only affect the query when accepted.
+appear in muted text and only affect the query when accepted. Each tab
+remembers its query and cursor position. Click within the search text to
+move the cursor. The focused field uses a blinking bar, steady in static mode.
 
-Ctrl-K floats the action palette over a dimmed workspace. Hover highlights
+Ctrl-K opens the action palette for the selected target. Orbit groups available
+commands under Navigation, Requests, Workspace, Utilities and Danger zone.
+Short popups use inline labels when space allows. Only sessions with attached
+clients offer Detach. Copy actions depend on the selected pane’s available
+directory, branch and ticket. Type to hide headings and fuzzy-filter
+actions, use Up/Down or Tab to choose, and press Enter to run. Ctrl-U clears
+the action filter. Esc returns to the original search and selection.
+Kill and detach still require confirmation. Hover highlights
 an option without moving the keyboard selection. Click to select it and press
 Enter to run it. The thicker segment of the right border tracks preview scroll
 position.
 
 Click a tab or card to select it. Scroll over the list to move the selection
 or over the preview to read more. A range on the lower border indicates
-additional content. The Inbox badge counts requests. Use ↑/↓, the wheel or a
+additional content. The waiting counter includes uncleared Done markers. Use ↑/↓, the wheel or a
 click to select requests and working agents below them. Search filters both
 sections. Enter jumps to the selected pane. Ctrl-T includes idle agents too.
 
-Ctrl-K offers **Pin in Active** for tracked agents. Pins follow the tmux pane
+Ctrl-K offers **Pin in Agents** for tracked agents. Pins follow the tmux pane
 until unpinned or the pane closes. The palette can copy the directory,
 detected branch or ticket key into a tmux paste buffer. Clipboard forwarding
 depends on the client and terminal settings.
@@ -95,24 +153,33 @@ and animations run locally between tmux snapshots.
 A Nerd Font supplies the icons and rounded tab ends. Use
 `ORBIT_PLAIN=1 ./tmux-orbit` for standard Unicode symbols or
 `ORBIT_STATIC=1 ./tmux-orbit` to disable motion. The header rotates while agents work,
+changed rows and new request counts briefly light up, a check fades after completion,
 fresh requests pulse for 12 seconds, and the undo bar shrinks as its deadline
 approaches. Static mode keeps the numeric countdown. Empty views use the
 whole popup and restore the preview when a selection becomes available.
-Details includes a short tail of terminal output
-when there is room. Set `ORBIT_NO_SNIPPET=1` to hide that automatic preview
-while retaining explicit terminal access. These options can be combined.
+Ctrl-Y shows a live terminal preview. Ctrl-F expands it. Both refresh about
+once per second and retain terminal colors and text styling. Scroll up to
+pause the feed and return to the bottom to resume. Orbit reads the visible
+screen plus up to 60 lines of history and ignores terminal commands.
+
+Details shows the current task and any pending question first. Directory
+shows the pane’s working directory. Git lists the worktree, branch and any
+cached PR information when a repository is detected. Both sections appear
+above the timeline. Details never captures terminal output. Press Ctrl-Y for
+a live terminal in the preview panel or Ctrl-F for a full-screen terminal.
 
 The preview opens automatically at 120 popup columns. Below 100 columns,
 opening it fills the popup. A snapshot refreshes every three seconds.
 Orbit honors the jumper’s `@fzf_pane_switch_exclude-sessions` filter.
 A linked pane appears under every visible parent in Workspace and once in
-Active. Single-pane windows take one row. Counts are independent of
+Agents. Single-pane windows take one row. Counts are independent of
 the current search. Details show the latest cleared event separately from
 any current request. Inbox cards highlight questions from the marker
 reason, activity or task when available. Orbit does not infer a question
 from terminal output. The timeline groups consecutive matching events
 within 15 minutes of the newest occurrence and skips stale timer bookkeeping.
-Ctrl-E shows individual occurrences. Orbit stores no history.
+Details shows the three newest groups by default. Ctrl-E expands all retained
+events and shows individual occurrences. Orbit stores no history.
 
 Ctrl-G immediately removes a request from the queue and advances to the next
 matching request. Ctrl-Z restores the most recent queued request, including
@@ -126,6 +193,12 @@ includes the original deadline when resuming. A replacement marker survives
 an action on an older selection.
 
 ## Managing the workspace
+
+Ctrl-R renames a single-pane window from any view. In split windows, select
+the window row to rename the window or a pane row to rename that pane.
+Ctrl-K → Rename pane lets you label a lone pane independently. Session rows
+always rename the session. Filtering a split down to one match preserves
+the pane target.
 
 Ctrl-K also offers explicit creation options. To split a single-pane window,
 select its window row and choose **Split pane**. New windows accept an empty
@@ -147,7 +220,7 @@ after building. It uses the absolute path of the local binary.
 | Shortcut | Opens |
 | --- | --- |
 | Option-J or status-left click | Workspace |
-| Shift-Option-J or Option-click on status-left | Inbox |
+| Shift-Option-J or Option-click on status-left | Overview |
 
 Clicks require tmux mouse mode. Orbit leaves mouse settings and session
 hooks alone. To restore the jumper, source the tmux config that defines your
