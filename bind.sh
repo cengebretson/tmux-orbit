@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 # Opt in on the current tmux server only. Re-source the old config to roll back.
 set -euo pipefail
-binary="$(cd "$(dirname "$0")" && pwd)/tmux-orbit"
+root=$(cd "$(dirname "$0")" && pwd)
+binary="$root/tmux-orbit"
+mode=replace
+if [[ ${1:-} == --plugin ]]; then
+    binary="$root/scripts/launch.sh"
+    mode=$(tmux show-options -gqv @orbit-bindings)
+fi
 if [[ ! -x "$binary" ]]; then
     printf 'Build tmux-orbit before binding it.\n' >&2
     exit 1
@@ -10,7 +16,17 @@ fi
 binary=${binary//\#/\#\#}
 binary=${binary//\'/\'\\\'\'}
 launch="'$binary' --client #{q:client_name}"
+case "$mode" in
+    off) exit 0 ;;
+    replace) ;;
+    *)
+        if ! tmux list-keys -T prefix O >/dev/null 2>&1; then
+            tmux bind-key -T prefix O run-shell -b "$launch --overview"
+        fi
+        exit 0 ;;
+esac
 tmux bind-key -n M-j run-shell -b "$launch --workspace" \; \
+    bind-key -n M-n run-shell -b "$launch --next --from #{pane_id}" \; \
     bind-key -n M-J run-shell -b "$launch --overview" \; \
     bind-key -n MouseDown1StatusLeft run-shell -b "$launch --workspace" \; \
     bind-key -n M-MouseDown1StatusLeft run-shell -b "$launch --overview"

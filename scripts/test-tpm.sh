@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Exercise TPM without loading the user's tmux config or binding real clients.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+tpm=${1:-"$HOME/.config/tmux/plugins/tpm"}
+attention=${2:-"$HOME/.config/tmux/plugins/tmux-attention"}
+[[ -x "$tpm/scripts/source_plugins.sh" && -x "$attention/tmux-attention.tmux" ]] || {
+    echo "Usage: scripts/test-tpm.sh PATH_TO_TPM PATH_TO_ATTENTION" >&2
+    exit 1
+}
+tmp=$(mktemp -d /tmp/orbit-test.XXXXXX)
+unset TMUX TMUX_PANE
+export TMUX="$tmp/socket,0,0"
+trap 'tmux -S "$tmp/socket" kill-server 2>/dev/null || true; rm -rf "$tmp"' EXIT
+tmux -S "$tmp/socket" -f /dev/null new-session -d
+[[ $(tmux display-message -p '#{socket_path}') == "$tmp/socket" ]]
+export XDG_CONFIG_HOME="$tmp/config"
+mkdir -p "$XDG_CONFIG_HOME/tmux" "$tmp/plugins"
+ln -s "$root" "$tmp/plugins/tmux-orbit"
+ln -s "$attention" "$tmp/plugins/tmux-attention"
+printf "%s\n" "set -g @plugin 'cengebretson/tmux-orbit'" "set -g @plugin 'cengebretson/tmux-attention'" > "$XDG_CONFIG_HOME/tmux/tmux.conf"
+tmux set-environment -g TMUX_PLUGIN_MANAGER_PATH "$tmp/plugins/"
+tmux bind-key -n M-j display-message previous
+tmux set-option -g @orbit-orby visor
+"$tpm/scripts/source_plugins.sh"
+tmux list-keys -T prefix O | grep -- '--overview'
+tmux list-keys -T root M-j | grep previous
+[[ $(tmux show-environment -g ORBIT_SYMBOLS) == ORBIT_SYMBOLS=visor ]]
+[[ -n $(tmux show-options -gqv @tmux_attention_clear_delay) ]]
+tmux bind-key -T prefix O display-message existing
+./tmux-orbit.tmux
+tmux list-keys -T prefix O | grep existing
+tmux set-option -g @orbit-bindings replace
+./tmux-orbit.tmux
+tmux list-keys -T root M-j | grep -- '--workspace'
+tmux list-keys -T root M-J | grep -- '--overview'
+tmux list-keys -T root M-n | grep -- '--next'
+tmux set-option -g @orbit-bindings off
+tmux bind-key -n M-j display-message previous
+./tmux-orbit.tmux
+tmux list-keys -T root M-j | grep previous
+./scripts/launch.sh --version | grep -Fx "tmux-orbit $(cat VERSION)"
+echo 'TPM integration passed'

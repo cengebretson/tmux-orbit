@@ -2,14 +2,58 @@
 
 Orbit is a searchable tmux popup built with Go, Bubble Tea v2 and Lip Gloss v2.
 Workspace works with tmux alone. Orbit reads tmux-attention
-pane state. Install its CLI on the popup's PATH for marker actions.
+pane state. Marker actions use the CLI on PATH or the copy in TPM’s tmux-attention plugin.
 
 | View | Contents |
 | --- | --- |
 | Overview | Requests, working agents, snoozed reminders, completions and sessions |
 | Workspace | Session, window and pane tree |
 | Agents | Pinned agents first, then working turns and idle owners |
-| History | Latest cleared marker per open pane, newest first |
+| History | Retained events across open panes, newest first |
+
+## Install with TPM
+
+For a local checkout, run `run-shell '/absolute/path/to/tmux-orbit/tmux-orbit.tmux'`
+in tmux.conf. Once the repository is published, put these lines before TPM’s
+`run` line and press prefix + I to install.
+
+```tmux
+set -g @plugin 'cengebretson/tmux-orbit'
+# Optional. Load after Orbit for shared status symbols.
+set -g @plugin 'cengebretson/tmux-attention'
+```
+
+Press **prefix + O** for Overview. Orbit leaves an existing prefix + O binding
+alone. The first launch builds with Go 1.26.3+ on the tmux server’s PATH
+and may download Go modules. The binary is cached under `.bin/` by version.
+Loading the plugin itself runs no build, download or font installation.
+For development builds on the same version, use the manual build below.
+
+Optional settings go before TPM runs.
+
+```tmux
+# Take over the jumper keys and clicks listed in Optional bindings.
+set -g @orbit-bindings replace
+# Only after installing the fonts on all attached clients.
+set -g @orbit-orby visor
+```
+
+Use `@orbit-bindings off` to skip bindings. To roll back, remove the preset
+and replacement options, disable Orbit bindings and reload your original
+bindings. Removing a setting alone leaves the current server’s keys and
+environment in place. New servers start with the updated configuration.
+Load Orbit before Attention so both use the same Visor, Scout or Mini frames.
+Attention owns the hooks, status, timers and history. Set up its agent hooks
+separately. Orbit also works as a standalone navigator.
+
+## Install a release without Go
+
+Verify the downloaded archive against its entry in `SHA256SUMS` with
+`shasum -a 256 <archive>`. Extract into an empty folder. Run the included
+`./tmux-orbit --version` and place the executable on PATH for manual use.
+For TPM, copy it to `.bin/tmux-orbit-0.1.0` under the Orbit plugin directory
+(create `.bin` first). Match the version in the plugin’s `VERSION` file.
+The archive includes both fonts and the shared Attention presets.
 
 ## Try it
 
@@ -20,6 +64,7 @@ go build -o tmux-orbit .
 ./tmux-orbit
 ./tmux-orbit --inbox
 ./tmux-orbit --workspace
+./tmux-orbit --next
 ```
 
 Orbit opens Overview by default. Use `--workspace` for the tree or
@@ -33,6 +78,7 @@ When multiple clients share one session they also share its selected window.
 
 | Key | Action |
 | --- | --- |
+| F4 in History | Cycle all retained events, 1h, 3h, 6h, 12h and 24h |
 | Type, Backspace, Ctrl-U | Search, edit, clear |
 | Up / Down | Move selection |
 | Ctrl-Right | Accept the suggested search suffix for the current selection |
@@ -94,7 +140,11 @@ Press Esc to return without running an action.
 Use arrows or the mouse to select rows, Enter to jump and Right on a session
 to browse its windows in Workspace. Use Ctrl-G to acknowledge, Ctrl-Z to undo or
 Ctrl-K → Snooze to defer a request. The completion list shows pending Done markers and the latest
-cleared Done marker on panes without newer work. Idle agents remain in Agents.
+cleared Done marker on panes without newer work. Pinned working and idle agents have a collapsible Pinned section.
+Requests, snoozes and live completions take precedence over pinning.
+Waiting ages turn peach after five minutes and red after fifteen.
+On wide lists, working time gains a bar at 10, 30 and 60 minutes.
+These bars indicate elapsed time, not estimated completion.
 Session rows summarize declared projects and window counts.
 
 Click the range label or press F3 to cycle through 12h, 24h, 1h, 3h and
@@ -103,7 +153,22 @@ The sparkline divides the range into twelve equal intervals, newest on
 the right. It counts retained timeline events from visible open panes,
 including repeated events. Linked panes count once. Search filters the rows
 while the chart stays global. History is limited to the entries still
-available from tmux-attention.
+available from tmux-attention. F4 filters History independently of the graph.
+Use #input to find past requests even after an agent returns to work.
+@agent, /session and ticket searches use current pane metadata.
+
+### Jump to a request
+
+Option-N via bind.sh runs --next without opening the picker. It skips
+the current pane, snoozed requests and Done, prioritizing Input, Blocked,
+then Review, newest first within each state. Jumping never acknowledges
+a marker directly. To keep Input and Blocked visible when visiting a pane,
+set these options before loading tmux-attention.
+
+```tmux
+set -g @tmux_attention_clear_states "review done"
+set -g @tmux_attention_clear_delay 4
+```
 
 In Workspace, select a session to see agent activity, current tasks, declared
 projects and a window index. The percentage is the share of tracked agents
@@ -134,7 +199,8 @@ position.
 
 Click a tab or card to select it. Scroll over the list to move the selection
 or over the preview to read more. A range on the lower border indicates
-additional content. The waiting counter includes uncleared Done markers. Use ↑/↓, the wheel or a
+additional content. Waiting counts unsnoozed Input, Blocked and Review requests.
+Done has its own counter for uncleared completions. Use ↑/↓, the wheel or a
 click to select requests and working agents below them. Search filters both
 sections. Enter jumps to the selected pane. Ctrl-T includes idle agents too.
 
@@ -143,12 +209,66 @@ until unpinned or the pane closes. The palette can copy the directory,
 detected branch or ticket key into a tmux paste buffer. Clipboard forwarding
 depends on the client and terminal settings.
 
+## Orbit Symbols
+
+On the computer running your terminal, run `./scripts/install-font.sh` from
+the extracted archive or plugin directory. It installs both fonts for the
+current macOS or Linux user, refuses to replace different files, and prints
+the Ghostty mappings. It never edits terminal settings. For remote tmux,
+install fonts locally and enable the preset on the server.
+
+[Orbit Symbols 2.1](font/v2/OrbitSymbols21-Regular.ttf) enlarges all three Orby
+designs and the interface icons. It uses the same animation presets as 2.0.
+Install 2.1 for the picker and add the original font for Classic in the preview.
+
+The original [Orbit Symbols font](font/OrbitSymbols-Regular.ttf) contains
+16 robot faces and 32 interface icons. Install it in your user font folder.
+For Ghostty, add this line to the config and open a new terminal.
+
+```ini
+font-codepoint-map = U+F5000-U+F502F=Orbit Symbols
+font-codepoint-map = U+F5100-U+F51D1=Orbit Symbols 2.1
+```
+
+Run `tmux-orbit --symbol-preview` outside tmux in a new Ghostty window.
+Compare Classic (0), Visor (1), Scout (2) and Mini (3). Number keys switch
+the expression gallery. Space pauses, Left and Right step through frames,
+and Esc closes the preview. Each pair shows 2.0 then 2.1.
+At 72 columns and 26 rows or larger, select 1–3 to compare animated tmux tabs.
+
+Inside tmux try `tmux-orbit --orby visor`, `--orby scout` or `--orby mini`.
+Each v2 animation repeats after 12 seconds. To use the same design for tmux
+tabs, source one of `font/v2/visor.conf`, `font/v2/scout.conf` or
+`font/v2/mini.conf` before loading tmux-attention. Each preset sets
+`ORBIT_SYMBOLS` to its design name. Rebuild with `uv run font/v2/build.py`.
+
+Run `tmux-orbit --symbols` inside tmux to try the icons in one popup.
+The flag also works with `--workspace` and `--inbox`.
+
+For a shared v1 setup, source [font/attention.conf](font/attention.conf)
+before loading tmux-attention. This sets the server's status icons and
+animation frames, and exports `ORBIT_SYMBOLS=1` for new processes.
+Use this only when all attached clients can display the font.
+Omit the preset to keep the usual Nerd Font defaults. For a single
+popup, `--symbols=false` disables the custom interface icons, and
+`ORBIT_PLAIN=1` forces standard text symbols for pane status too.
+
+Rebuild the font and preset with `uv run font/build.py`. The checked-in
+font works without Python. Keep the glyph order stable when editing the
+drawings because the picker addresses them by codepoint.
+
 ## Display
 
 Orbit uses rounded cards and colored tabs on larger terminals. Card spacing
 adapts to the number of results. The time beside a request measures its age.
 Details shows the duration of a concurrent agent turn separately. The clock
 and animations run locally between tmux snapshots.
+
+Orbit reads the single-cell status icons and working animation from
+tmux-attention on each refresh. The default working star cycles through
+✧ ✦ ✶ ✦. A static ✦ indicates a working turn when motion is off.
+The robot identifies Codex. Change the icons or frames in tmux-attention
+and reload that plugin to update the picker.
 
 A Nerd Font supplies the icons and rounded tab ends. Use
 `ORBIT_PLAIN=1 ./tmux-orbit` for standard Unicode symbols or
@@ -219,6 +339,7 @@ after building. It uses the absolute path of the local binary.
 
 | Shortcut | Opens |
 | --- | --- |
+| Option-N | Next waiting request |
 | Option-J or status-left click | Workspace |
 | Shift-Option-J or Option-click on status-left | Overview |
 
@@ -231,6 +352,10 @@ previous bindings. A server restart also drops these temporary bindings.
 ```sh
 go test ./...
 go vet ./...
+shellcheck bind.sh tmux-orbit.tmux scripts/*.sh
+scripts/test-tpm.sh ~/.config/tmux/plugins/tpm ~/.config/tmux/plugins/tmux-attention
+# Cross-build four archives and SHA256SUMS under dist/v<version>/
+scripts/package.sh
 go build -o tmux-orbit .
 python3 smoke.py
 # Include the tmux-attention CLI integration tests when installed
