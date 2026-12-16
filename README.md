@@ -14,7 +14,7 @@ pane state. Marker actions use the CLI on PATH or the copy in TPM’s tmux-atten
 ## Install with TPM
 
 For a local checkout, run `run-shell '/absolute/path/to/tmux-orbit/tmux-orbit.tmux'`
-in tmux.conf. Once the repository is published, put these lines before TPM’s
+in tmux.conf. For TPM, put these lines before the plugin manager’s
 `run` line and press prefix + I to install.
 
 ```tmux
