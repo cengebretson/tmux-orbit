@@ -27,6 +27,7 @@ case "$mode" in
 esac
 tmux bind-key -n M-j run-shell -b "$launch --workspace" \; \
     bind-key -n M-n run-shell -b "$launch --next --from #{pane_id}" \; \
+    bind-key -n M-N run-shell -b "$launch --back" \; \
     bind-key -n M-J run-shell -b "$launch --overview" \; \
     bind-key -n MouseDown1StatusLeft run-shell -b "$launch --workspace" \; \
     bind-key -n M-MouseDown1StatusLeft run-shell -b "$launch --overview"

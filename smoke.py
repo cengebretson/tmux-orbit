@@ -98,7 +98,8 @@ def management():
     palette = screen(b"\x0b", .25)
     assert "Split pane" in palette, palette[-300:]
     assert "Navigation" in palette and "Danger zone" in palette, palette[-400:]
-    screen(b"\t"*5, .3)
+    # Jump back appears only while the previous destination is available.
+    screen(b"\t" * (6 if "Jump back" in palette else 5), .3)
     screen(b"\r", .25)
     output = screen(b"y")
     assert tm("display-message", "-pt", "renamed:draft", "#{window_panes}") == "2", output[-300:]
@@ -179,10 +180,12 @@ with tempfile.TemporaryDirectory() as directory:
         screen(b"\x1bn", 1)
         clients = tm("list-clients", "-F", "#{client_name} #{session_name}").splitlines()
         assert f"{home} waiting" in clients and any(c.endswith(" other") for c in clients), clients
-        tm("switch-client", "-c", home, "-t", "home")
+        screen(b"\x1bN", 1)
+        clients = tm("list-clients", "-F", "#{client_name} #{session_name}").splitlines()
+        assert f"{home} home" in clients and any(c.endswith(" other") for c in clients), clients
         tm("kill-session", "-t", "waiting")
         screen()
-        print("Next request targeted only the initiating client")
+        print("Next request and Jump back targeted only the initiating client")
         for button, expected in [(0, "Workspace"), (8, "Sessions & projects")]:
             click = f"\x1b[<{button};2;35M\x1b[<{button};2;35m".encode()
             popup = screen(click, 1.2)
@@ -283,6 +286,7 @@ with tempfile.TemporaryDirectory() as directory:
                 tm("refresh-client", "-t", home_client)
                 pending = screen()
             assert "Needs attention" in pending and "approve" in pending, re.sub(" +", " ", pending)[:850]
+            assert "Since you were away" in pending, pending[:700]
             assert "Working now" in pending
             screen(b"\x1b1")
             overview = screen(b"\x1b6")

@@ -2,11 +2,28 @@
 
 ## 0.2.0
 
-- Add optional outlined and filled window numbers for 1–9 with plain numbers for other indexes.
-- Ship Orbit Symbols 2.3 with a pushpin, updated idle, blocked and done states, and lower Visor, input and branch icons.
-- Keep waiting requests visible when paths or labels contain tabs or line breaks. Retain exact directory paths for copying and Git.
-- Show permission requests and closures from tmux-attention 0.21 in History.
-- Honor the configured tmux-attention pin and keep the plain-text star when a font preset is active.
+### New features
+
+- Return to the previous Orbit pane with F5, Jump back or `--back`. Shift-Option-N is available with replacement bindings.
+- See the latest requests and completions per client in the “Since you were away” section of Overview.
+- Combine agent, state and session filters with fuzzy search and contextual completion.
+- Use optional outlined or filled window numbers for 1–9 with plain numbers for other indexes.
+- Orbit Symbols 2.3 adds a pushpin, updates idle, blocked and done states, and lowers Visor, input and branch icons.
+
+### Attention integration
+
+Update tmux-attention to [v0.21.0](https://github.com/cengebretson/tmux-attention/releases/tag/v0.21.0) for guarded acknowledgements and ownership tracking.
+
+- Check the original marker ID and snooze deadline when acknowledging. Pause acknowledgements on refresh failure and leave them unsent if Orbit closes while stale.
+- Cancel stale snooze prompts and respect another client's snooze deadline.
+- Show permission requests and closures in History. Honor the configured pin and preserve the plain-text star in plain mode.
+
+### Fixes
+
+- Rank prefix matches above substrings and search all linked sessions in Agents, Inbox and History.
+- Keep History focus on same-second events and preserve paths containing tabs or newlines for Git and copying.
+- Cancel stale pin, copy and kill actions when the target changes. Clear branch details on directory changes.
+- Restart scrolled terminal previews when a pane or its owner changes.
 
 ## 0.1.0
 

@@ -38,6 +38,14 @@ panes:
 	return visible
 }
 
+// Both the timer and exit flush must wait for a valid snapshot.
+func (m *model) dispatchableAcks() []queuedAck {
+	if m.err != nil {
+		return nil
+	}
+	return m.queued
+}
+
 func (m *model) reconcileAcks() {
 	keep := m.queued[:0]
 	for _, a := range m.queued {

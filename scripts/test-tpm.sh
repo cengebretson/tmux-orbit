@@ -56,6 +56,7 @@ tmux set-option -g @orbit-bindings replace
 tmux list-keys -T root M-j | grep -- '--workspace'
 tmux list-keys -T root M-J | grep -- '--overview'
 tmux list-keys -T root M-n | grep -- '--next'
+tmux list-keys -T root M-N | grep -- '--back'
 tmux set-option -g @orbit-bindings off
 tmux bind-key -n M-j display-message previous
 ./tmux-orbit.tmux

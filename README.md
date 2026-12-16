@@ -3,6 +3,9 @@
 Orbit is a searchable tmux popup built with Go, Bubble Tea v2 and Lip Gloss v2.
 Workspace works with tmux alone. Orbit reads tmux-attention
 pane state. Marker actions use the CLI on PATH or the copy in TPM’s tmux-attention plugin.
+Update tmux-attention alongside Orbit. Acknowledgements require a CLI that
+supports `ack --expect-until`. Orbit leaves the request in place if the CLI
+rejects that option.
 
 | View | Contents |
 | --- | --- |
@@ -89,6 +92,7 @@ When multiple clients share one session they also share its selected window.
 | Tab / Shift-Tab | Accept a suggested filter with Tab, otherwise cycle views and restore each search |
 | Ctrl-A | Toggle Workspace and the last non-Workspace view |
 | Ctrl-T | Open Agents |
+| F5 or Ctrl-K → Jump back | Return to the previous Orbit destination |
 | Alt-1 / Alt-2 / Alt-3 / Alt-5 / Alt-6 | Workspace, requests, Agents, History or Overview |
 | Space | Expand details when search is empty, otherwise type a space |
 | Ctrl-F | Expand terminal output to fill the popup. Esc restores the previous layout. |
@@ -114,6 +118,13 @@ inside folded sections. Alt-2 clears the Overview search and jumps to requests.
 Snoozed appears only while reminders exist. Search `#snoozed` in Overview
 to find them in wake order. Ctrl-O resumes the selected reminder.
 
+**Since you were away** starts on your second Overview visit. It shows the
+latest new input, review, blocked or completed event per pane, newest first,
+below live requests and working agents. Enter jumps to the pane. Use the live
+row to manage a request. Search hides the recap and Left folds it. The recap
+uses retained tmux-attention history for open panes and stays fixed while
+you browse. Opening Workspace alone does not advance the visit time.
+
 Click a nonzero counter to focus
 working or waiting items in Overview or the first idle agent in Agents.
 The orbit indicator moves while agents work unless `ORBIT_STATIC=1` is set.
@@ -124,6 +135,12 @@ shades from lavender to cyan and highlights the most recent interval.
 Press `?` for grouped shortcuts and Smart Search examples. Use the arrow
 keys, mouse wheel, Page Up or Page Down to scroll. Esc returns to the
 same selection and search.
+
+Combine filters in any order before fuzzy text. For example,
+`@claude #blocked /riskos` finds blocked Claude panes in matching sessions.
+`/riskos @claude #input login` also searches for “login”. All filters must
+match. History checks the event's state and the pane's current agent and
+session. Tab completes the last filter without replacing the earlier ones.
 
 Type `@`, `#` or `/` to see suggestions from live panes. Keep typing to
 narrow them and press Tab to accept the inline suggestion. Without a
@@ -158,6 +175,17 @@ Use #input to find past requests even after an agent returns to work.
 @agent, /session and ticket searches use current pane metadata.
 
 ### Jump to a request
+
+**Jump back** returns to the exact session, window and pane you left via
+Orbit, including Option-N. Press F5 in the popup, use the action palette,
+or run `tmux-orbit --back`. With replacement bindings, Shift-Option-N works
+outside the popup. Use it again to switch between the two panes. Orbit
+skips closed or excluded targets and never substitutes a different link.
+
+Each attached client has its own previous destination and Overview visit
+time. These live in tmux server options alongside fingerprints for events
+on the visit boundary. Reattaching starts a fresh history. Clients sharing
+a session still share tmux's active window and pane.
 
 Option-N via bind.sh runs --next without opening the picker. It skips
 the current pane, snoozed requests and Done, prioritizing Input, Blocked,
@@ -307,7 +335,8 @@ The preview opens automatically at 120 popup columns. Below 100 columns,
 opening it fills the popup. A snapshot refreshes every three seconds.
 Orbit honors the jumper’s `@fzf_pane_switch_exclude-sessions` filter.
 A linked pane appears under every visible parent in Workspace and once in
-Agents. Single-pane windows take one row. Counts are independent of
+Agents. Searching by session selects the matching parent of a linked pane.
+Single-pane windows take one row. Counts are independent of
 the current search. Details show the latest cleared event separately from
 any current request. Inbox cards highlight questions from the marker
 reason, activity or task when available. Orbit does not infer a question
@@ -320,11 +349,18 @@ Ctrl-G immediately removes a request from the queue and advances to the next
 matching request. Ctrl-Z restores the most recent queued request, including
 its original snooze deadline. Each acknowledgement waits five seconds before
 being sent to tmux-attention. Closing Orbit or jumping to a pane sends any
-remaining acknowledgements immediately. A changed marker or snooze deadline
-cancels a queued acknowledgement when detected.
+remaining acknowledgements immediately. If a refresh fails, Orbit pauses
+queued acknowledgements until a successful refresh revalidates them. Closing
+Orbit while refresh is failing leaves those requests unacknowledged.
+A changed marker or snooze deadline cancels a queued acknowledgement.
+tmux checks both values again when applying the clear, including on exit.
+
+Orbit checks the deadline before snoozing. With the concurrent snooze guard
+in tmux-attention, the first client to snooze a request keeps its deadline
+even if another client submits at the same time.
 
 Orbit submits the selected marker ID to tmux-attention for every action and
-includes the original deadline when resuming. A replacement marker survives
+includes the original deadline when acknowledging or resuming. A replacement marker survives
 an action on an older selection.
 
 ## Managing the workspace
@@ -345,6 +381,10 @@ Check the displayed target before pressing **y** to split, kill or detach.
 Esc cancels. Killing a linked window affects every session that shares it.
 Closing its final pane also closes the window. Orbit rechecks the target
 before submitting a command and cancels stale prompts on refresh.
+Orbit checks agent ownership and the panes covered by a kill confirmation,
+including panes hidden by a search. A new claim also resets a scrolled
+terminal preview. Older tmux-attention versions expose only the owner ID,
+so Orbit cannot distinguish two launches that reuse that ID on those versions.
 
 ## Optional bindings
 
@@ -355,6 +395,7 @@ after building. It uses the absolute path of the local binary.
 | Shortcut | Opens |
 | --- | --- |
 | Option-N | Next waiting request |
+| Shift-Option-N | Jump back |
 | Option-J or status-left click | Workspace |
 | Shift-Option-J or Option-click on status-left | Overview |
 

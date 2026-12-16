@@ -12,7 +12,7 @@ import (
 
 func (m *model) suggestion() string {
 	q := m.cur().input.Value()
-	if filter, _, _ := searchTerms(q); filter != 0 || q == "" || len(m.list) == 0 {
+	if len(parseSearch(q).filters) > 0 || q == "" || len(m.list) == 0 {
 		return ""
 	}
 	r := m.selected()
@@ -25,9 +25,10 @@ func (m *model) suggestion() string {
 }
 
 func (m *model) highlight(s, fg, bg string, bold bool) string {
-	_, value, q := searchTerms(m.cur().input.Value())
-	if q == "" {
-		q = value
+	query := parseSearch(m.cur().input.Value())
+	q := query.term
+	if q == "" && len(query.filters) > 0 {
+		q = query.filters[len(query.filters)-1].value
 	}
 	if q == "" {
 		return paint(s, fg, bg, bold)

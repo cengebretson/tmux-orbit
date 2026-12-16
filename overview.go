@@ -15,6 +15,7 @@ const (
 	attention overviewSection = iota
 	pinnedAgents
 	inProgress
+	away
 	reminders
 	completed
 	idlePanes
@@ -23,7 +24,7 @@ const (
 )
 
 var sections = []struct{ name, accent string }{
-	{"Needs attention", peach}, {"Pinned", lavender}, {"Working now", sapphire}, {"Snoozed", mauve}, {"Recently completed", green}, {"Idle panes", muted}, {"Sessions & projects", lavender},
+	{"Needs attention", peach}, {"Pinned", lavender}, {"Working now", sapphire}, {"Since you were away", sapphire}, {"Snoozed", mauve}, {"Recently completed", green}, {"Idle panes", muted}, {"Sessions & projects", lavender},
 }
 
 func completionTime(p pane) int64 {
@@ -127,6 +128,9 @@ func (m *model) overviewHeading(i, w int) string {
 }
 
 func (m *model) overviewLine(r row, w int, on bool, cols listColumns) string {
+	if r.section == away {
+		return m.historyLine(r, w, on, cols)
+	}
 	bg := m.rowBackground(r)
 	if on {
 		bg = surface

@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/textinput"
@@ -12,6 +14,7 @@ import (
 type choice struct{ key, title string }
 type dialog struct {
 	target       row
+	members      map[string]ownershipID
 	key, input   string
 	all, options []choice
 	filter       textinput.Model
@@ -49,6 +52,26 @@ func (r row) displayName() string {
 	return name
 }
 
+// The visible tree may hide panes through search or folding. Capture the
+// entire target from the snapshot, independent of row order.
+func (r row) members(ps []pane) map[string]ownershipID {
+	members := make(map[string]ownershipID)
+	for _, p := range ps {
+		if p.session == r.session && (r.kind == session || p.window == r.window) {
+			members[p.id] = p.ownership
+		}
+	}
+	return members
+}
+
+func (d *dialog) current(r row, ps []pane) bool {
+	// The palette caches the pin label and available copy actions.
+	if d.key == "ctrl+k" && (d.target.favorite != r.favorite || d.target.directory() != r.directory()) {
+		return false
+	}
+	return d.target.sameTarget(r) && (d.members == nil || maps.Equal(d.members, r.members(ps)))
+}
+
 // A refresh may move the cursor to a neighbor. A dialog never follows it.
 func (r row) sameTarget(other row) bool {
 	if r.key != other.key || r.kind != other.kind || r.destination() != other.destination() || r.displayName() != other.displayName() {
@@ -57,7 +80,7 @@ func (r row) sameTarget(other row) bool {
 	if r.kind == session {
 		return r.windows == other.windows && r.clients == other.clients && r.grouped == other.grouped
 	}
-	if r.kind == leaf && r.mark != other.mark {
+	if r.kind == leaf && (r.mark != other.mark || r.ownership != other.ownership) {
 		return false
 	}
 	return r.panes == other.panes && r.grouped == other.grouped && (!r.single || r.id == other.id)
@@ -97,6 +120,14 @@ func (r row) createAction() string {
 }
 
 func (m *model) choices() []choice {
+	opts := m.targetChoices()
+	if backTarget(m.ps, m.previous) != "" {
+		opts = slices.Insert(opts, min(1, len(opts)), choice{"back", "Jump back"})
+	}
+	return opts
+}
+
+func (m *model) targetChoices() []choice {
 	r := m.selected()
 	opts := []choice{{"new-session", "New session"}}
 	if r.key == "" {
@@ -118,6 +149,9 @@ func (m *model) choices() []choice {
 	opts = []choice{{"enter", "Jump"}, {"ctrl+p", preview}}
 	if !r.hasChildren() || m.terminal {
 		opts = append(opts, choice{"ctrl+y", mode})
+	}
+	if m.tab == overview && r.section == away {
+		return opts
 	}
 	if m.canManageMarker() && r.mark.id != "" {
 		opts = append(opts, choice{"ctrl+g", "Acknowledge"})
@@ -163,11 +197,18 @@ func (m *model) openAction(key string) {
 		return
 	}
 	r := m.selected()
+	if m.tab == overview && r.section == away && key != "ctrl+k" {
+		m.notice = "Select a live row to manage it"
+		return
+	}
 	if r.key == "" && key != "ctrl+n" && key != "ctrl+k" {
 		m.notice = "Select a target first"
 		return
 	}
 	d := &dialog{target: r, key: key}
+	if r.kind != leaf && (key == "ctrl+x" || key == "ctrl+k") {
+		d.members = r.members(m.ps)
+	}
 	switch key {
 	case "ctrl+k":
 		d.all = m.choices()
@@ -255,6 +296,8 @@ func (m *model) dialogKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.overlay = nil
 			key := d.options[d.index].key
 			switch key {
+			case "back":
+				return m.Update(tea.KeyPressMsg{Code: tea.KeyF5})
 			case "favorite", "copy-path", "copy-branch", "copy-ticket":
 				return m, m.extraAction(key)
 			case "enter":
@@ -328,7 +371,7 @@ func (d dialog) execute(tab int, query string) result {
 		}
 		found := false
 		for _, candidate := range rows(data.panes, tab, query, nil) {
-			if r.sameTarget(candidate) {
+			if d.current(candidate, data.panes) {
 				found = true
 				break
 			}

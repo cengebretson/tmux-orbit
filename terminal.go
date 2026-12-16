@@ -9,6 +9,20 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+// tmux resolves a session or window target to its active pane, which can
+// differ from the first matching pane used to build the tree row.
+func (r row) previewSource(ps []pane) pane {
+	if r.kind != leaf && r.key != "" {
+		for _, p := range ps {
+			if p.session == r.session && p.focused &&
+				((r.kind == session && p.current) || (r.kind == window && p.window == r.window)) {
+				return p
+			}
+		}
+	}
+	return r.pane
+}
+
 func capturePane(gen int, target string) tea.Cmd {
 	return func() tea.Msg {
 		raw, err := tm("capture-pane", "-p", "-e", "-S", "-60", "-t", target)

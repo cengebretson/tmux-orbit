@@ -120,3 +120,74 @@ func TestAttentionCLIFromTPM(t *testing.T) {
 		t.Fatal("PATH should take priority")
 	}
 }
+
+func TestLinkedSessionSearch(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		tab   int
+		state string
+		until int64
+	}{
+		{"agents", active, "", 0},
+		{"working", pending, "", 0},
+		{"request", pending, "input", 0},
+		{"reminder", snoozed, "input", 123},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ps := fixture()[1:]
+			for i := range ps {
+				ps[i].state = tc.state
+				ps[i].mark.until = tc.until
+			}
+			for query, index := range map[string]int{"": 0, "/work": 1, "work": 1, "/tools": 0} {
+				got := rows(ps, tc.tab, query, nil)
+				if len(got) != 1 || got[0].destination() != ps[index].target() {
+					t.Errorf("query %q should select only %s", query, ps[index].target())
+				}
+			}
+		})
+	}
+}
+
+func TestSnoozeConflict(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	for name, body := range map[string]string{
+		"tmux": `echo "%1|abc|$DEADLINE"`,
+		"tmux-attention": `[ -z "$DEADLINE" ] || exit 1
+echo stale`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := action{"%1", "abc", "snooze", 0}
+	// A conflicting deadline can arrive before the preflight or during the CLI call.
+	for _, deadline := range []string{"123", ""} {
+		t.Setenv("DEADLINE", deadline)
+		if got := a.run("5")(); got != result("Request changed · snooze cancelled") {
+			t.Fatalf("deadline %q: %v", deadline, got)
+		}
+	}
+}
+
+func TestAckPassesExpectedDeadline(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	for name, body := range map[string]string{
+		"tmux": `echo "%1|abc|$DEADLINE"`,
+		"tmux-attention": `[ "$1" = ack ] && [ "$6" = --expect-until ] && [ "$7" = "${DEADLINE:-0}" ] || exit 1
+echo stale`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, until := range []int64{0, 123} {
+		t.Setenv("DEADLINE", deadline(until))
+		a := action{"%1", "abc", "ack", until}
+		if got := a.run("")(); got != result("Request changed · acknowledgement cancelled") {
+			t.Errorf("deadline %d: %v", until, got)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
@@ -47,6 +48,7 @@ type receipt struct {
 	state, reason string
 }
 type event struct {
+	change              string
 	at                  int64
 	label, kind, reason string
 	count               int
@@ -126,7 +128,12 @@ func timeline(entries []string) []event {
 				continue
 			}
 		}
-		events = append(events, event{at: stamp.Unix(), label: label, kind: kind, reason: reason, count: 1})
+		change := ""
+		if action == "marked" {
+			sum := sha256.Sum256([]byte(entry))
+			change = fmt.Sprintf("%x", sum[:8])
+		}
+		events = append(events, event{change: change, at: stamp.Unix(), label: label, kind: kind, reason: reason, count: 1})
 	}
 	return events
 }
@@ -220,13 +227,19 @@ type result string
 
 func (a action) run(minutes string) tea.Cmd {
 	return func() tea.Msg {
-		if a.verb == "ack" {
+		if a.verb == "ack" || a.verb == "snooze" {
 			raw, err := tm("display-message", "-p", "-t", a.paneID, "#{pane_id}|#{@agent_pane_attention_id}|#{@agent_pane_snooze_until}")
 			if err != nil || raw != fmt.Sprintf("%s|%s|%s", a.paneID, a.markerID, deadline(a.until)) {
+				if a.verb == "snooze" {
+					return result("Request changed · snooze cancelled")
+				}
 				return result("Request changed · acknowledgement cancelled")
 			}
 		}
 		args := []string{a.verb, "--target", a.paneID, "--marker-id", a.markerID}
+		if a.verb == "ack" {
+			args = append(args, "--expect-until", fmt.Sprint(a.until))
+		}
 		if a.verb == "snooze" {
 			args = append(args, "--minutes", minutes)
 		}
@@ -237,8 +250,15 @@ func (a action) run(minutes string) tea.Cmd {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, attentionCLI(), args...)
 		cmd.Env = append(os.Environ(), "TMUX_ATTENTION_OWNER=")
-		if cmd.Run() != nil {
+		output, err := cmd.Output()
+		if err != nil {
 			return result("Action failed · check tmux-attention")
+		}
+		if strings.TrimSpace(string(output)) == "stale" {
+			if a.verb == "ack" {
+				return result("Request changed · acknowledgement cancelled")
+			}
+			return result("Request changed · snooze cancelled")
 		}
 		// A failed tmux guard can still return success. Read back the original pane.
 		raw, err := tm("display-message", "-p", "-t", a.paneID, "#{pane_id}|#{@agent_pane_attention_id}|#{@agent_pane_snooze_until}")

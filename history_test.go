@@ -114,3 +114,36 @@ func TestPermissionHistory(t *testing.T) {
 		t.Fatal("permission receipt fallback", got)
 	}
 }
+
+func TestHistorySearchAcrossLinks(t *testing.T) {
+	ps := fixture()[1:]
+	for i := range ps {
+		ps[i].events = []event{{at: 1100, kind: "done", label: "Completed"}, {at: 1000, kind: "input", label: "Work request"}}
+	}
+	for _, q := range []string{"work", "/work", "#done work", "@codex work"} {
+		rows := historyRows(ps, q, 0)
+		want := 2
+		if q == "#done work" {
+			want = 1
+		}
+		if len(rows) != want || rows[0].session != "$2" {
+			t.Errorf("%q did not resolve the secondary link exactly once per event", q)
+		}
+	}
+}
+
+func TestSameSecondHistoryFocus(t *testing.T) {
+	p := pane{id: "%1", events: timeline([]string{
+		"2026-12-16 10:00:00  marked  review  source=codex  reason=ready  id=abc",
+		"2026-12-16 10:00:00  ack cleared  review  source=codex  reason=ready  id=def",
+		"2026-12-16 10:00:00  marked  review  source=codex  reason=ready  id=def",
+	})}
+	m := newModel(false)
+	m.Update(snapshot{panes: []pane{p}})
+	m.changeView(recent)
+	m.move(2)
+	m.Update(snapshot{panes: []pane{p}})
+	if len(m.list) != 3 || m.cur().index != 2 {
+		t.Fatalf("focus moved to %d on unchanged snapshot", m.cur().index)
+	}
+}

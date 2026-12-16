@@ -11,7 +11,7 @@ type actionGroup struct{ name, color string }
 
 func (c choice) group() actionGroup {
 	switch c.key {
-	case "enter", "ctrl+p", "ctrl+y":
+	case "enter", "back", "ctrl+p", "ctrl+y":
 		return actionGroup{"Navigation", sapphire}
 	case "ctrl+g", "snooze", "ctrl+o":
 		return actionGroup{"Requests", peach}
@@ -25,7 +25,7 @@ func (c choice) group() actionGroup {
 }
 
 var actionIcons = map[string]string{
-	"enter": "↵", "ctrl+p": "◫", "ctrl+y": "", "ctrl+g": "✓", "snooze": "󰒲", "ctrl+o": "▶",
+	"enter": "↵", "back": "󰋚", "ctrl+p": "◫", "ctrl+y": "", "ctrl+g": "✓", "snooze": "󰒲", "ctrl+o": "▶",
 	"new-session": "󰒋", "new-window": "", "split": "◧", "ctrl+r": "", "rename-pane": "",
 	"favorite": "", "copy-path": "", "copy-branch": "", "copy-ticket": "󰓹", "ctrl+x": "×", "ctrl+d": "󰍃",
 }
@@ -124,6 +124,8 @@ func (d *dialog) paletteLine(i int, b dialogBounds, m *model) string {
 	}
 	shortcut := ""
 	switch item.key {
+	case "back":
+		shortcut = "F5"
 	case "enter":
 		shortcut = "Enter"
 	case d.target.createAction():

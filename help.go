@@ -20,6 +20,7 @@ var helpGroups = []helpGroup{
 		{">rename", "Find an action for the selected row"},
 		{"DEMO-123", "Find a ticket"},
 		{"@codex tests", "Filter first, then fuzzy search"},
+		{"@claude #input", "Combine filters, e.g. @claude #input /work"},
 		{"Tab", "Accept a suggested filter"},
 		{"Ctrl-→", "Complete the suggested text"},
 		{"Ctrl-U", "Clear the search"},
@@ -27,6 +28,7 @@ var helpGroups = []helpGroup{
 	{"Navigation", lavender, [][2]string{
 		{"↑ ↓", "Select a row"},
 		{"Enter", "Jump to selection"},
+		{"F5", "Jump back to the previous Orbit pane"},
 		{"← →", "Fold or expand with an empty search"},
 		{"Tab", "Next view without a suggestion"},
 		{"Shift-Tab", "Previous view"},

@@ -75,24 +75,10 @@ func rows(ps []pane, tab int, q string, closed map[string]bool) []row {
 		return historyRows(ps, q, 0)
 	}
 	var out []row
-	filter, value, term := searchTerms(q)
+	query := parseSearch(q)
+	term := query.term
 	matches := func(p pane) bool {
-		field := ""
-		switch filter {
-		case '@':
-			if !p.claimed && !p.running && p.state == "" {
-				return false
-			}
-			field = p.agent
-		case '#':
-			if !p.claimed && !p.running && p.state == "" && p.mark.until == 0 {
-				return false
-			}
-			field = p.status()
-		case '/':
-			field = p.sname
-		}
-		if filter != 0 && !strings.Contains(strings.ToLower(field), value) {
+		if !query.matches(p, nil) {
 			return false
 		}
 		if term == "" {
@@ -102,17 +88,23 @@ func rows(ps []pane, tab int, q string, closed map[string]bool) []row {
 		return len(fuzzy.Find(term, []string{s})) > 0
 	}
 	if tab == overview {
-		return overviewRows(ps, matches, filter == '@' || filter == '#' || ticketKey.MatchString(strings.ToUpper(term)))
+		return overviewRows(ps, matches, query.paneOnly || ticketKey.MatchString(strings.ToUpper(term)))
 	}
 	if tab != workspace {
-		for _, r := range inboxRows(ps, tab) {
-			if matches(r.pane) {
-				out = append(out, r)
+		// Match the requested parent before inboxRows and agents deduplicate links.
+		if q != "" {
+			var filtered []pane
+			for _, p := range ps {
+				if matches(p) {
+					filtered = append(filtered, p)
+				}
 			}
+			ps = filtered
 		}
+		out = inboxRows(ps, tab)
 		if tab == pending {
 			for _, r := range agents(ps) {
-				if r.running && r.state == "" && r.mark.until == 0 && matches(r.pane) {
+				if r.running && r.state == "" && r.mark.until == 0 {
 					out = append(out, r)
 				}
 			}
@@ -169,10 +161,13 @@ func rows(ps []pane, tab int, q string, closed map[string]bool) []row {
 }
 
 type model struct {
-	orbitSymbols bool
-	orby         int
-	icons        statusIcons
-	blurred      bool
+	previous, visit, visitRecord string
+	returning                    bool
+	recap                        []row
+	orbitSymbols                 bool
+	orby                         int
+	icons                        statusIcons
+	blurred                      bool
 
 	folded                                 [sectionCount]bool
 	totals                                 [sectionCount]int
@@ -239,7 +234,7 @@ func (m *model) cardCount() int {
 
 func (m *model) canManageMarker() bool {
 	r := m.selected()
-	return r.state != "" && (m.tab == pending || m.tab == snoozed || m.tab == overview && r.kind == leaf)
+	return r.state != "" && (m.tab == pending || m.tab == snoozed || m.tab == overview && r.kind == leaf && r.section != away)
 }
 
 func (m *model) move(i int) {
@@ -266,6 +261,7 @@ func (m *model) rebuild() {
 		})
 	}
 	if m.tab == overview {
+		m.addRecap()
 		m.groupSections()
 	}
 	for i, r := range m.list {
@@ -277,8 +273,8 @@ func (m *model) rebuild() {
 	i := c.index
 	if m.tab != recent && c.key == "" && c.input.Value() != "" {
 		// Keep the tree ordered while focusing the strongest destination.
-		best := -1
-		q := strings.ToLower(c.input.Value())
+		best, bestSession := -1, 0
+		q := strings.ToLower(parseSearch(c.input.Value()).term)
 		for j, r := range m.list {
 			score := 0
 			if !r.hasChildren() {
@@ -290,11 +286,11 @@ func (m *model) rebuild() {
 			} else if r.kind == leaf {
 				name = r.label
 			}
-			if strings.EqualFold(name, q) {
+			if q != "" && strings.EqualFold(name, q) {
 				score = 5
 			} else if !r.hasChildren() {
 				for _, value := range []string{r.sname, r.wname, r.label, r.project, r.task, r.command, r.agent} {
-					if value != "" && strings.HasPrefix(q, strings.ToLower(value)) {
+					if q != "" && strings.HasPrefix(strings.ToLower(value), q) {
 						score = 3
 						break
 					}
@@ -303,9 +299,15 @@ func (m *model) rebuild() {
 					}
 				}
 			}
-			if score > best {
+			// Linked panes can match through a shared path or task. Prefer the
+			// named session for a compound query such as workUniqueTask.
+			sessionPrefix := 0
+			if strings.HasPrefix(q, strings.ToLower(r.sname)) {
+				sessionPrefix = len(r.sname)
+			}
+			if score > best || score == best && sessionPrefix > bestSession {
 				i = j
-				best = score
+				best, bestSession = score, sessionPrefix
 			}
 		}
 	}
@@ -383,7 +385,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.notice = ""
 			m.expires = time.Time{}
 		}
-		if len(m.queued) > 0 && !m.busy && !m.now.Before(m.queued[0].due) {
+		if len(m.dispatchableAcks()) > 0 && !m.busy && !m.now.Before(m.queued[0].due) {
 			a := m.queued[0]
 			m.queued = m.queued[1:]
 			m.epoch++
@@ -425,7 +427,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		epoch := m.epoch
 		return m, func() tea.Msg { return loaded{epoch, load()} }
 	case snapshot:
-		prev := m.selected().key
+		prev := m.selected()
+		source := prev.previewSource(m.ps)
 		if v.err == nil {
 			m.trackChanges(v.panes)
 		}
@@ -447,12 +450,17 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.rebuild()
 		}
-		if prev != m.selected().key {
+		current := m.selected()
+		next := current.previewSource(m.ps)
+		paneChanged := prev.key != current.key || source.id != next.id || source.ownership != next.ownership
+		if paneChanged {
 			m.offset = 0
-			m.repo = repository{}
 			m.capture = ""
 		}
-		if m.overlay != nil && (m.err != nil || !m.overlay.target.sameTarget(m.selected())) {
+		if paneChanged || prev.directory() != current.directory() {
+			m.repo = repository{}
+		}
+		if m.overlay != nil && (m.err != nil || !m.overlay.current(current, m.ps)) {
 			m.overlay = nil
 			m.notice = "Target changed · action cancelled"
 		}
@@ -549,6 +557,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.previewCmd()
 			}
 			return m, tea.Quit
+		case "f5":
+			if m.err == nil && backTarget(m.ps, m.previous) != "" {
+				m.returning = true
+				return m, tea.Quit
+			}
+			m.notice = "No previous pane available"
+			return m, nil
 		case "f4":
 			if m.tab == recent {
 				m.historyRange = (m.historyRange + 1) % len(historyHours)

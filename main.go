@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
 	"errors"
 	"flag"
@@ -40,6 +41,7 @@ func main() {
 	style := flag.String("orby", "", "use Orbit Symbols 2 (visor, scout, mini)")
 	proof := flag.Bool("symbol-preview", false, "preview all Orbit Symbols outside tmux")
 	useSymbols := flag.Bool("symbols", os.Getenv("ORBIT_SYMBOLS") == "1", "use the optional Orbit Symbols font")
+	back := flag.Bool("back", false, "return to the previous Orbit pane")
 	next := flag.Bool("next", false, "jump to the next waiting pane")
 	from := flag.String("from", "", "originating pane for --next")
 	tree := flag.Bool("workspace", false, "open the workspace tree")
@@ -83,13 +85,16 @@ func main() {
 		}
 		return
 	}
-	if err := run(*inbox, *dashboard, *tree, *client, *ui, *next, *from, *useSymbols, explicitSymbols, variant); err != nil {
+	if err := run(*inbox, *dashboard, *tree, *client, *ui, *next, *back, *from, *useSymbols, explicitSymbols, variant); err != nil {
 		fmt.Fprintln(os.Stderr, "orbit:", err)
 		os.Exit(1)
 	}
 }
 
-func run(inbox, dashboard, tree bool, client string, ui, next bool, from string, useSymbols, explicitSymbols bool, variant int) error {
+func run(inbox, dashboard, tree bool, client string, ui, next, back bool, from string, useSymbols, explicitSymbols bool, variant int) error {
+	if back && (next || tree || inbox || dashboard || ui) {
+		return errors.New("--back runs without a picker")
+	}
 	if next && (tree || inbox || dashboard || ui) {
 		return errors.New("--next runs without a picker")
 	}
@@ -103,9 +108,20 @@ func run(inbox, dashboard, tree bool, client string, ui, next bool, from string,
 			return errors.New("launch from an attached tmux client")
 		}
 	}
+	var state orbitClient
+	if next || back || ui {
+		var err error
+		state, err = clientFor(client)
+		if err != nil {
+			return err
+		}
+	}
+	if back {
+		return state.jumpBack()
+	}
 	if next {
 		if from == "" {
-			from = os.Getenv("TMUX_PANE")
+			_, from, _ = strings.Cut(state.origin, ".")
 		}
 		snap := load()
 		if snap.err != nil {
@@ -116,8 +132,7 @@ func run(inbox, dashboard, tree bool, client string, ui, next bool, from string,
 			_, err := tm("display-message", "-c", client, "Orbit · No other requests waiting")
 			return err
 		}
-		_, err := tm("switch-client", "-c", client, "-t", target)
-		return err
+		return state.jump(target)
 	}
 	if !ui {
 		exe, err := os.Executable()
@@ -144,6 +159,8 @@ func run(inbox, dashboard, tree bool, client string, ui, next bool, from string,
 		return cmd.Run()
 	}
 	m := newModel(inbox)
+	m.previous = state.read("back")
+	m.visit = state.read("visit")
 	m.orbitSymbols = (useSymbols || variant > 0) && !m.plain
 	m.orby = variant
 
@@ -153,14 +170,21 @@ func run(inbox, dashboard, tree bool, client string, ui, next bool, from string,
 	if _, err := tea.NewProgram(m).Run(); err != nil {
 		return err
 	}
-	for _, a := range m.queued {
+	if m.visitRecord != "" {
+		if err := state.save("visit", m.visitRecord); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+		}
+	}
+	for _, a := range m.dispatchableAcks() {
 		if msg := a.run("")().(result); msg != "Acknowledged" {
 			fmt.Fprintln(os.Stderr, msg)
 		}
 	}
+	if m.returning {
+		return state.jumpBack()
+	}
 	if m.jump != "" {
-		_, err := tm("switch-client", "-c", client, "-t", m.jump)
-		return err
+		return state.jump(m.jump)
 	}
 	return nil
 }
@@ -169,10 +193,13 @@ type scope struct {
 	windows, panes, clients int64
 	grouped                 bool
 }
+type ownershipID [sha256.Size]byte
+
 type pane struct {
 	x, y, width, height int
 	current, focused    bool
 	favorite            bool
+	ownership           ownershipID
 	cachedPR            string
 	rawPath             string
 	scope
@@ -231,7 +258,7 @@ var fields = []string{"session_id", "window_id", "pane_id", "session_name", "win
 	"@agent_pane_attention_id", "@agent_pane_attention_reason", "@agent_pane_attention_updated_at",
 	"@agent_history_0", "@agent_history_1", "@agent_history_2", "@agent_history_3",
 	"@agent_history_4", "@agent_history_5", "@agent_history_6", "@agent_history_7",
-	"session_windows", "window_panes", "session_attached", "session_grouped", "?pane_active,#{@agent_context_pr},", "@orbit_favorite", "pane_left", "pane_top", "pane_width", "pane_height", "window_active", "pane_active", "@agent_last_clear"}
+	"session_windows", "window_panes", "session_attached", "session_grouped", "?pane_active,#{@agent_context_pr},", "@orbit_favorite", "pane_left", "pane_top", "pane_width", "pane_height", "window_active", "pane_active", "@agent_pane_claim_id", "@agent_last_clear"}
 
 // Protect the TSV boundaries before tmux expands free-form fields. The final
 // receipt carries its own tab-separated payload, so only remove line breaks there.
@@ -265,13 +292,16 @@ func parse(raw string) []pane {
 			continue
 		}
 		receiptFields := strings.SplitN(f[len(fields)-1], "\t", 3)
+		// Older tmux-attention versions only supply the owner. Keep neither token.
+		ownership := sha256.Sum256([]byte(f[13] + "\x00" + f[42]))
 		rawPath := decodePath.Replace(f[8])
 		f[8] = rawPath
 		for i := range f {
 			f[i] = safe(f[i])
 		}
 		p := pane{
-			session: f[0], window: f[1], id: f[2], sname: f[3], wname: f[4],
+			ownership: ownership,
+			session:   f[0], window: f[1], id: f[2], sname: f[3], wname: f[4],
 			index: f[5], number: f[6], command: f[7], path: f[8], rawPath: rawPath, project: f[9],
 			task: f[10], activity: f[11], state: f[12], claimed: f[13] != "",
 			running: f[14] == "1", attached: num(f[15]), started: num(f[16]), label: f[18],

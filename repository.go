@@ -25,10 +25,11 @@ func inspect(gen int, path string) tea.Cmd {
 		if err != nil {
 			return info
 		}
-		lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
-		if len(lines) == 2 {
-			info.root = safe(filepath.Base(lines[0]))
-			info.branch = safe(lines[1])
+		// The root may contain newlines. Git ref names cannot.
+		value := strings.TrimSuffix(string(out), "\n")
+		if split := strings.LastIndexByte(value, '\n'); split >= 0 {
+			info.root = safe(filepath.Base(value[:split]))
+			info.branch = safe(value[split+1:])
 			if info.branch == "HEAD" {
 				info.branch = "Detached HEAD"
 			}

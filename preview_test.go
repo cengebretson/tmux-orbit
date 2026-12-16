@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -8,6 +10,17 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
+
+func TestMultilineWorktreeRoot(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte("#!/bin/sh\nprintf '/tmp/one\\ntwo\\ntopic\\n'\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if r := inspect(1, dir)().(repository); r.branch != "topic" || r.root != "one two" {
+		t.Fatal(r)
+	}
+}
 
 func TestTerminalOutput(t *testing.T) {
 	raw := "\x1b[31mred\nagain\x1b[0m \x1b[1;38;2;80;120;200mRGB\x1b[0m\x1b[2J\x1b]52;c;hidden\a\x1b[?25l\x07"

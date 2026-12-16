@@ -31,26 +31,19 @@ func (p pane) retainedEvents() []event {
 }
 
 func historyRows(ps []pane, q string, cutoff int64) []row {
-	filter, value, term := searchTerms(q)
-	seen := map[string]bool{}
+	query := parseSearch(q)
+	term := query.term
+	// A linked session can match the query for only a subset of events.
+	type occurrence struct {
+		paneID string
+		index  int
+	}
+	seen := map[occurrence]bool{}
 	var out []row
 	for _, p := range ps {
-		if seen[p.id] {
-			continue
-		}
-		field := ""
-		switch filter {
-		case '@':
-			field = p.agent
-		case '/':
-			field = p.sname
-		}
-		if filter != '#' && !strings.Contains(strings.ToLower(field), value) {
-			continue
-		}
-		seen[p.id] = true
-		for _, e := range p.retainedEvents() {
-			if e.at < cutoff || filter == '#' && !strings.Contains(e.kind, value) {
+		for i, e := range p.retainedEvents() {
+			id := occurrence{p.id, i}
+			if seen[id] || e.at < cutoff || !query.matches(p, &e) {
 				continue
 			}
 			if term != "" {
@@ -59,6 +52,7 @@ func historyRows(ps []pane, q string, cutoff int64) []row {
 					continue
 				}
 			}
+			seen[id] = true
 			// Anchor grouped events to the oldest occurrence so a repeat keeps focus.
 			anchor := e.at
 			if n := len(e.repeats); n > 0 {
@@ -75,6 +69,16 @@ func historyRows(ps []pane, q string, cutoff int64) []row {
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].history.at > out[j].history.at })
+	// tmux records whole seconds. Number ties from the oldest so a new
+	// occurrence at the front doesn't steal the current selection.
+	ties := make(map[string]int)
+	for i := len(out) - 1; i >= 0; i-- {
+		key := out[i].key
+		if n := ties[key]; n > 0 {
+			out[i].key = fmt.Sprintf("%s/%d", key, n)
+		}
+		ties[key]++
+	}
 	return out
 }
 

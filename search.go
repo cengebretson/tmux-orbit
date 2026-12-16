@@ -20,16 +20,54 @@ var placeholders = [tabCount]string{
 	"Search everything…",
 }
 
-// A leading qualifier scopes the first word. The rest stays a fuzzy query.
-func searchTerms(q string) (byte, string, string) {
-	if q == "" || !strings.ContainsAny(q[:1], "@#/") {
-		return 0, "", q
+type qualifier struct {
+	prefix byte
+	value  string
+}
+
+type searchQuery struct {
+	filters  []qualifier
+	term     string
+	paneOnly bool
+}
+
+// Only leading tokens are filters. Paths and the rest of the fuzzy query stay intact.
+func parseSearch(q string) searchQuery {
+	var result searchQuery
+	for {
+		q = strings.TrimLeft(q, " ")
+		token, rest, _ := strings.Cut(q, " ")
+		if token == "" || !strings.ContainsAny(token[:1], "@#/") || token[0] == '/' && strings.Contains(token[1:], "/") {
+			result.term = strings.TrimSpace(q)
+			return result
+		}
+		result.filters = append(result.filters, qualifier{token[0], strings.ToLower(token[1:])})
+		result.paneOnly = result.paneOnly || token[0] != '/'
+		q = rest
 	}
-	value, rest, _ := strings.Cut(q[1:], " ")
-	if q[0] == '/' && strings.Contains(value, "/") {
-		return 0, "", q
+}
+
+func (q searchQuery) matches(p pane, past *event) bool {
+	for _, f := range q.filters {
+		field := p.sname
+		if f.prefix != '/' && past == nil && !p.claimed && !p.running && p.state == "" && p.mark.until == 0 {
+			return false
+		}
+		switch f.prefix {
+		case '@':
+			field = p.agent
+		case '#':
+			if past != nil {
+				field = past.kind
+			} else {
+				field = p.status()
+			}
+		}
+		if !strings.Contains(strings.ToLower(field), f.value) {
+			return false
+		}
 	}
-	return q[0], strings.ToLower(value), strings.TrimSpace(rest)
+	return true
 }
 
 func (m *model) searchFocused() bool {
@@ -86,8 +124,14 @@ func filterColor(prefix byte) string {
 func (m *model) filterSuggestions() []string {
 	in := m.cur().input
 	q := in.Value()
-	prefix, value, _ := searchTerms(q)
-	if prefix == 0 || !m.searchFocused() || strings.Contains(q, " ") || in.Position() != len([]rune(q)) {
+	start := strings.LastIndexByte(q, ' ') + 1
+	prior := parseSearch(q[:start])
+	token := parseSearch(q[start:])
+	if prior.term != "" || len(token.filters) != 1 {
+		return nil
+	}
+	prefix, value := token.filters[0].prefix, token.filters[0].value
+	if !m.searchFocused() || in.Position() != len([]rune(q)) {
 		return nil
 	}
 	seen := map[string]bool{}
@@ -95,7 +139,7 @@ func (m *model) filterSuggestions() []string {
 	ps := m.ps
 	if m.tab == recent {
 		ps = nil
-		for _, r := range historyRows(m.ps, "", m.historyCutoff()) {
+		for _, r := range historyRows(m.ps, q[:start], m.historyCutoff()) {
 			p := r.pane
 			p.state = r.history.kind
 			p.mark.until = 0
@@ -103,6 +147,9 @@ func (m *model) filterSuggestions() []string {
 		}
 	}
 	for _, p := range ps {
+		if m.tab != recent && !prior.matches(p, nil) {
+			continue
+		}
 		candidate := p.sname
 		switch prefix {
 		case '@', '#':
@@ -135,7 +182,7 @@ func (m *model) suffix(options []string) string {
 		return ""
 	}
 	if len(options) > 0 {
-		return strings.TrimPrefix(options[0], strings.ToLower(input.Value()))
+		return strings.TrimPrefix(options[0], strings.ToLower(input.Value()[strings.LastIndexByte(input.Value(), ' ')+1:]))
 	}
 	return m.suggestion()
 }
@@ -238,16 +285,23 @@ func (m *model) searchBar(w int) string {
 	}
 	query := m.cur().input.Value()
 	body := ""
-	rest := f.query
-	if prefix, _, _ := searchTerms(query); prefix != 0 {
-		token, _, _ := strings.Cut(query, " ")
-		if start := f.start; start < len([]rune(token)) {
-			visible := string([]rune(token)[start:])
-			body = paint(visible, filterColor(prefix), surface, true)
-			rest = strings.TrimPrefix(rest, visible)
+	start := f.start
+	remaining := len(parseSearch(query).filters)
+	for _, part := range strings.SplitAfter(query, " ") {
+		color := "#f5f5ff"
+		if remaining > 0 && strings.TrimSpace(part) != "" {
+			color = filterColor(part[0])
+			remaining--
 		}
+		runes := []rune(part)
+		if start >= len(runes) {
+			start -= len(runes)
+			continue
+		}
+		body += paint(string(runes[start:]), color, surface, true)
+		start = 0
 	}
-	body += paint(rest, "#f5f5ff", surface, true) + paint(f.suffix, muted, surface, false)
+	body += paint(f.suffix, muted, surface, false)
 	if f.query == "" {
 		body = paint(placeholders[m.tab], muted, surface, false)
 	}

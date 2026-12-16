@@ -119,3 +119,39 @@ func TestResponsiveHeaderSpacing(t *testing.T) {
 		}
 	}
 }
+
+func TestSearchRanksPrefixBeforeSubstring(t *testing.T) {
+	for _, tab := range []int{active, overview, pending, workspace} {
+		m := newModel(false)
+		ps := fixture()[:2]
+		for i := range ps {
+			ps[i].running = true
+		}
+		ps[0].label = "prebuild"
+		ps[1].label = "builder"
+		m.Update(snapshot{panes: ps})
+		m.changeView(tab)
+		m.cur().input.SetValue("buil")
+		m.filterSearch()
+		if m.selected().id != "%2" {
+			t.Errorf("tab %d selected %q before builder", tab, m.selected().label)
+		}
+	}
+}
+
+func TestCompoundSearchPrefersNamedSession(t *testing.T) {
+	ps := fixture()[1:]
+	for i := range ps {
+		ps[i].path = "/workspace"
+		ps[i].task = "UniqueTask"
+		ps[i].panes = 2
+	}
+	ps[0].sname = "other"
+	m := newModel(false)
+	m.Update(snapshot{panes: ps})
+	m.cur().input.SetValue("workUniqueTask")
+	m.filterSearch()
+	if r := m.selected(); r.sname != "work" {
+		t.Errorf("selected %s", r.sname)
+	}
+}

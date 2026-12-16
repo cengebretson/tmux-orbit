@@ -286,7 +286,7 @@ func (m *model) details(w, h int) []string {
 			lines = append(lines, m.windowMap(r, w, h)...)
 		}
 		reason := r.requestReason()
-		if m.tab == recent {
+		if m.tab == recent || m.tab == overview && r.section == away {
 			reason = ""
 			add(r.history.timestamp(), muted, false)
 			wrap(r.history.title(), true)
@@ -603,6 +603,9 @@ func (m *model) render() string {
 	}
 	if m.err != nil {
 		hints = " Refresh failed · jump disabled · retrying"
+		if len(m.queued) > 0 {
+			hints = " Refresh failed · acks paused · exit cancels queued acks"
+		}
 	}
 	return m.finish(lines, hints)
 }
