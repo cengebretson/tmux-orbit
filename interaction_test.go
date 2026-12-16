@@ -24,7 +24,7 @@ func dashboard() *model {
 func TestCompactTimeline(t *testing.T) {
 	m := dashboard()
 	view := ansi.Strip(m.View().Content)
-	for _, s := range []string{"1 waiting", "Currently working", "Review tests", "Task completed", "Worktree  example", "Branch    main", "Ctrl-Y View terminal"} {
+	for _, s := range []string{"1 done", "Currently working", "Review tests", "Task completed", "Worktree  example", "Branch    main", "Ctrl-Y View terminal"} {
 		if !strings.Contains(view, s) {
 			t.Errorf("missing %s", s)
 		}
@@ -110,7 +110,7 @@ func TestInboxWorkingNavigation(t *testing.T) {
 	m.ps[0].running = true
 	m.ps = append(m.ps, m.ps[1])
 	m.rebuild()
-	if len(m.list) != 2 || !strings.Contains(ansi.Strip(m.View().Content), "1 waiting · 1 working") {
+	if len(m.list) != 2 || !strings.Contains(ansi.Strip(m.View().Content), "0 waiting · 1 working · 1 done") {
 		t.Fatal("duplicate or missing worker")
 	}
 	press(m, tea.KeyPressMsg{Code: tea.KeyDown})

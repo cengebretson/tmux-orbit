@@ -29,7 +29,7 @@ Choose the initial view once. A refresh must never change tabs, steal focus or r
 | Overview | Requests ordered by priority, working agents, snoozed reminders by wake time, completions and sessions. Hide empty sections, show counts and allow independent folding. |
 | Workspace | Sessions by last attachment, then windows and panes by index. Preserve manual names. |
 | Agents | Pinned first, then working and idle agents. |
-| History | Latest cleared marker per open pane, newest first. Keep later live requests distinct. |
+| History | Retained events across open panes, newest first. Keep later live requests distinct. |
 
 The masthead shows Orbit, navigation and clickable nonzero counts. Clicking the activity chart opens History. Activity beside the tabs counts events from open panes in twelve equal buckets over 12 hours by default. F3 or clicking the range cycles through 12h, 24h, 1h, 3h and 6h. Count linked panes once. Hide the chart when space is limited.
 

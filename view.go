@@ -70,6 +70,26 @@ func hue(p pane) string {
 	return muted
 }
 
+func (m *model) ageTone(p pane, base string) string {
+	if p.waiting() && p.mark.updated > 0 {
+		age := m.now.Unix() - p.mark.updated
+		if age >= 900 {
+			return red
+		}
+		if age >= 300 {
+			return peach
+		}
+	}
+	return base
+}
+
+func (m *model) timing(p pane, timing, stamp, tone, bg string, bold bool) string {
+	if stamp != "" && strings.HasSuffix(timing, stamp) {
+		return paint(" "+strings.TrimSuffix(timing, stamp), tone, bg, bold) + paint(stamp+" ", m.ageTone(p, muted), bg, bold)
+	}
+	return paint(" "+timing+" ", tone, bg, bold)
+}
+
 func (m *model) elapsed(at int64) string {
 	if at <= 0 {
 		return ""
@@ -112,9 +132,7 @@ func (p pane) requestReason() string {
 func (m *model) cardText(p pane, width int) (string, string) {
 	title := first(projectName(p.project), p.task, p.wname)
 	note := first(p.task, p.activity)
-	if m.tab == recent {
-		note = first(readable(p.clear.reason), p.clear.state)
-	} else if m.tab == pending || m.tab == snoozed {
+	if m.tab == pending || m.tab == snoozed {
 		note = first(p.requestReason(), note)
 	}
 	if note == title {
@@ -143,9 +161,7 @@ func (m *model) card(r row, w int, on bool, cols listColumns) []string {
 		width = 0
 	}
 	title, note := m.cardText(p, width)
-	if m.tab == recent {
-		status, stamp, accent = "✓ Cleared · "+p.clear.state, m.elapsed(p.clear.at), muted
-	}
+
 	if on {
 		bg, rail = tint(accent), accent
 		if accent == muted {
@@ -156,7 +172,7 @@ func (m *model) card(r row, w int, on bool, cols listColumns) []string {
 		if reason := p.requestReason(); m.tab == pending && reason != "" && reason != title {
 			title = reason + " · " + title
 		}
-		return []string{pair(m.highlight(" "+padded(p.agent, cols.agent)+"  "+title, text, bg, on), paint(" "+cols.timing(status, stamp, w)+" ", accent, bg, false), w, bg)}
+		return []string{pair(m.highlight(" "+padded(p.agent, cols.agent)+"  "+title, text, bg, on), m.timing(p, cols.timing(status, stamp, w), stamp, accent, bg, false), w, bg)}
 	}
 	// Draw one outline on the popup surface. Keep all content inside its rails.
 	border := func(s string) string { return paint(s, rail, mantle, false) }
@@ -167,7 +183,7 @@ func (m *model) card(r row, w int, on bool, cols listColumns) []string {
 		}
 		left = " " + ansi.Truncate(left, w-l.Width(right)-6, "…") + " "
 		rule := strings.Repeat("─", w-l.Width(left)-l.Width(right)-4)
-		ink := muted
+		ink := m.ageTone(p, muted)
 		if top {
 			ink = accent
 		}
@@ -188,7 +204,7 @@ func (m *model) card(r row, w int, on bool, cols listColumns) []string {
 		fg = peach
 	}
 	if p.favorite {
-		identity = "★ " + identity
+		identity = m.symbol("★") + " " + identity
 	}
 	lines := []string{cap("╭", "╮", identity, status, fg)}
 	if height == 6 {
@@ -270,6 +286,15 @@ func (m *model) details(w, h int) []string {
 			lines = append(lines, m.windowMap(r, w, h)...)
 		}
 		reason := r.requestReason()
+		if m.tab == recent {
+			reason = ""
+			add(r.history.timestamp(), muted, false)
+			wrap(r.history.title(), true)
+			if reason := readable(r.history.reason); reason != "" && reason != r.history.label {
+				wrap(reason, false)
+			}
+			heading("Current pane")
+		}
 		prominent := reason != "" && (r.state == "input" || r.state == "review" || r.state == "blocked")
 		if prominent {
 			lines = append(lines, questionLines(reason, w, hue(r.pane))...)
@@ -285,7 +310,7 @@ func (m *model) details(w, h int) []string {
 		if r.running && r.state != "" && r.started > 0 {
 			add("Turn duration  "+m.elapsed(r.started), muted, false)
 		}
-		if m.tab == recent || (m.tab == overview && r.section == completed && r.state == "") {
+		if m.tab == overview && r.section == completed && r.state == "" {
 			summary := first(readable(r.clear.reason), r.clear.state)
 			if summary == r.task || summary == r.activity || summary == reason {
 				summary = r.clear.state
@@ -425,6 +450,8 @@ func (m *model) render() string {
 			on := i == m.cur().index
 			if i >= cards {
 				body = append(body, m.workingRow(r, left, on, cols))
+			} else if m.tab == recent {
+				body = append(body, m.historyLine(r, left, on, cols))
 			} else if m.tab == workspace {
 				body = append(body, m.tree(r, left, on, cols))
 			} else {
@@ -447,7 +474,7 @@ func (m *model) render() string {
 						msg += " · Ctrl-T Agents"
 					}
 				case recent:
-					msg = "No cleared requests in open panes"
+					msg = "No events in this range · F4 changes range"
 				case snoozed:
 					msg = "No reminders"
 				case active:
@@ -478,7 +505,10 @@ func (m *model) render() string {
 			}
 		} else if r.key != "" && !r.hasChildren() {
 			title = m.identity(r.pane)
-			if r.claimed || r.running || r.state != "" {
+			if m.tab == recent {
+				title += "   History"
+				color = hue(pane{state: r.history.kind})
+			} else if r.claimed || r.running || r.state != "" {
 				label, stamp, c := m.badge(r.pane)
 				title += "   " + strings.TrimSpace(label+"  "+stamp)
 				color = c

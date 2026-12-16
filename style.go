@@ -60,17 +60,24 @@ func (m *model) stats() (working, idle int) {
 const (
 	workingHit = iota
 	waitingHit
+	doneHit
 	idleHit
 )
 
 func (m *model) counters(w, working, waiting, idle int) (string, []tabHit) {
+	done := 0
+	for _, r := range inboxRows(m.queuePanes(pending), pending) {
+		if r.state == "done" {
+			done++
+		}
+	}
 	var stats string
 	var hits []tabHit
 	for i, c := range []struct {
 		n                 int
 		icon, name, color string
 	}{
-		{working, "●", "working", sapphire}, {waiting, "◆", "waiting", peach}, {idle, "○", "idle", muted},
+		{working, m.workingGlyph(), "working", blue}, {waiting, "◆", "waiting", peach}, {done, "✓", "done", green}, {idle, "○", "idle", muted},
 	} {
 		if c.n == 0 {
 			continue
@@ -83,7 +90,7 @@ func (m *model) counters(w, working, waiting, idle int) (string, []tabHit) {
 		if pulse {
 			c.color = "#ffe3c9"
 		}
-		stats += paint(fmt.Sprintf("%s %d %s", c.icon, c.n, c.name), c.color, mantle, pulse)
+		stats += paint(fmt.Sprintf("%s %d %s", m.symbol(c.icon), c.n, c.name), c.color, mantle, pulse)
 		hits = append(hits, tabHit{i, start, l.Width(stats)})
 	}
 	for i := range hits {
@@ -104,8 +111,11 @@ func (m *model) wordmark(working, waiting int) string {
 	if working > 0 && !m.static {
 		orbit = [...]string{"⠂◉ ", "⠈◉ ", " ◉⠁", " ◉⠐", " ◉⠠", " ◉⡀", "⢀◉ ", "⠄◉ "}[m.frame/2%8]
 	}
+	if m.orbitSymbols {
+		orbit = " " + m.symbol("◉") + " "
+	}
 	if m.fresh(m.feedback.completedAt) {
-		orbit = " ✓ "
+		orbit = " " + m.symbol("✓") + " "
 		tone = [...]string{green, "#87c494", "#668e7c", "#455269"}[max(0, m.now.Sub(m.feedback.completedAt).Milliseconds()/500)]
 	}
 	logo := paint(orbit+" ", tone, mantle, true)
@@ -129,7 +139,7 @@ func (m *model) emptyState(msg string, w, h int) []string {
 	}
 	center("✦           ·", lavender, false)
 	center("╭─────────╮", edge, false)
-	center("·    │    ◉    │    ✧", mauve, true)
+	center("·    │    "+m.symbol("◉")+"    │    ✧", mauve, true)
 	center("╰─────────╯", edge, false)
 	center("", text, false)
 	title, note, _ := strings.Cut(msg, " · ")

@@ -1,0 +1,92 @@
+package main
+
+import (
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestRequestPriorityAndCounts(t *testing.T) {
+	ps := queue()
+	if got := nextRequest(ps, "%5"); got != ps[3].target() {
+		t.Fatal(got)
+	}
+	if got := nextRequest(ps[:3], ""); got != ps[2].target() {
+		t.Fatal(got)
+	}
+	if got := nextRequest(append(ps[:1:1], ps[5:7]...), ""); got != "" {
+		t.Fatal(got)
+	}
+	m := dashboard()
+	m.Update(snapshot{panes: ps})
+	if m.counts()[pending] != 4 {
+		t.Fatal(m.counts())
+	}
+	m.jumpSection(completed)
+	if m.selected().state != "done" {
+		t.Fatal(m.selected().id)
+	}
+	p := ps[2]
+	p.mark.updated = 100
+	m.now = time.Unix(400, 0)
+	if m.ageTone(p, muted) != peach {
+		t.Fatal("five minutes")
+	}
+	m.now = time.Unix(1000, 0)
+	if m.ageTone(p, muted) != red || m.ageTone(ps[5], muted) != muted {
+		t.Fatal("urgency")
+	}
+}
+
+func TestGroupedHistorySearchAndTime(t *testing.T) {
+	m := dashboard()
+	m.now = time.Unix(10000, 0)
+	p := pane{id: "%44", sname: "dev", wname: "worker", agent: "Codex", project: "EX-12", state: "done", events: []event{
+		{at: 9800, kind: "done", label: "Task completed", count: 1},
+		{at: 6500, kind: "input", label: "Requested input", reason: "approve", count: 2, repeats: []int64{6300}},
+		{at: 5500, kind: "blocked", label: "Blocked", count: 1},
+	}}
+	link := p
+	link.sname = "alt"
+	m.Update(snapshot{panes: []pane{p, link}})
+	m.changeView(recent)
+	if len(m.list) != 3 || m.counts()[recent] != 3 || m.canManageMarker() {
+		t.Fatal("history duplicated or actionable")
+	}
+	for q, n := range map[string]int{"#input EX-12": 1, "/alt": 3, "@codex approve": 1, "#review": 0} {
+		if got := len(historyRows(m.ps, q, 0)); got != n {
+			t.Fatal(q, got)
+		}
+	}
+	m.move(1)
+	if !strings.Contains(ansi.Strip(m.View().Content), "Requested input ×2") {
+		t.Fatal("group missing")
+	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeyF4})
+	if len(m.list) != 2 || m.list[1].history.count != 1 {
+		t.Fatal("range included old events")
+	}
+}
+
+func TestPinnedWorkingAndNewRequests(t *testing.T) {
+	m := dashboard()
+	m.ps[1].favorite = true
+	m.changeView(overview)
+	m.jumpSection(inProgress)
+	if m.selected().section != pinnedAgents {
+		t.Fatal("missing pinned worker")
+	}
+	key := m.selected().key
+	m.toggleSection(m.cur().index, true)
+	m.jumpSection(inProgress)
+	if m.selected().key != key {
+		t.Fatal("pinned click")
+	}
+	ps := append(m.ps, pane{id: "%91", state: "input", mark: marker{id: "new"}})
+	m.Update(snapshot{panes: ps})
+	if m.selected().key != key || m.totals[attention] != 1 || m.totals[inProgress] != 0 {
+		t.Fatal("arrival moved focus or duplicated pinned agent")
+	}
+}

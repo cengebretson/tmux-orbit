@@ -42,10 +42,12 @@ func (m *model) columns(w int) listColumns {
 			name = m.identity(r.pane)
 			c.location = max(c.location, l.Width(r.location()))
 			if r.section == completed {
-				label, age = "✓ Done", m.elapsed(completionTime(r.pane))
+				label, _, _ = m.badge(pane{state: "done"})
+				age = m.elapsed(completionTime(r.pane))
 			}
 		case recent:
-			label, age = "✓ Cleared · "+r.clear.state, m.elapsed(r.clear.at)
+			name = m.identity(r.pane)
+			c.location = max(c.location, l.Width(r.location()))
 		}
 		c.agent = max(c.agent, l.Width(name))
 		c.status = max(c.status, l.Width(label))

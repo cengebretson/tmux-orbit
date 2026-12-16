@@ -16,8 +16,10 @@ var symbols = [tabCount]string{"󰆍", "󱐋", "󰚩", "󰒲", "󰋚", "󰕮"}
 
 type pulse time.Time
 
+const framesPerSecond = 5
+
 func tick() tea.Cmd {
-	return tea.Tick(250*time.Millisecond, func(t time.Time) tea.Msg { return pulse(t) })
+	return tea.Tick(time.Second/framesPerSecond, func(t time.Time) tea.Msg { return pulse(t) })
 }
 
 func (m *model) framed() bool { return m.w >= 80 && m.h >= 22 }
@@ -143,7 +145,7 @@ func (m *model) slots() []listSlot {
 }
 
 func (m *model) rowHeight() int {
-	if m.tab == overview || m.compact || m.tab == workspace || m.w < 80 || m.h < 14 {
+	if m.tab == recent || m.tab == overview || m.compact || m.tab == workspace || m.w < 80 || m.h < 14 {
 		return 1
 	}
 	h := m.bodyHeight()
@@ -160,7 +162,7 @@ func (m *model) icon(glyph string) string {
 	if m.plain {
 		return ""
 	}
-	return glyph + "  "
+	return m.symbol(glyph) + "  "
 }
 
 func (m *model) identity(p pane) string {
@@ -168,7 +170,7 @@ func (m *model) identity(p pane) string {
 	case "Codex":
 		return m.icon("󰚩") + p.agent
 	case "Claude":
-		return "✳  " + p.agent
+		return m.symbol("✳") + "  " + p.agent
 	}
 	return m.icon("󰆍") + p.agent
 }
@@ -183,37 +185,57 @@ func (m *model) badge(p pane) (string, string, string) {
 	switch p.status() {
 	case "Working":
 		at = p.started
-		if !m.static {
-			// Half circles keep the same vertical center as the idle and static dots.
-			frames := [...]string{"◐", "◓", "◑", "◒"}
-			glyph = frames[m.frame%len(frames)]
-		}
+		glyph = m.workingGlyph()
 	case "Idle":
-		glyph = "○"
+		glyph = m.icons.idle
+		if m.plain {
+			glyph = "○"
+		}
 		at = 0
 	case "Input required":
-		glyph = "◆"
-		if m.pulsing(p) {
-			glyph = "◇"
+		glyph = m.icons.input
+		if m.plain {
+			glyph = "?"
 		}
 	case "Done":
-		glyph = "✓"
+		glyph = m.icons.done
+		if m.plain {
+			glyph = "✓"
+		}
 	case "Blocked":
-		glyph = "▲"
+		glyph = m.icons.blocked
+		if m.plain {
+			glyph = "▲"
+		}
+	case "Review":
+		glyph = m.icons.review
+		if m.plain {
+			glyph = "◉"
+		}
 	case "Snoozed":
-		return "◷ Snoozed", "Until " + wakeTime(p.mark.until), mauve
+		glyph = m.icons.snoozed
+		if m.plain {
+			glyph = "◷"
+		}
+		return m.symbol(glyph) + " Snoozed", "Until " + wakeTime(p.mark.until), mauve
 	}
-	if !m.plain {
-		switch p.status() {
-		case "Review":
-			glyph = "󰈈"
-		case "Blocked":
-			glyph = "󰀪"
-		case "Done":
-			glyph = "󰄬"
+	stamp := m.elapsed(at)
+	if p.status() == "Working" && at > 0 && m.leftWidth() >= 64 && !m.plain {
+		mins := (m.now.Unix() - at) / 60
+		switch {
+		case mins >= 60:
+			stamp = "▂▄▆ " + stamp
+		case mins >= 30:
+			stamp = "▂▄  " + stamp
+		case mins >= 10:
+			stamp = "▂   " + stamp
 		}
 	}
-	return glyph + " " + p.status(), m.elapsed(at), hue(p)
+	tone := hue(p)
+	if p.state == "input" && m.pulsing(p) {
+		tone = "#ffe3c9"
+	}
+	return m.symbol(glyph) + " " + p.status(), stamp, tone
 }
 
 func projectName(s string) string {
@@ -244,7 +266,7 @@ func (m *model) activityPosition(w, navWidth, statsWidth int) (string, int) {
 }
 
 func (m *model) banner(w int, counts [tabCount]int, working, idle int) []string {
-	logo := paint("◉ ORBIT", mauve, mantle, true)
+	logo := paint(m.symbol("◉")+" ORBIT", mauve, mantle, true)
 	nav, _ := m.navigation(w, counts)
 	search := m.searchBar(w)
 	if !m.framed() {
@@ -282,7 +304,7 @@ func (m *model) finish(lines []string, hints string) string {
 			footer = paint(hints, green, mantle, false)
 			break
 		}
-		part := m.pill(key, blue, surface, mantle) + paint(" "+name+"  ", text, mantle, false)
+		part := m.pill(m.symbol(key), blue, surface, mantle) + paint(" "+name+"  ", text, mantle, false)
 		if l.Width(footer+part) > w {
 			break
 		}
@@ -337,7 +359,11 @@ func (m *model) navigation(w int, counts [tabCount]int) (string, []tabHit) {
 		}
 		icon, ink, countInk := "", accents[i], muted
 		if w >= 110 {
-			icon = m.icon(symbols[i])
+			if i == active && m.orbitSymbols {
+				icon = m.icon("agents")
+			} else {
+				icon = m.icon(symbols[i])
+			}
 		}
 		if selected == i {
 			ink, countInk = crust, crust

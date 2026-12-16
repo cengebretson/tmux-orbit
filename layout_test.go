@@ -175,15 +175,27 @@ func TestSelectedCardOutline(t *testing.T) {
 func TestWorkingSpinnerWidth(t *testing.T) {
 	m := newModel(false)
 	m.static = false
-	seen := map[string]bool{}
-	for m.frame = 0; m.frame < 4; m.frame++ {
+	m.plain = false
+	for i, want := range []string{"✧", "✦", "✶", "✦"} {
+		m.now = time.UnixMilli(int64(i) * 200)
 		label, _, _ := m.badge(pane{running: true})
-		if lipgloss.Width(label) != lipgloss.Width("● Working") || !strings.HasSuffix(label, " Working") {
+		if lipgloss.Width(label) != lipgloss.Width("● Working") || label != want+" Working" {
 			t.Fatal(label)
 		}
-		seen[label] = true
 	}
-	if len(seen) != 4 {
-		t.Fatal(seen)
+	m.icons = parseIcons("?\t!\tR\tD\tI\tS\tW\ton\t#{A/2:a,b}")
+	if m.workingGlyph() != "b" {
+		t.Fatal(m.icons)
 	}
+	m.static = true
+	if m.workingGlyph() != "W" {
+		t.Fatal(m.icons)
+	}
+	for state, want := range map[string]string{"input": "?", "review": "R", "blocked": "!", "done": "D", "": "I"} {
+		label, _, _ := m.badge(pane{state: state})
+		if !strings.HasPrefix(label, want+" ") {
+			t.Fatal(label)
+		}
+	}
+
 }

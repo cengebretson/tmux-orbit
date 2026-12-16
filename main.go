@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"flag"
 	"fmt"
@@ -31,20 +32,67 @@ func tm(args ...string) (string, error) {
 	return strings.TrimSuffix(string(out), "\n"), nil
 }
 
+//go:embed VERSION
+var version string
+
 func main() {
+	showVersion := flag.Bool("version", false, "print the Orbit version")
+	style := flag.String("orby", "", "use Orbit Symbols 2 (visor, scout, mini)")
+	proof := flag.Bool("symbol-preview", false, "preview all Orbit Symbols outside tmux")
+	useSymbols := flag.Bool("symbols", os.Getenv("ORBIT_SYMBOLS") == "1", "use the optional Orbit Symbols font")
+	next := flag.Bool("next", false, "jump to the next waiting pane")
+	from := flag.String("from", "", "originating pane for --next")
 	tree := flag.Bool("workspace", false, "open the workspace tree")
 	dashboard := flag.Bool("overview", false, "open the activity overview")
 	inbox := flag.Bool("inbox", false, "open the attention inbox")
 	client := flag.String("client", "", "initiating client name for tmux bindings")
 	ui := flag.Bool("ui", false, "render inside an existing popup")
 	flag.Parse()
-	if err := run(*inbox, *dashboard, *tree, *client, *ui); err != nil {
+	if *showVersion {
+		fmt.Println("tmux-orbit", strings.TrimSpace(version))
+		return
+	}
+	explicitSymbols := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "symbols" {
+			explicitSymbols = true
+		}
+	})
+	if *style == "" && !explicitSymbols {
+		switch name := os.Getenv("ORBIT_SYMBOLS"); name {
+		case "visor", "scout", "mini":
+			*style = name
+		}
+	}
+	variant := 0
+	if *style != "" {
+		for i, name := range orbyNames {
+			if *style == name {
+				variant = i + 1
+			}
+		}
+		if variant == 0 {
+			fmt.Fprintln(os.Stderr, "--orby expects visor, scout or mini")
+			os.Exit(2)
+		}
+	}
+	if *proof {
+		if _, err := tea.NewProgram(symbolPreview{variant: max(1, variant)}).Run(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if err := run(*inbox, *dashboard, *tree, *client, *ui, *next, *from, *useSymbols, explicitSymbols, variant); err != nil {
 		fmt.Fprintln(os.Stderr, "orbit:", err)
 		os.Exit(1)
 	}
 }
 
-func run(inbox, dashboard, tree bool, client string, ui bool) error {
+func run(inbox, dashboard, tree bool, client string, ui, next bool, from string, useSymbols, explicitSymbols bool, variant int) error {
+	if next && (tree || inbox || dashboard || ui) {
+		return errors.New("--next runs without a picker")
+	}
 	if inbox && dashboard || tree && (inbox || dashboard) {
 		return errors.New("choose one of --workspace, --inbox or --overview")
 	}
@@ -55,12 +103,35 @@ func run(inbox, dashboard, tree bool, client string, ui bool) error {
 			return errors.New("launch from an attached tmux client")
 		}
 	}
+	if next {
+		if from == "" {
+			from = os.Getenv("TMUX_PANE")
+		}
+		snap := load()
+		if snap.err != nil {
+			return snap.err
+		}
+		target := nextRequest(snap.panes, from)
+		if target == "" {
+			_, err := tm("display-message", "-c", client, "Orbit · No other requests waiting")
+			return err
+		}
+		_, err := tm("switch-client", "-c", client, "-t", target)
+		return err
+	}
 	if !ui {
 		exe, err := os.Executable()
 		if err != nil {
 			return err
 		}
 		args := []string{"display-popup", "-c", client, "-E", "-B", "-w", "90%", "-h", "88%", exe, "--ui", "--client", client}
+		// Let the popup inherit the server preset when launched from an older shell.
+		if explicitSymbols || useSymbols || os.Getenv("ORBIT_SYMBOLS") != "" {
+			args = append(args, "--symbols="+strconv.FormatBool(useSymbols))
+		}
+		if variant > 0 {
+			args = append(args, "--orby", orbyNames[variant-1])
+		}
 		if tree {
 			args = append(args, "--workspace")
 		} else if dashboard {
@@ -73,6 +144,8 @@ func run(inbox, dashboard, tree bool, client string, ui bool) error {
 		return cmd.Run()
 	}
 	m := newModel(inbox)
+	m.orbitSymbols = (useSymbols || variant > 0) && !m.plain
+	m.orby = variant
 
 	if !tree && !inbox {
 		m.changeView(overview)
@@ -213,12 +286,14 @@ func parse(raw string) []pane {
 }
 
 type snapshot struct {
+	icons statusIcons
 	panes []pane
 	err   error
 }
 
 func load() snapshot {
-	exclude, err := tm("show-options", "-gqv", "@fzf_pane_switch_exclude-sessions")
+	settings, err := tm("display-message", "-p", "#{@fzf_pane_switch_exclude-sessions}\t"+statusFormat)
+	exclude, icons, _ := strings.Cut(settings, "\t")
 	if err != nil {
 		return snapshot{err: err}
 	}
@@ -227,5 +302,5 @@ func load() snapshot {
 		args = append(args, "-f", "#{?#{m:"+exclude+",#{session_name}},0,1}")
 	}
 	raw, err := tm(args...)
-	return snapshot{parse(raw), err}
+	return snapshot{panes: parse(raw), err: err, icons: parseIcons(icons)}
 }

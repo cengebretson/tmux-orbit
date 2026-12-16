@@ -19,6 +19,7 @@ const (
 )
 
 type row struct {
+	history event
 	pane
 	key, parent              string
 	section                  overviewSection
@@ -70,6 +71,9 @@ type cursor struct {
 }
 
 func rows(ps []pane, tab int, q string, closed map[string]bool) []row {
+	if tab == recent {
+		return historyRows(ps, q, 0)
+	}
 	var out []row
 	filter, value, term := searchTerms(q)
 	matches := func(p pane) bool {
@@ -165,7 +169,10 @@ func rows(ps []pane, tab int, q string, closed map[string]bool) []row {
 }
 
 type model struct {
-	blurred bool
+	orbitSymbols bool
+	orby         int
+	icons        statusIcons
+	blurred      bool
 
 	folded                                 [sectionCount]bool
 	totals                                 [sectionCount]int
@@ -174,7 +181,7 @@ type model struct {
 	capturing                              bool
 	hoverTab                               int // one based
 	saved                                  *panelState
-	activityRange                          int
+	activityRange, historyRange            int
 	helpOffset                             int
 	feedback                               activityFeedback
 	plain, static                          bool
@@ -200,7 +207,7 @@ type model struct {
 }
 
 func newModel(inbox bool) *model {
-	m := &model{now: time.Now(), plain: os.Getenv("ORBIT_PLAIN") == "1", static: os.Getenv("ORBIT_STATIC") == "1", closed: map[string]bool{}, auto: inbox, lastInbox: workspace}
+	m := &model{icons: defaultIcons(), now: time.Now(), plain: os.Getenv("ORBIT_PLAIN") == "1", static: os.Getenv("ORBIT_STATIC") == "1", closed: map[string]bool{}, auto: inbox, lastInbox: workspace}
 	for i := range m.views {
 		input := textinput.New()
 		input.Prompt = ""
@@ -248,7 +255,11 @@ func (m *model) move(i int) {
 
 func (m *model) rebuild() {
 	c := m.cur()
-	m.list = rows(m.queuePanes(m.tab), m.tab, c.input.Value(), m.closed)
+	if m.tab == recent {
+		m.list = historyRows(m.ps, c.input.Value(), m.historyCutoff())
+	} else {
+		m.list = rows(m.queuePanes(m.tab), m.tab, c.input.Value(), m.closed)
+	}
 	if m.tab == overview && len(m.queued) > 0 {
 		m.list = slices.DeleteFunc(m.list, func(r row) bool {
 			return r.kind == leaf && slices.ContainsFunc(m.queued, func(a queuedAck) bool { return a.current(r) })
@@ -264,7 +275,7 @@ func (m *model) rebuild() {
 		}
 	}
 	i := c.index
-	if c.key == "" && c.input.Value() != "" {
+	if m.tab != recent && c.key == "" && c.input.Value() != "" {
 		// Keep the tree ordered while focusing the strongest destination.
 		best := -1
 		q := strings.ToLower(c.input.Value())
@@ -379,7 +390,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.busy = true
 			return m, tea.Batch(tick(), a.run(""))
 		}
-		if m.frame%4 == 0 && m.terminal && m.preview && !m.capturing && m.offset == 0 && m.selected().key != "" && m.err == nil {
+		if m.frame%framesPerSecond == 0 && m.terminal && m.preview && !m.capturing && m.offset == 0 && m.selected().key != "" && m.err == nil {
 			m.capturing = true
 			return m, tea.Batch(tick(), capturePane(m.generation, m.selected().destination()))
 		}
@@ -422,6 +433,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.busy = false
 		m.err = v.err
 		if v.err == nil {
+			if v.icons.working != "" {
+				m.icons = v.icons
+			}
 			m.ps = v.panes
 			m.reconcileAcks()
 			if m.auto {
@@ -535,6 +549,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.previewCmd()
 			}
 			return m, tea.Quit
+		case "f4":
+			if m.tab == recent {
+				m.historyRange = (m.historyRange + 1) % len(historyHours)
+				return m, m.filterSearch()
+			}
 		case "f3":
 			m.cycleActivity()
 			return m, nil

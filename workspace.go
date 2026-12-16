@@ -67,7 +67,7 @@ func (m *model) tree(r row, w int, on bool, cols listColumns) string {
 	if on {
 		bg, fg = surface, sapphire
 	}
-	arrow := disclosure(m.closed[r.key] && m.cur().input.Value() == "")
+	arrow := m.disclosure(m.closed[r.key] && m.cur().input.Value() == "")
 	branch := "├─"
 	if r.last {
 		branch = "╰─"
@@ -174,7 +174,7 @@ func (m *model) workspaceDetails(r row, w, h int) []string {
 				idle++
 			}
 		}
-		if _, ok := priority[p.state]; ok && p.mark.until == 0 {
+		if p.waiting() {
 			waiting++
 		}
 		if p.project != "" && !seen[p.project] {
@@ -199,7 +199,7 @@ func (m *model) workspaceDetails(r row, w, h int) []string {
 		return lines
 	}
 	if total > 0 {
-		add(fmt.Sprintf("● %d working   ○ %d idle   ◆ %d waiting", working, idle, waiting), muted, false)
+		add(fmt.Sprintf("%s %d working   %s %d idle   %s %d waiting", m.workingGlyph(), working, m.symbol("○"), idle, m.symbol("◆"), waiting), muted, false)
 		size := min(28, w-12)
 		n := (working*size + total/2) / total
 		bar := paint("  "+strings.Repeat("━", n), sapphire, mantle, false)

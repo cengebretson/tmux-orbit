@@ -164,6 +164,18 @@ with tempfile.TemporaryDirectory() as directory:
         screen()
         second = attach("other")
         screen()
+        home = next(line.split()[0] for line in tm(
+            "list-clients", "-F", "#{client_name} #{session_name}"
+        ).splitlines() if line.endswith(" home"))
+        tm("new-session", "-ds", "waiting", "sleep 20")
+        tm("set-option", "-pt", "waiting:", "@agent_pane_attention", "input")
+        screen(b"\x1bn", 1)
+        clients = tm("list-clients", "-F", "#{client_name} #{session_name}").splitlines()
+        assert f"{home} waiting" in clients and any(c.endswith(" other") for c in clients), clients
+        tm("switch-client", "-c", home, "-t", "home")
+        tm("kill-session", "-t", "waiting")
+        screen()
+        print("Next request targeted only the initiating client")
         for button, expected in [(0, "Workspace"), (8, "Sessions & projects")]:
             click = f"\x1b[<{button};2;35M\x1b[<{button};2;35m".encode()
             popup = screen(click, 1.2)
@@ -295,7 +307,7 @@ with tempfile.TemporaryDirectory() as directory:
             overview = screen(b"\x1b6")
             assert "Sessions & projects" in overview
             recent = screen(b"\x1b[Z")
-            assert "Cleared" in recent and "replacement" in recent, recent[-400:]
+            assert "Acknowledged" in recent and "replacement" in recent, recent[-400:]
             screen(b"\x1b")
             print("Replacement, snooze, resume, acknowledgement and History passed")
         management()

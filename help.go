@@ -33,6 +33,7 @@ var helpGroups = []helpGroup{
 		{"Ctrl-A", "Switch Workspace and last activity view"},
 		{"Ctrl-T", "Open Agents"},
 		{"Ctrl-L", "Toggle compact rows"},
+		{"F4", "History range · All, 1h, 3h, 6h, 12h, 24h"},
 		{"F3", "Cycle graph range · click graph for History"},
 	}},
 	{"Workspace", green, [][2]string{

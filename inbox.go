@@ -5,12 +5,24 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 )
+
+// Prefer a user-installed CLI. TPM exports its plugin root into new popups.
+func attentionCLI() string {
+	const name = "tmux-attention"
+	if _, err := exec.LookPath(name); err != nil {
+		if root := os.Getenv("TMUX_PLUGIN_MANAGER_PATH"); filepath.IsAbs(root) {
+			return filepath.Join(root, name, "scripts", name)
+		}
+	}
+	return name
+}
 
 const (
 	workspace = iota
@@ -141,6 +153,19 @@ func inboxRows(ps []pane, tab int) []row {
 	})
 	return list
 }
+func (p pane) waiting() bool {
+	return p.mark.until == 0 && (p.state == "input" || p.state == "blocked" || p.state == "review")
+}
+
+func nextRequest(ps []pane, from string) string {
+	for _, r := range inboxRows(ps, pending) {
+		if r.waiting() && r.id != from {
+			return r.target()
+		}
+	}
+	return ""
+}
+
 func (m *model) switchView(key string) {
 	tab := m.tab
 	switch key {
@@ -201,7 +226,7 @@ func (a action) run(minutes string) tea.Cmd {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, "tmux-attention", args...)
+		cmd := exec.CommandContext(ctx, attentionCLI(), args...)
 		cmd.Env = append(os.Environ(), "TMUX_ATTENTION_OWNER=")
 		if cmd.Run() != nil {
 			return result("Action failed · check tmux-attention")
@@ -250,7 +275,7 @@ func (m *model) act(key string) tea.Cmd {
 	if !m.canManageMarker() {
 		return nil
 	}
-	if _, err := exec.LookPath("tmux-attention"); err != nil || r.mark.id == "" {
+	if _, err := exec.LookPath(attentionCLI()); err != nil || r.mark.id == "" {
 		m.notice = "Actions require tmux-attention and a marker ID"
 		return nil
 	}

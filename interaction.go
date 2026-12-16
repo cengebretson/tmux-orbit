@@ -65,7 +65,21 @@ func (m *model) leftWidth() int {
 func (m *model) counts() [tabCount]int {
 	var c [tabCount]int
 	for i := pending; i < overview; i++ {
-		c[i] = len(inboxRows(m.queuePanes(i), i))
+		if i == recent {
+			seen := map[string]bool{}
+			for _, p := range m.ps {
+				if !seen[p.id] {
+					seen[p.id] = true
+					c[i] += len(p.retainedEvents())
+				}
+			}
+			continue
+		}
+		for _, r := range inboxRows(m.queuePanes(i), i) {
+			if i != pending || r.waiting() {
+				c[i]++
+			}
+		}
 	}
 	return c
 }
@@ -142,6 +156,8 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 			switch hit.tab {
 			case workingHit:
 				m.jumpSection(inProgress)
+			case doneHit:
+				m.jumpSection(completed)
 			case waitingHit:
 				m.jumpSection(attention)
 			case idleHit:

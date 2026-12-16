@@ -92,7 +92,17 @@ func (m *model) filterSuggestions() []string {
 	}
 	seen := map[string]bool{}
 	var options []string
-	for _, p := range m.ps {
+	ps := m.ps
+	if m.tab == recent {
+		ps = nil
+		for _, r := range historyRows(m.ps, "", m.historyCutoff()) {
+			p := r.pane
+			p.state = r.history.kind
+			p.mark.until = 0
+			ps = append(ps, p)
+		}
+	}
+	for _, p := range ps {
 		candidate := p.sname
 		switch prefix {
 		case '@', '#':
@@ -151,9 +161,24 @@ func (m *model) searchField(w int) searchField {
 		}
 	}
 	results := quantity(total, "result")
-	if m.tab == pending && w >= 64 {
+	if m.tab == recent {
+		span := "All"
+		if h := historyHours[m.historyRange]; h > 0 {
+			span = fmt.Sprintf("%dh", h)
+		}
+		results = fmt.Sprintf("F4 %s · %d", span, total)
+	} else if m.tab == pending && w >= 64 {
 		n := m.cardCount()
-		results = fmt.Sprintf("%d waiting · %d working", n, len(m.list)-n)
+		done := 0
+		for _, r := range m.list[:n] {
+			if r.state == "done" {
+				done++
+			}
+		}
+		results = fmt.Sprintf("%d waiting · %d working", n-done, len(m.list)-n)
+		if done > 0 {
+			results += fmt.Sprintf(" · %d done", done)
+		}
 	} else if w < 48 {
 		results = fmt.Sprint(len(m.list))
 	}

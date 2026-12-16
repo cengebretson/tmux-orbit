@@ -40,7 +40,7 @@ func TestLiveScroll(t *testing.T) {
 	m.terminal = true
 	m.capture = strings.Repeat("line\n", 60)
 	m.capturing = false
-	m.frame = 3
+	m.frame = framesPerSecond - 1
 	m.Update(pulse(m.now.Add(time.Second)))
 	if !m.capturing {
 		t.Fatal("no live update")

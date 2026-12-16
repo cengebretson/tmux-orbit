@@ -13,6 +13,7 @@ type overviewSection int
 
 const (
 	attention overviewSection = iota
+	pinnedAgents
 	inProgress
 	reminders
 	completed
@@ -22,7 +23,7 @@ const (
 )
 
 var sections = []struct{ name, accent string }{
-	{"Needs attention", peach}, {"Working now", sapphire}, {"Snoozed", mauve}, {"Recently completed", green}, {"Idle panes", muted}, {"Sessions & projects", lavender},
+	{"Needs attention", peach}, {"Pinned", lavender}, {"Working now", sapphire}, {"Snoozed", mauve}, {"Recently completed", green}, {"Idle panes", muted}, {"Sessions & projects", lavender},
 }
 
 func completionTime(p pane) int64 {
@@ -73,8 +74,17 @@ func overviewRows(ps []pane, matches func(pane) bool, paneSearch bool) []row {
 			out = append(out, r)
 		}
 	}
-	for _, r := range agents(filtered) {
-		if r.status() == "Working" {
+	pinned := map[string]bool{}
+	agentsHere := agents(filtered)
+	for _, r := range agentsHere {
+		if r.favorite && (r.status() == "Idle" || r.status() == "Working") {
+			pinned[r.id] = true
+			r.section = pinnedAgents
+			out = append(out, r)
+		}
+	}
+	for _, r := range agentsHere {
+		if !pinned[r.id] && r.status() == "Working" {
 			r.section = inProgress
 			out = append(out, r)
 		}
@@ -84,7 +94,7 @@ func overviewRows(ps []pane, matches func(pane) bool, paneSearch bool) []row {
 		out = append(out, r)
 	}
 	for _, r := range inboxRows(filtered, recent) {
-		if !paneSearch && r.clear.state == "done" && r.state == "" && !r.running && r.mark.until == 0 {
+		if !pinned[r.id] && !paneSearch && r.clear.state == "done" && r.state == "" && !r.running && r.mark.until == 0 {
 			r.section = completed
 			done = append(done, r)
 		}
@@ -94,7 +104,7 @@ func overviewRows(ps []pane, matches func(pane) bool, paneSearch bool) []row {
 	if paneSearch {
 		seenPanes := map[string]bool{}
 		for _, p := range filtered {
-			if p.status() == "Idle" && !seenPanes[p.id] {
+			if !pinned[p.id] && p.status() == "Idle" && !seenPanes[p.id] {
 				seenPanes[p.id] = true
 				out = append(out, row{pane: p, kind: leaf, key: p.id, section: idlePanes})
 			}
@@ -107,7 +117,7 @@ func overviewRows(ps []pane, matches func(pane) bool, paneSearch bool) []row {
 func (m *model) overviewHeading(i, w int) string {
 	s := sections[m.list[i].section]
 	r := m.list[i]
-	arrow := disclosure(r.folded)
+	arrow := m.disclosure(r.folded)
 	if r.folded && i == m.cur().index {
 		label := fmt.Sprintf(" %s %s  %d   ·   Enter to expand", arrow, s.name, m.totals[r.section])
 		return m.roundedRow(fill(paint(label, s.accent, surface, true), w-2, surface), surface, mantle)
@@ -128,13 +138,16 @@ func (m *model) overviewLine(r row, w int, on bool, cols listColumns) string {
 	context := first(r.task, projectName(r.project), r.activity)
 	status, age, _ := m.badge(r.pane)
 	switch r.section {
+	case pinnedAgents:
+		tone = hue(r.pane)
 	case reminders:
 		context = first(r.requestReason(), context)
 	case attention:
 		tone = hue(r.pane)
 		context = first(r.requestReason(), context)
 	case completed:
-		status, age = "✓ Done", m.elapsed(completionTime(r.pane))
+		status, _, _ = m.badge(pane{state: "done"})
+		age = m.elapsed(completionTime(r.pane))
 		if r.state == "" {
 			context = first(readable(r.clear.reason), r.wname)
 		}
@@ -158,9 +171,9 @@ func (m *model) overviewLine(r row, w int, on bool, cols listColumns) string {
 		name = padded(name, cols.agent)
 		timing = cols.timing(status, age, w)
 	}
-	right := paint(" "+timing+" ", tone, bg, true)
+	right := m.timing(r.pane, timing, age, tone, bg, true)
 	if w < 46 && r.kind == leaf {
-		right = paint(" "+first(age, status), tone, bg, true)
+		right = paint(" "+first(age, status), m.ageTone(r.pane, tone), bg, true)
 	}
 	left := m.highlight(" "+name, text, bg, on)
 	if m.compact && r.kind == session {
@@ -288,9 +301,15 @@ func (m *model) jumpSection(section overviewSection) {
 			return
 		}
 	}
-	if section == attention && m.counts()[pending] > 0 {
-		m.jumpSection(completed)
-		return
+	if section == inProgress && m.totals[pinnedAgents] > 0 {
+		m.folded[pinnedAgents] = false
+		m.rebuild()
+		for i, r := range m.list {
+			if r.section == pinnedAgents && r.status() == "Working" {
+				m.move(i)
+				return
+			}
+		}
 	}
 	m.notice = "No items in " + sections[section].name
 	m.expires = time.Now().Add(2 * time.Second)

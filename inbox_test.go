@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -97,5 +99,24 @@ func TestInboxLayout(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestAttentionCLIFromTPM(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("PATH", root)
+	t.Setenv("TMUX_PLUGIN_MANAGER_PATH", "relative")
+	if attentionCLI() != "tmux-attention" {
+		t.Fatal("accepted relative plugin root")
+	}
+	t.Setenv("TMUX_PLUGIN_MANAGER_PATH", root)
+	if attentionCLI() != filepath.Join(root, "tmux-attention", "scripts", "tmux-attention") {
+		t.Fatal("missing TPM fallback")
+	}
+	if err := os.WriteFile(filepath.Join(root, "tmux-attention"), []byte("#!/bin/sh\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if attentionCLI() != "tmux-attention" {
+		t.Fatal("PATH should take priority")
 	}
 }

@@ -19,7 +19,7 @@ func TestQueueAdvanceUndo(t *testing.T) {
 	m.Update(snapshot{panes: ps})
 	m.move(0)
 	stageSelected(m)
-	if m.selected().id != "%4" || m.counts()[pending] != 4 {
+	if m.selected().id != "%4" || m.counts()[pending] != 3 {
 		t.Fatal("did not advance")
 	}
 	stageSelected(m)
@@ -27,19 +27,19 @@ func TestQueueAdvanceUndo(t *testing.T) {
 		t.Fatal("missing queue count")
 	}
 	m.Update(snapshot{panes: ps})
-	if m.selected().id != "%3" || m.counts()[pending] != 3 {
+	if m.selected().id != "%3" || m.counts()[pending] != 2 {
 		t.Fatal("refresh restored linked request")
 	}
 	press(m, ctrl('z'))
 	if !strings.Contains(ansi.Strip(m.View().Content), "Undo ack") {
 		t.Fatal("remaining undo hint lost")
 	}
-	if m.selected().id != "%4" || m.counts()[pending] != 4 {
+	if m.selected().id != "%4" || m.counts()[pending] != 3 {
 		t.Fatal("wrong undo order")
 	}
 	ps[4].mark.id = "new"
 	m.Update(snapshot{panes: ps})
-	if len(m.queued) != 0 || m.counts()[pending] != 5 {
+	if len(m.queued) != 0 || m.counts()[pending] != 4 {
 		t.Fatal("replacement hidden")
 	}
 	m.move(m.cardCount() - 1)

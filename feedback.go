@@ -21,7 +21,7 @@ func (m *model) trackChanges(next []pane) {
 		if !ok && p.mark.id == "" {
 			continue
 		}
-		request := p.mark.id != "" && p.mark.until == 0 && p.state != "done" && (prev.mark.id != p.mark.id || prev.mark.until > 0 || prev.state != p.state)
+		request := p.mark.id != "" && p.waiting() && (prev.mark.id != p.mark.id || prev.mark.until > 0 || prev.state != p.state)
 		done := p.state == "done" && prev.state != "done" || ok && p.clear.state == "done" && p.clear.at > prev.clear.at && prev.state != "done"
 		if request {
 			m.feedback.requestAt = m.now
