@@ -28,6 +28,26 @@ tmux list-keys -T prefix O | grep -- '--overview'
 tmux list-keys -T root M-j | grep previous
 [[ $(tmux show-environment -g ORBIT_SYMBOLS) == ORBIT_SYMBOLS=visor ]]
 [[ -n $(tmux show-options -gqv @tmux_attention_clear_delay) ]]
+# The badge formats must resolve in the target window, including double digits.
+tmux source-file "$root/font/v2/numbers.conf"
+tmux new-session -ds badges
+first=$(tmux display-message -pt badges: "#{window_index}")
+for index in {0..11}; do
+    if [[ $index != "$first" ]]; then
+        tmux new-window -d -t "badges:$index" 'sleep 90'
+    fi
+    tmux display-message -pt "badges:$index" '#{E:@orbit_number_outline} #{E:@orbit_number_solid}'
+done > "$tmp/numbers"
+python3 - "$tmp/numbers" <<'PY'
+from pathlib import Path
+import sys
+
+lines = Path(sys.argv[1]).read_text().splitlines()
+assert len(lines) == 12
+for i, value in enumerate(lines):
+    expected = f"{chr(0xF51D1 + i)} {chr(0xF51DA + i)}" if 1 <= i <= 9 else f"{i} {i}"
+    assert value == expected, (i, value, expected)
+PY
 tmux bind-key -T prefix O display-message existing
 ./tmux-orbit.tmux
 tmux list-keys -T prefix O | grep existing

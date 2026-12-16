@@ -51,7 +51,7 @@ separately. Orbit also works as a standalone navigator.
 Verify the downloaded archive against its entry in `SHA256SUMS` with
 `shasum -a 256 <archive>`. Extract into an empty folder. Run the included
 `./tmux-orbit --version` and place the executable on PATH for manual use.
-For TPM, copy it to `.bin/tmux-orbit-0.1.0` under the Orbit plugin directory
+For TPM, copy it to `.bin/tmux-orbit-0.2.0` under the Orbit plugin directory
 (create `.bin` first). Match the version in the plugin’s `VERSION` file.
 The archive includes both fonts and the shared Attention presets.
 
@@ -217,9 +217,9 @@ current macOS or Linux user, refuses to replace different files, and prints
 the Ghostty mappings. It never edits terminal settings. For remote tmux,
 install fonts locally and enable the preset on the server.
 
-[Orbit Symbols 2.1](font/v2/OrbitSymbols21-Regular.ttf) enlarges all three Orby
-designs and the interface icons. It uses the same animation presets as 2.0.
-Install 2.1 for the picker and add the original font for Classic in the preview.
+[Orbit Symbols 2.3](font/v2/OrbitSymbols23-Regular.ttf) updates the pin, idle,
+blocked and done icons. It keeps the existing codepoints and animation presets.
+Install 2.3 for the picker and add the original font for Classic in the preview.
 
 The original [Orbit Symbols font](font/OrbitSymbols-Regular.ttf) contains
 16 robot faces and 32 interface icons. Install it in your user font folder.
@@ -227,13 +227,13 @@ For Ghostty, add this line to the config and open a new terminal.
 
 ```ini
 font-codepoint-map = U+F5000-U+F502F=Orbit Symbols
-font-codepoint-map = U+F5100-U+F51D1=Orbit Symbols 2.1
+font-codepoint-map = U+F5100-U+F51E3=Orbit Symbols 2.3
 ```
 
 Run `tmux-orbit --symbol-preview` outside tmux in a new Ghostty window.
 Compare Classic (0), Visor (1), Scout (2) and Mini (3). Number keys switch
 the expression gallery. Space pauses, Left and Right step through frames,
-and Esc closes the preview. Each pair shows 2.0 then 2.1.
+and Esc closes the preview. Each pair shows 2.0 then 2.3.
 At 72 columns and 26 rows or larger, select 1–3 to compare animated tmux tabs.
 
 Inside tmux try `tmux-orbit --orby visor`, `--orby scout` or `--orby mini`.
@@ -241,6 +241,19 @@ Each v2 animation repeats after 12 seconds. To use the same design for tmux
 tabs, source one of `font/v2/visor.conf`, `font/v2/scout.conf` or
 `font/v2/mini.conf` before loading tmux-attention. Each preset sets
 `ORBIT_SYMBOLS` to its design name. Rebuild with `uv run font/v2/build.py`.
+
+For optional C+ window badges, install 2.3 on every client and extend the
+Ghostty mapping through U+F51E3. Source the following file before your
+theme, adjusting the path for your checkout or extracted release.
+
+```tmux
+source-file ~/.config/tmux/plugins/tmux-orbit/font/v2/numbers.conf
+```
+
+Use `#{E:@orbit_number_outline}` in the inactive window format and
+`#{E:@orbit_number_solid}` in the current window format. Leave a space
+after each badge. Indexes 1–9 use badges, while 0 and 10 or higher use
+plain numbers. The file defines formats only and leaves bindings alone.
 
 Run `tmux-orbit --symbols` inside tmux to try the icons in one popup.
 The flag also works with `--workspace` and `--inbox`.
@@ -359,7 +372,8 @@ scripts/package.sh
 go build -o tmux-orbit .
 python3 smoke.py
 # Include the tmux-attention CLI integration tests when installed
-ORBIT_TEST_ATTENTION=1 python3 smoke.py
+env -u ORBIT_SYMBOLS ORBIT_TEST_ATTENTION=1 python3 smoke.py
+ORBIT_SYMBOLS=visor ORBIT_TEST_ATTENTION=1 python3 smoke.py
 ```
 
 The smoke test starts two clients on an isolated tmux socket. It checks

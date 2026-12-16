@@ -216,7 +216,14 @@ with tempfile.TemporaryDirectory() as directory:
         screen(b"\x1b", .6)
         screen(b"\x1bJ", 1.2)
         reopened = screen(b"\x14")
-        assert "★" in reopened, re.sub(" +", " ", reopened)[-300:]
+        # Require the pin from the active font, including the classic preset.
+        preset = env.get("ORBIT_SYMBOLS")
+        pin = "★"
+        if preset == "1":
+            pin = chr(0xF5000 + 28)
+        elif preset in ("visor", "scout", "mini"):
+            pin = chr(0xF5100 + 28)
+        assert pin in reopened, re.sub(" +", " ", reopened)[-300:]
         assert "ORBIT_CAPTURE" in screen(b"\x19")
         screen(b"\x10")
         resize(master, (23, 65))
