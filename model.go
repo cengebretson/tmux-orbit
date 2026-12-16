@@ -363,7 +363,7 @@ func (m *model) previewCmd() tea.Cmd {
 		if r.hasChildren() || r.path == "" {
 			return nil
 		}
-		return inspect(g, r.path)
+		return inspect(g, r.directory())
 	}
 	if m.offset > 0 && m.capture != "" {
 		return nil

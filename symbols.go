@@ -43,6 +43,9 @@ var symbolIndex = map[string]int{
 }
 
 func (m *model) symbol(standard string) string {
+	if !m.plain && m.icons.pinned != "" && (standard == "★" || standard == "") {
+		return m.icons.pinned
+	}
 	if m.orbitSymbols && !m.plain {
 		if i, ok := symbolIndex[standard]; ok {
 			if m.orby > 0 {

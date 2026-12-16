@@ -13,6 +13,7 @@ from pathlib import Path
 
 exe = Path(__file__).resolve().parent / "tmux-orbit"
 env = dict(os.environ, TERM="xterm-256color")
+plain = env.get("ORBIT_PLAIN") == "1"
 for key in ["TMUX", "TMUX_PANE"]:
     env.pop(key, None)
 
@@ -160,6 +161,8 @@ with tempfile.TemporaryDirectory() as directory:
                        env=dict(env, TMUX=sock + ",1,0"))
         tm("set-option", "-g", "mouse", "on")
         tm("set-option", "-s", "escape-time", "10")
+        if env.get("ORBIT_TEST_PIN"):
+            tm("set-option", "-g", "@tmux_attention_icon_pinned", env["ORBIT_TEST_PIN"])
         master = attach("home")
         screen()
         second = attach("other")
@@ -167,7 +170,11 @@ with tempfile.TemporaryDirectory() as directory:
         home = next(line.split()[0] for line in tm(
             "list-clients", "-F", "#{client_name} #{session_name}"
         ).splitlines() if line.endswith(" home"))
-        tm("new-session", "-ds", "waiting", "sleep 20")
+        # A path containing delimiters must not shift the attention columns.
+        tricky = Path(directory) / "tab\tline\nbreak%09"
+        tricky.mkdir()
+        tm("new-session", "-ds", "waiting", "-c", str(tricky), "sleep 20")
+        tm("set-option", "-pt", "waiting:", "@agent_pane_summary", "task\twith\nbreaks")
         tm("set-option", "-pt", "waiting:", "@agent_pane_attention", "input")
         screen(b"\x1bn", 1)
         clients = tm("list-clients", "-F", "#{client_name} #{session_name}").splitlines()
@@ -200,7 +207,9 @@ with tempfile.TemporaryDirectory() as directory:
         assert "@codex" in restored, restored[:450]
         screen(b"\x15", .3)
         # Popup is 90% x 88% of the 170x35 fixture. Click the Agents tab.
-        active = screen(b"\x1b[<0;60;4M\x1b[<0;60;4m")
+        # Plain mode omits the icon and two edges on each preceding tab.
+        x = 50 if plain else 60
+        active = screen(f"\x1b[<0;{x};4M\x1b[<0;{x};4m".encode())
         assert "UniqueTask" in active, re.sub(" +", " ", active)[-350:]
         assert "ORBIT_CAPTURE" in screen(b"\x06")
         tm("send-keys", "-t", pane, "Enter")
@@ -217,12 +226,14 @@ with tempfile.TemporaryDirectory() as directory:
         screen(b"\x1bJ", 1.2)
         reopened = screen(b"\x14")
         # Require the pin from the active font, including the classic preset.
-        preset = env.get("ORBIT_SYMBOLS")
+        preset = None if plain else env.get("ORBIT_SYMBOLS")
         pin = "★"
         if preset == "1":
             pin = chr(0xF5000 + 28)
         elif preset in ("visor", "scout", "mini"):
             pin = chr(0xF5100 + 28)
+        if env.get("ORBIT_TEST_PIN") and not plain:
+            pin = env["ORBIT_TEST_PIN"]
         assert pin in reopened, re.sub(" +", " ", reopened)[-300:]
         assert "ORBIT_CAPTURE" in screen(b"\x19")
         screen(b"\x10")

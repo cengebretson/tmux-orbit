@@ -130,3 +130,24 @@ func TestSymbolPreviewTabComparison(t *testing.T) {
 		}
 	}
 }
+
+func TestAttentionPinOverride(t *testing.T) {
+	m := dashboard()
+	m.orbitSymbols, m.orby, m.plain = true, 1, false
+	const prefix = "?\t!\tR\tD\tI\tS\tW\toff\t\t"
+	m.icons = parseIcons(prefix + "P")
+	if m.symbol("★") != "P" || m.icon(actionIcons["favorite"]) != "P  " {
+		t.Fatal("missing pin override on card or palette")
+	}
+	m.plain = true
+	if m.symbol("★") != "★" || m.icon(actionIcons["favorite"]) != "" {
+		t.Fatal("plain mode must ignore the override")
+	}
+	m.plain = false
+	for _, invalid := range []string{"", " ", "ab", "文"} {
+		m.icons = parseIcons(prefix + invalid)
+		if m.symbol("★") != string(rune(orbyBase+28)) {
+			t.Fatalf("expected preset fallback for %q", invalid)
+		}
+	}
+}

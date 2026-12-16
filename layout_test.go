@@ -183,7 +183,7 @@ func TestWorkingSpinnerWidth(t *testing.T) {
 			t.Fatal(label)
 		}
 	}
-	m.icons = parseIcons("?\t!\tR\tD\tI\tS\tW\ton\t#{A/2:a,b}")
+	m.icons = parseIcons("?\t!\tR\tD\tI\tS\tW\ton\t#{A/2:a,b}\t")
 	if m.workingGlyph() != "b" {
 		t.Fatal(m.icons)
 	}

@@ -290,7 +290,7 @@ func (m *model) details(w, h int) []string {
 			reason = ""
 			add(r.history.timestamp(), muted, false)
 			wrap(r.history.title(), true)
-			if reason := readable(r.history.reason); reason != "" && reason != r.history.label {
+			if reason := r.history.detail(); reason != "" {
 				wrap(reason, false)
 			}
 			heading("Current pane")

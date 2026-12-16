@@ -113,3 +113,22 @@ func TestRefresh(t *testing.T) {
 		t.Fatal("late preview replaced current one")
 	}
 }
+
+func TestSnapshotPathAndReceipt(t *testing.T) {
+	f := make([]string, len(fields))
+	f[0], f[1], f[2] = "$0", "@4", "%7"
+	f[8] = "/tmp/tab%09line%0Abreak%2509"
+	f[12], f[19] = "input", "abcd"
+	f[len(f)-1] = "123\treview\tcheck work"
+	ps := parse(strings.Join(f, "\t"))
+	if len(ps) != 1 || nextRequest(ps, "") != "$0:@4.%7" {
+		t.Fatal("lost waiting pane", ps)
+	}
+	p := ps[0]
+	if p.directory() != "/tmp/tab\tline\nbreak%09" || p.path != "/tmp/tab line break%09" {
+		t.Fatalf("directory %q, display %q", p.directory(), p.path)
+	}
+	if p.clear != (receipt{123, "review", "check work"}) || p.mark.id != "abcd" {
+		t.Fatal(p.clear, p.mark)
+	}
+}

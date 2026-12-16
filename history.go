@@ -21,7 +21,11 @@ func (m *model) historyCutoff() int64 {
 func (p pane) retainedEvents() []event {
 	events := p.events
 	if len(events) == 0 && p.clear.at > 0 {
-		events = []event{{at: p.clear.at, label: "Cleared · " + p.clear.state, kind: p.clear.state, reason: p.clear.reason, count: 1}}
+		label := "Cleared · " + p.clear.state
+		if p.clear.state == "input" && p.clear.reason == "permission_request" {
+			label = permissionClosed
+		}
+		events = []event{{at: p.clear.at, label: label, kind: p.clear.state, reason: p.clear.reason, count: 1}}
 	}
 	return events
 }
@@ -81,6 +85,14 @@ func (e event) title() string {
 	return e.label
 }
 
+func (e event) detail() string {
+	reason := readable(e.reason)
+	if reason == e.label || e.reason == "permission_request" && e.label == permissionClosed {
+		return ""
+	}
+	return reason
+}
+
 func (m *model) historyLine(r row, w int, on bool, cols listColumns) string {
 	e := r.history
 	bg := m.rowBackground(r)
@@ -97,7 +109,7 @@ func (m *model) historyLine(r row, w int, on bool, cols listColumns) string {
 		left += m.highlight(padded(r.location(), min(cols.location, w/4))+"  ", muted, bg, false)
 	}
 	left += m.highlight(e.title(), hue(pane{state: e.kind}), bg, on)
-	if s := readable(e.reason); s != "" && s != e.label {
+	if s := e.detail(); s != "" {
 		left += m.highlight(" · "+s, muted, bg, false)
 	}
 	return m.roundedRow(fill(left, w-2, bg), bg, mantle)

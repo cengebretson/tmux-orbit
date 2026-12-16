@@ -53,6 +53,8 @@ type event struct {
 	repeats             []int64
 }
 
+const permissionClosed = "Permission prompt closed"
+
 func readable(s string) string {
 	switch s {
 	case "command_failed":
@@ -61,6 +63,8 @@ func readable(s string) string {
 		return "Response ready"
 	case "task_complete":
 		return "Task completed"
+	case "permission_request":
+		return "Permission requested"
 	case "input_required":
 		return "Input required"
 	}
@@ -86,9 +90,14 @@ func timeline(entries []string) []event {
 		switch action {
 		case "marked":
 			label = map[string]string{"input": "Requested input", "review": "Ready for review", "done": "Task completed", "blocked": "Blocked"}[kind]
+			if reason == "permission_request" && kind == "input" {
+				label = readable(reason)
+			}
 			if reason == "command_failed" {
 				label = "Command failed"
 			}
+		case "permission-finished cleared":
+			label = permissionClosed
 		case "ack cleared":
 			label = "Acknowledged · " + kind
 		case "view timer cleared":

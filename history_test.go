@@ -90,3 +90,27 @@ func TestPinnedWorkingAndNewRequests(t *testing.T) {
 		t.Fatal("arrival moved focus or duplicated pinned agent")
 	}
 }
+
+func TestPermissionHistory(t *testing.T) {
+	events := timeline([]string{
+		"2026-12-16 10:00:01  permission-finished cleared  input  source=codex  reason=permission_request  id=abc",
+		"2026-12-16 10:00:00  marked  input  source=codex  reason=permission_request  id=abc",
+	})
+	if len(events) != 2 || events[0].title() != "Permission prompt closed" || events[1].title() != "Permission requested" {
+		t.Fatal(events)
+	}
+	for _, e := range events {
+		if e.detail() != "" || e.reason != "permission_request" {
+			t.Fatal("retain the raw reason for search without repeating it in the UI", e)
+		}
+	}
+	p := pane{id: "%1", state: "input", mark: marker{reason: "permission_request"}, events: events}
+	if p.requestReason() != "Permission requested" || len(historyRows([]pane{p}, "permission_request", 0)) != 2 {
+		t.Fatal("active or historical permission lookup failed")
+	}
+	p.events = nil
+	p.clear = receipt{123, "input", "permission_request"}
+	if got := p.retainedEvents(); len(got) != 1 || got[0].title() != "Permission prompt closed" || got[0].detail() != "" {
+		t.Fatal("permission receipt fallback", got)
+	}
+}

@@ -268,7 +268,7 @@ func (m *model) extraAction(key string) tea.Cmd {
 			return result("Unpinned")
 		}
 	}
-	value := map[string]string{"copy-path": r.path, "copy-branch": m.repo.branch, "copy-ticket": ticketKey.FindString(r.project)}[key]
+	value := map[string]string{"copy-path": r.directory(), "copy-branch": m.repo.branch, "copy-ticket": ticketKey.FindString(r.project)}[key]
 	if value == "" {
 		return nil
 	}

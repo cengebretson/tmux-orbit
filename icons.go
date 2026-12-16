@@ -7,12 +7,12 @@ import (
 )
 
 // Read the resolved animation so Attention's built-in styles work too.
-const statusFormat = "#{@tmux_attention_icon_input}\t#{@tmux_attention_icon_blocked}\t#{@tmux_attention_icon_review}\t#{@tmux_attention_icon_done}\t#{@tmux_attention_icon_idle}\t#{@tmux_attention_icon_snoozed}\t#{@tmux_attention_icon_working}\t#{@tmux_attention_working_animation}\t#{@tmux_attention_working_spinner}"
+const statusFormat = "#{@tmux_attention_icon_input}\t#{@tmux_attention_icon_blocked}\t#{@tmux_attention_icon_review}\t#{@tmux_attention_icon_done}\t#{@tmux_attention_icon_idle}\t#{@tmux_attention_icon_snoozed}\t#{@tmux_attention_icon_working}\t#{@tmux_attention_working_animation}\t#{@tmux_attention_working_spinner}\t#{@tmux_attention_icon_pinned}"
 
 type statusIcons struct {
-	input, blocked, review, done, idle, snoozed, working string
-	frames                                               []string
-	period                                               int64
+	input, blocked, review, done, idle, snoozed, working, pinned string
+	frames                                                       []string
+	period                                                       int64
 }
 
 func defaultIcons() statusIcons {
@@ -22,13 +22,16 @@ func defaultIcons() statusIcons {
 func parseIcons(raw string) statusIcons {
 	icons := defaultIcons()
 	fields := strings.Split(raw, "\t")
-	if len(fields) != 9 {
+	if len(fields) != 10 {
 		return icons
 	}
 	for i, dest := range []*string{&icons.input, &icons.blocked, &icons.review, &icons.done, &icons.idle, &icons.snoozed, &icons.working} {
 		if glyph := safe(fields[i]); ansi.StringWidth(glyph) == 1 {
 			*dest = glyph
 		}
+	}
+	if pin := safe(fields[9]); ansi.StringWidth(pin) == 1 && strings.TrimSpace(pin) != "" {
+		icons.pinned = pin
 	}
 	if fields[7] == "off" {
 		icons.frames = nil

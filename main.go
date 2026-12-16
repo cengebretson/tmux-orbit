@@ -174,6 +174,7 @@ type pane struct {
 	current, focused    bool
 	favorite            bool
 	cachedPR            string
+	rawPath             string
 	scope
 	mark                                                 marker
 	clear                                                receipt
@@ -232,6 +233,30 @@ var fields = []string{"session_id", "window_id", "pane_id", "session_name", "win
 	"@agent_history_4", "@agent_history_5", "@agent_history_6", "@agent_history_7",
 	"session_windows", "window_panes", "session_attached", "session_grouped", "?pane_active,#{@agent_context_pr},", "@orbit_favorite", "pane_left", "pane_top", "pane_width", "pane_height", "window_active", "pane_active", "@agent_last_clear"}
 
+// Protect the TSV boundaries before tmux expands free-form fields. The final
+// receipt carries its own tab-separated payload, so only remove line breaks there.
+func paneFormat() string {
+	parts := make([]string, len(fields))
+	for i, name := range fields {
+		switch name {
+		case "pane_current_path":
+			// Preserve the actual path for Git and copy, including literal percent signs.
+			parts[i] = "#{s/%/%25/;s/\t/%09/;s/\n/%0A/:pane_current_path}"
+		case "@agent_last_clear":
+			parts[i] = "#{s/\n/ /:" + name + "}"
+		default:
+			parts[i] = "#{s/[\t\n]/ /:#{" + name + "}}"
+		}
+	}
+	return strings.Join(parts, "\t")
+}
+
+var decodePath = strings.NewReplacer("%09", "\t", "%0A", "\n", "%25", "%")
+
+func (p pane) directory() string {
+	return first(p.rawPath, p.path)
+}
+
 func parse(raw string) []pane {
 	var panes []pane
 	for _, line := range strings.Split(raw, "\n") {
@@ -240,12 +265,14 @@ func parse(raw string) []pane {
 			continue
 		}
 		receiptFields := strings.SplitN(f[len(fields)-1], "\t", 3)
+		rawPath := decodePath.Replace(f[8])
+		f[8] = rawPath
 		for i := range f {
 			f[i] = safe(f[i])
 		}
 		p := pane{
 			session: f[0], window: f[1], id: f[2], sname: f[3], wname: f[4],
-			index: f[5], number: f[6], command: f[7], path: f[8], project: f[9],
+			index: f[5], number: f[6], command: f[7], path: f[8], rawPath: rawPath, project: f[9],
 			task: f[10], activity: f[11], state: f[12], claimed: f[13] != "",
 			running: f[14] == "1", attached: num(f[15]), started: num(f[16]), label: f[18],
 		}
@@ -297,7 +324,7 @@ func load() snapshot {
 	if err != nil {
 		return snapshot{err: err}
 	}
-	args := []string{"list-panes", "-a", "-F", "#{" + strings.Join(fields, "}\t#{") + "}"}
+	args := []string{"list-panes", "-a", "-F", paneFormat()}
 	if exclude != "" {
 		args = append(args, "-f", "#{?#{m:"+exclude+",#{session_name}},0,1}")
 	}

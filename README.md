@@ -281,7 +281,9 @@ Orbit reads the single-cell status icons and working animation from
 tmux-attention on each refresh. The default working star cycles through
 ✧ ✦ ✶ ✦. A static ✦ indicates a working turn when motion is off.
 The robot identifies Codex. Change the icons or frames in tmux-attention
-and reload that plugin to update the picker.
+and reload that plugin to update the picker. A single-cell
+`@tmux_attention_icon_pinned` overrides the preset pin on agent cards and in
+the action palette. Plain mode keeps the standard star on cards.
 
 A Nerd Font supplies the icons and rounded tab ends. Use
 `ORBIT_PLAIN=1 ./tmux-orbit` for standard Unicode symbols or
@@ -374,6 +376,8 @@ python3 smoke.py
 # Include the tmux-attention CLI integration tests when installed
 env -u ORBIT_SYMBOLS ORBIT_TEST_ATTENTION=1 python3 smoke.py
 ORBIT_SYMBOLS=visor ORBIT_TEST_ATTENTION=1 python3 smoke.py
+ORBIT_SYMBOLS=visor ORBIT_TEST_PIN=♣ ORBIT_TEST_ATTENTION=1 python3 smoke.py
+ORBIT_PLAIN=1 ORBIT_SYMBOLS=visor ORBIT_TEST_PIN=♣ ORBIT_TEST_ATTENTION=1 python3 smoke.py
 ```
 
 The smoke test starts two clients on an isolated tmux socket. It checks
