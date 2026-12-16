@@ -49,7 +49,7 @@ func (p symbolPreview) View() tea.View {
 	faces := strings.Fields("Think Blink Left Right Curious Focus Smile Grin Excited Wink Sleep Dream Surprise Love Loading Spark")
 	icons := strings.Fields("Orbit Overview Terminal Agents History Search Input Blocked Review Done Idle Snooze Pin Folder Branch Session Window Split Preview Rename Ticket Jump Resume Close Detach Claude Expand Collapse Help Copy Waiting Working")
 	tones := []string{muted, blue, mauve, green}
-	lines := []string{paint("  "+string(rune(orbyBase+16))+"  ORBIT SYMBOLS    /    2.3", lavender, mantle, true) + paint("         Orby    "+fmt.Sprintf("%02d / %02d", p.frame+1, len(orbyLoop)), muted, mantle, false), ""}
+	lines := []string{paint("  "+string(rune(orbyBase+16))+"  ORBIT SYMBOLS    /    2.4", lavender, mantle, true) + paint("         Orby    "+fmt.Sprintf("%02d / %02d", p.frame+1, len(orbyLoop)), muted, mantle, false), ""}
 	var head, live string
 	for v, name := range names {
 		bg := mantle
@@ -64,7 +64,7 @@ func (p symbolPreview) View() tea.View {
 		for _, cut := range []struct {
 			version string
 			offset  rune
-		}{{"2.0", 105}, {"2.3", 0}} {
+		}{{"2.0", 105}, {"2.4", 0}} {
 			robot := string([]rune(orbyGlyph(p.variant, frame))[0] + cut.offset)
 			icon := func(index rune) string { return string(orbyBase + index + cut.offset) }
 			lines = append(lines, paint("  "+cut.version+"   ", muted, mantle, false)+
@@ -91,7 +91,7 @@ func (p symbolPreview) View() tea.View {
 		}
 		lines = append(lines, row)
 	}
-	lines = append(lines, "", paint("  Interface    /    2.0  2.3", lavender, mantle, true)+paint("        "+string(rune(orbyBase+104))+"  Codex", blue, mantle, false))
+	lines = append(lines, "", paint("  Interface    /    2.0  2.4", lavender, mantle, true)+paint("        "+string(rune(orbyBase+104))+"  Codex", blue, mantle, false))
 	for j := 0; j < 32; j += 4 {
 		row := ""
 		for k := j; k < j+4; k++ {
@@ -111,6 +111,15 @@ func (p symbolPreview) View() tea.View {
 			row += paint("  "+string(rune(orbyBase+105+16+k))+" ", muted, mantle, false) + paint(string(rune(orbyBase+16+k))+fmt.Sprintf("  %-11s", icons[k]), tone, mantle, false)
 		}
 		lines = append(lines, row)
+	}
+	if p.height >= len(lines)+4 {
+		var header strings.Builder
+		header.WriteString("  Header  ")
+		for cp := rune(0xF51E4); cp <= 0xF51EE; cp++ {
+			header.WriteString("  ")
+			header.WriteRune(cp)
+		}
+		lines = append(lines, "", paint(header.String(), blue, mantle, false))
 	}
 	action := "Pause"
 	if p.paused {

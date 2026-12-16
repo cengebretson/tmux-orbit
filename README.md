@@ -252,9 +252,16 @@ current macOS or Linux user, refuses to replace different files, and prints
 the Ghostty mappings. It never edits terminal settings. For remote tmux,
 install fonts locally and enable the preset on the server.
 
-[Orbit Symbols 2.3](font/v2/OrbitSymbols23-Regular.ttf) updates the pin, idle,
-blocked and done icons. It keeps the existing codepoints and animation presets.
-Install 2.3 for the picker and add the original font for Classic in the preview.
+[Orbit Symbols 2.4](font/v2/OrbitSymbols24-Regular.ttf) adds eleven header
+glyphs while preserving the 2.3 icons, number badges and animation presets.
+Source `font/v2/header.conf` to expose them as tmux formats. For example,
+`#{@orbit_header_folder} ` draws the project folder. Allow one trailing space
+for pictograms. The bullet, divider and left/right caps each occupy a single
+cell. The preset uses native Powerline caps to follow terminal cell height.
+Use the badge background color as the foreground for each cap, leaving
+the terminal background behind it.
+
+Install 2.4 for the picker and add the original font for Classic in the preview.
 
 The original [Orbit Symbols font](font/OrbitSymbols-Regular.ttf) contains
 16 robot faces and 32 interface icons. Install it in your user font folder.
@@ -262,13 +269,13 @@ For Ghostty, add this line to the config and open a new terminal.
 
 ```ini
 font-codepoint-map = U+F5000-U+F502F=Orbit Symbols
-font-codepoint-map = U+F5100-U+F51E3=Orbit Symbols 2.3
+font-codepoint-map = U+F5100-U+F51EE=Orbit Symbols 2.4
 ```
 
 Run `tmux-orbit --symbol-preview` outside tmux in a new Ghostty window.
 Compare Classic (0), Visor (1), Scout (2) and Mini (3). Number keys switch
 the expression gallery. Space pauses, Left and Right step through frames,
-and Esc closes the preview. Each pair shows 2.0 then 2.3.
+and Esc closes the preview. Each pair shows 2.0 then 2.4.
 At 72 columns and 26 rows or larger, select 1–3 to compare animated tmux tabs.
 
 Inside tmux try `tmux-orbit --orby visor`, `--orby scout` or `--orby mini`.
@@ -277,8 +284,8 @@ tabs, source one of `font/v2/visor.conf`, `font/v2/scout.conf` or
 `font/v2/mini.conf` before loading tmux-attention. Each preset sets
 `ORBIT_SYMBOLS` to its design name. Rebuild with `uv run font/v2/build.py`.
 
-For optional C+ window badges, install 2.3 on every client and extend the
-Ghostty mapping through U+F51E3. Source the following file before your
+For optional C+ window badges, install 2.4 on every client and extend the
+Ghostty mapping through U+F51EE. Source the following file before your
 theme, adjusting the path for your checkout or extracted release.
 
 ```tmux

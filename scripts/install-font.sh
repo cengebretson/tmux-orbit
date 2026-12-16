@@ -7,7 +7,7 @@ case $(uname -s) in
     *) echo "Install the bundled fonts manually on this platform." >&2; exit 1 ;;
 esac
 mkdir -p "$dest"
-for font in font/OrbitSymbols-Regular.ttf font/v2/OrbitSymbols23-Regular.ttf; do
+for font in font/OrbitSymbols-Regular.ttf font/v2/OrbitSymbols24-Regular.ttf; do
     target="$dest/${font##*/}"
     if [[ -e $target || -L $target ]]; then
         cmp -s "$font" "$target" || { echo "Different font already exists at $target" >&2; exit 1; }
@@ -22,5 +22,5 @@ fi
 cat <<'EOF'
 Add these mappings to Ghostty, replacing earlier Orbit mappings, then open a new window.
 font-codepoint-map = U+F5000-U+F502F=Orbit Symbols
-font-codepoint-map = U+F5100-U+F51E3=Orbit Symbols 2.3
+font-codepoint-map = U+F5100-U+F51EE=Orbit Symbols 2.4
 EOF

@@ -28,6 +28,16 @@ tmux list-keys -T prefix O | grep -- '--overview'
 tmux list-keys -T root M-j | grep previous
 [[ $(tmux show-environment -g ORBIT_SYMBOLS) == ORBIT_SYMBOLS=visor ]]
 [[ -n $(tmux show-options -gqv @tmux_attention_clear_delay) ]]
+# Header symbols follow the existing 2.3 badges without reassigning them.
+tmux source-file "$root/font/v2/header.conf"
+python3 - <<'HEADER'
+import subprocess
+
+names = "session folder paired off unpaired branch pr pass fail bullet divider".split()
+fmt = "".join("#{@orbit_header_" + key + "}" for key in names + ["left", "right"])
+actual = subprocess.check_output(["tmux", "display-message", "-p", fmt], text=True).strip()
+assert actual == "".join(map(chr, range(0xF51E4, 0xF51EF))) + "", actual
+HEADER
 # The badge formats must resolve in the target window, including double digits.
 tmux source-file "$root/font/v2/numbers.conf"
 tmux new-session -ds badges

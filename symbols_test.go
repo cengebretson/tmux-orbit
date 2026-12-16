@@ -151,3 +151,16 @@ func TestAttentionPinOverride(t *testing.T) {
 		}
 	}
 }
+
+func TestHeaderPreview(t *testing.T) {
+	p := symbolPreview{width: 72, height: 30}
+	view := ansi.Strip(p.View().Content)
+	for cp := rune(0xF51E4); cp <= 0xF51EE; cp++ {
+		if !strings.ContainsRune(view, cp) {
+			t.Fatalf("missing %U", cp)
+		}
+	}
+	if l.Width(view) != 72 {
+		t.Fatal("header exceeds preview width")
+	}
+}

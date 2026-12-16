@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Orbit Symbols 2.4 adds a header preset with native Powerline caps, a bullet, a rounded divider, session and folder icons, three Moshi expressions, and branch, pull request and CI icons. All 2.3 codepoints are unchanged.
+
 ## 0.3.0
 
 - Search the last 24 hours of events per open pane with tmux-attention 0.22.0. F4 narrows the range to 1, 3, 6 or 12 hours.
