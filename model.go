@@ -9,7 +9,6 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
-	"github.com/sahilm/fuzzy"
 )
 
 const (
@@ -81,11 +80,18 @@ func rows(ps []pane, tab int, q string, closed map[string]bool) []row {
 		if !query.matches(p, nil) {
 			return false
 		}
-		if term == "" {
+		if len(query.words) == 0 {
 			return true
 		}
-		s := strings.Join([]string{p.sname, p.wname, p.label, p.command, p.agent, p.path, p.task, p.project, p.activity, p.id, p.mark.reason, p.clear.reason, p.clear.state}, " ")
-		return len(fuzzy.Find(term, []string{s})) > 0
+		state := ""
+		if p.hasAgentState() {
+			for _, word := range query.words {
+				if strings.EqualFold(p.status(), word) {
+					state = word
+				}
+			}
+		}
+		return query.matchesText(p, state, p.activity, p.mark.reason, readable(p.mark.reason))
 	}
 	if tab == overview {
 		return overviewRows(ps, matches, query.paneOnly || ticketKey.MatchString(strings.ToUpper(term)))

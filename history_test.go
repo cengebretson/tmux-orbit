@@ -2,6 +2,7 @@ package main
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"fmt"
 	"github.com/charmbracelet/x/ansi"
 	"strings"
 	"testing"
@@ -145,5 +146,40 @@ func TestSameSecondHistoryFocus(t *testing.T) {
 	m.Update(snapshot{panes: []pane{p}})
 	if len(m.list) != 3 || m.cur().index != 2 {
 		t.Fatalf("focus moved to %d on unchanged snapshot", m.cur().index)
+	}
+}
+
+func TestRollingHistory(t *testing.T) {
+	now := time.Date(2026, 12, 16, 13, 30, 0, 0, time.Local).Unix()
+	entry := func(at int64, reason string) string {
+		return time.Unix(at, 0).Format("2006-01-02 15:04:05") + "  marked  input  source=codex  reason=" + reason + "  id=x"
+	}
+	f := make([]string, len(fields))
+	f[0], f[1], f[2] = "$0", "@1", "%3"
+	hour := now / 3600
+	bucket := func(h int64, entries ...string) {
+		f[len(fields)-1-dayBuckets+int(h%dayBuckets)] = fmt.Sprint(h) + ":" + strings.Join(entries, "\x1f") + "\x1f"
+	}
+	for i := 0; i < 8; i++ {
+		f[22+i] = entry(now-int64(i), fmt.Sprint(i))
+	}
+	bucket(hour, entry(now-10, "older"), entry(now-9, "newer"))
+	bucket(hour-24, entry(now-historyDay-1, "expired"), entry(now-historyDay, "boundary"))
+	bucket(hour-26, entry(now-15, "reused"))
+	raw := strings.Join(f, "\t")
+	ps := parseAt(raw, now)
+	if len(ps) != 1 || len(ps[0].events) != 11 {
+		t.Fatal(ps)
+	}
+	for i, want := range []string{"newer", "older", "boundary"} {
+		if ps[0].events[i+8].reason != want {
+			t.Fatal(ps[0].events)
+		}
+	}
+	if len(historyRows(ps, "#input older", now-historyDay)) != 1 || len(parseAt(raw, now+1)[0].events) != 10 {
+		t.Fatal("search or expiry")
+	}
+	if len(parseAt(raw, now+historyDay+1)[0].events) != 0 {
+		t.Fatal("stale recent slots")
 	}
 }

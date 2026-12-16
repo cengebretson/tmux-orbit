@@ -73,6 +73,10 @@ func readable(s string) string {
 	return s
 }
 func timeline(entries []string) []event {
+	return timelineSince(entries, 0)
+}
+
+func timelineSince(entries []string, cutoff int64) []event {
 	var events []event
 	for _, entry := range entries {
 		f := strings.Split(entry, "  ")
@@ -80,7 +84,7 @@ func timeline(entries []string) []event {
 			continue
 		}
 		stamp, err := time.ParseInLocation("2006-01-02 15:04:05", f[0], time.Local)
-		if err != nil {
+		if err != nil || stamp.Unix() < cutoff {
 			continue
 		}
 		action, kind := f[1], f[2]

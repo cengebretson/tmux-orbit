@@ -336,6 +336,9 @@ func (m *model) navigation(w int, counts [tabCount]int) (string, []tabHit) {
 		name, count := tabs[i], ""
 		if i != workspace && i != overview && counts[i] > 0 {
 			count = fmt.Sprintf(" %d", counts[i])
+			if m.tab == i && (m.cur().input.Value() != "" || i == recent && m.historyRange != 0) {
+				count = fmt.Sprintf(" %d/%d", len(m.list), counts[i])
+			}
 		}
 		bg, fg := mantle, text
 		if i != workspace && i != overview && counts[i] == 0 {

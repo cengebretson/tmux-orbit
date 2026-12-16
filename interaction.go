@@ -70,7 +70,11 @@ func (m *model) counts() [tabCount]int {
 			for _, p := range m.ps {
 				if !seen[p.id] {
 					seen[p.id] = true
-					c[i] += len(p.retainedEvents())
+					for _, e := range p.retainedEvents() {
+						if e.at >= m.now.Unix()-historyDay {
+							c[i]++
+						}
+					}
 				}
 			}
 			continue

@@ -24,29 +24,72 @@ func (m *model) suggestion() string {
 	return ""
 }
 
-func (m *model) highlight(s, fg, bg string, bold bool) string {
-	query := parseSearch(m.cur().input.Value())
-	q := query.term
-	if q == "" && len(query.filters) > 0 {
-		q = query.filters[len(query.filters)-1].value
-	}
-	if q == "" {
+// Paint matching runes together, preserving the original text and cell widths.
+func (q searchQuery) highlight(s, fg, bg string, bold bool, field ...byte) string {
+	if len(q.words) == 0 && len(q.filters) == 0 {
 		return paint(s, fg, bg, bold)
 	}
-	hits := fuzzy.Find(q, []string{s})
-	if len(hits) == 0 {
-		return paint(s, fg, bg, bold)
+	lower := strings.ToLower(s)
+	hits := make([]bool, len(lower))
+	mark := func(word string, fuzzyWord bool) {
+		if word == "" {
+			return
+		}
+		if fuzzyWord && !strings.Contains(lower, word) {
+			if matches := fuzzy.Find(word, []string{lower}); len(matches) > 0 {
+				for _, i := range matches[0].MatchedIndexes {
+					hits[i] = true
+				}
+			}
+			return
+		}
+		for offset := 0; offset < len(lower); {
+			i := strings.Index(lower[offset:], word)
+			if i < 0 {
+				break
+			}
+			start := offset + i
+			for j := range word {
+				hits[start+j] = true
+			}
+			offset = start + len(word)
+		}
+	}
+	for _, word := range q.words {
+		mark(word, q.fuzzy)
+	}
+	for _, f := range q.filters {
+		if len(field) > 0 && f.prefix == field[0] {
+			mark(f.value, false)
+		}
 	}
 	var b strings.Builder
-	start := 0
-	for _, i := range hits[0].MatchedIndexes {
-		_, n := utf8.DecodeRuneInString(s[i:])
-		b.WriteString(paint(s[start:i], fg, bg, bold))
-		b.WriteString(paint(s[i:i+n], peach, bg, true))
-		start = i + n
+	start, offset := 0, 0
+	matched := false
+	flush := func(end int) {
+		if end > start {
+			if matched {
+				b.WriteString(paint(s[start:end], peach, bg, true))
+			} else {
+				b.WriteString(paint(s[start:end], fg, bg, bold))
+			}
+		}
+		start = end
 	}
-	b.WriteString(paint(s[start:], fg, bg, bold))
+	for i := range s {
+		if matched != hits[offset] {
+			flush(i)
+			matched = !matched
+		}
+		_, n := utf8.DecodeRuneInString(lower[offset:])
+		offset += n
+	}
+	flush(len(s))
 	return b.String()
+}
+
+func (m *model) rowSearch(p pane) searchQuery {
+	return parseSearch(m.cur().input.Value()).forPane(p)
 }
 
 func (m *model) identityTitle(r row) string {
@@ -61,6 +104,7 @@ func (r row) hasBadge() bool {
 }
 
 func (m *model) tree(r row, w int, on bool, cols listColumns) string {
+	query := m.rowSearch(r.pane)
 	bg, fg := m.rowBackground(r), text
 	if r.key == m.hoverKey {
 		bg = tint(blue)
@@ -118,22 +162,26 @@ func (m *model) tree(r row, w int, on bool, cols listColumns) string {
 				agent, gap = padded(agent, cols.agent), "  "
 				label = padded(label, cols.status)
 			}
-			right = paint(" "+agent+gap, muted, bg, false) + paint(label+" ", tone, bg, on || r.status() != "Idle")
+			right = query.highlight(" "+agent+gap, muted, bg, false, '@') + query.highlight(label+" ", tone, bg, on || r.status() != "Idle", '#')
 			if !m.compact && w >= 56 {
 				extra = first(projectName(r.project), r.task, r.activity)
 			}
 		} else {
 			prefix += m.icon("󰆍")
 			if r.single && r.command != name {
-				right = paint(first(r.label, r.command)+" ", muted, bg, false)
+				right = query.highlight(first(r.label, r.command)+" ", muted, bg, false)
 			}
 		}
 	}
-	left := paint(prefix, fg, bg, false) + m.highlight(name, fg, bg, on || r.kind == session)
+	var nameField byte
+	if r.kind == session {
+		nameField = '/'
+	}
+	left := paint(prefix, fg, bg, false) + query.highlight(name, fg, bg, on || r.kind == session, nameField)
 	if extra != "" && extra != name {
 		stop := cols.description
 		if stop >= l.Width(prefix)+4 && w-2-l.Width(right)-stop >= 14 {
-			left = fill(left, stop, bg) + m.highlight("  ·  "+extra, muted, bg, false)
+			left = fill(left, stop, bg) + query.highlight("  ·  "+extra, muted, bg, false)
 		}
 	}
 	line := pair(left, right, w-2, bg)

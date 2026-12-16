@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	l "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/sahilm/fuzzy"
 )
 
 var placeholders = [tabCount]string{
@@ -28,17 +29,20 @@ type qualifier struct {
 type searchQuery struct {
 	filters  []qualifier
 	term     string
+	words    []string
+	fuzzy    bool
 	paneOnly bool
 }
 
-// Only leading tokens are filters. Paths and the rest of the fuzzy query stay intact.
+// Only leading tokens are filters. Paths and the rest of the query stay intact.
 func parseSearch(q string) searchQuery {
 	var result searchQuery
 	for {
 		q = strings.TrimLeft(q, " ")
 		token, rest, _ := strings.Cut(q, " ")
 		if token == "" || !strings.ContainsAny(token[:1], "@#/") || token[0] == '/' && strings.Contains(token[1:], "/") {
-			result.term = strings.TrimSpace(q)
+			result.term, result.fuzzy = strings.CutPrefix(strings.TrimSpace(q), "~")
+			result.words = strings.Fields(strings.ToLower(result.term))
 			return result
 		}
 		result.filters = append(result.filters, qualifier{token[0], strings.ToLower(token[1:])})
@@ -47,22 +51,72 @@ func parseSearch(q string) searchQuery {
 	}
 }
 
-func (q searchQuery) matches(p pane, past *event) bool {
-	for _, f := range q.filters {
-		field := p.sname
-		if f.prefix != '/' && past == nil && !p.claimed && !p.running && p.state == "" && p.mark.until == 0 {
-			return false
-		}
-		switch f.prefix {
-		case '@':
-			field = p.agent
-		case '#':
-			if past != nil {
-				field = past.kind
-			} else {
-				field = p.status()
+// Keep the session+task shortcut without allowing arbitrary matches across fields.
+func (q searchQuery) forPane(p pane) searchQuery {
+	if len(q.words) == 1 && !q.fuzzy && p.sname != "" {
+		session := strings.ToLower(p.sname)
+		if suffix, ok := strings.CutPrefix(q.words[0], session); ok && suffix != "" {
+			for _, field := range []string{p.task, p.label, p.wname} {
+				if strings.HasPrefix(strings.ToLower(field), suffix) {
+					q.words = []string{session, suffix}
+					break
+				}
 			}
 		}
+	}
+	return q
+}
+
+func (q searchQuery) contains(lower, word string) bool {
+	return strings.Contains(lower, word) || q.fuzzy && len(fuzzy.Find(word, []string{lower})) > 0
+}
+
+func (q searchQuery) matchesText(p pane, fields ...string) bool {
+	if len(q.words) == 0 {
+		return true
+	}
+	fields = append(fields, p.sname, p.wname, p.label, p.command, p.agent, p.path, p.task, p.project, p.id)
+	for i, s := range fields {
+		fields[i] = strings.ToLower(s)
+	}
+	for _, word := range q.forPane(p).words {
+		found := false
+		for _, s := range fields {
+			if q.contains(s, word) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+func (p pane) hasAgentState() bool {
+	return p.claimed || p.running || p.state != "" || p.mark.until > 0
+}
+
+func filterField(prefix byte, p pane, past *event) string {
+	switch prefix {
+	case '@':
+		return p.agent
+	case '#':
+		if past != nil {
+			return past.kind
+		}
+		return p.status()
+	}
+	return p.sname
+}
+
+func (q searchQuery) matches(p pane, past *event) bool {
+	for _, f := range q.filters {
+		if f.prefix != '/' && past == nil && !p.hasAgentState() {
+			return false
+		}
+		field := filterField(f.prefix, p, past)
 		if !strings.Contains(strings.ToLower(field), f.value) {
 			return false
 		}
@@ -120,14 +174,14 @@ func filterColor(prefix byte) string {
 	return lavender
 }
 
-// Offer only complete, searchable tokens. The text after a space stays fuzzy.
+// Offer only complete, searchable tokens.
 func (m *model) filterSuggestions() []string {
 	in := m.cur().input
 	q := in.Value()
 	start := strings.LastIndexByte(q, ' ') + 1
 	prior := parseSearch(q[:start])
 	token := parseSearch(q[start:])
-	if prior.term != "" || len(token.filters) != 1 {
+	if prior.fuzzy || prior.term != "" || len(token.filters) != 1 {
 		return nil
 	}
 	prefix, value := token.filters[0].prefix, token.filters[0].value
@@ -136,31 +190,34 @@ func (m *model) filterSuggestions() []string {
 	}
 	seen := map[string]bool{}
 	var options []string
-	ps := m.ps
-	if m.tab == recent {
-		ps = nil
-		for _, r := range historyRows(m.ps, q[:start], m.historyCutoff()) {
-			p := r.pane
-			p.state = r.history.kind
-			p.mark.until = 0
-			ps = append(ps, p)
-		}
-	}
-	for _, p := range ps {
-		if m.tab != recent && !prior.matches(p, nil) {
+	// Complete before linked panes are deduplicated so every searchable
+	// session remains available, even on History.
+	var candidates []string
+	for _, p := range m.queuePanes(m.tab) {
+		if m.tab == recent {
+			for _, e := range p.retainedEvents() {
+				if e.at < m.historyCutoff() || !prior.matches(p, &e) {
+					continue
+				}
+				candidates = append(candidates, filterField(prefix, p, &e))
+			}
 			continue
 		}
-		candidate := p.sname
-		switch prefix {
-		case '@', '#':
-			if !p.claimed && !p.running && p.state == "" && p.mark.until == 0 {
+		if !prior.matches(p, nil) || prefix != '/' && !p.hasAgentState() {
+			continue
+		}
+		if m.tab == active || m.tab == pending || m.tab == snoozed {
+			if len(rows([]pane{p}, m.tab, "", nil)) == 0 {
 				continue
 			}
-			candidate = p.agent
-			if prefix == '#' {
-				candidate, _, _ = strings.Cut(p.status(), " ")
-			}
 		}
+		candidate := filterField(prefix, p, nil)
+		if prefix == '#' {
+			candidate, _, _ = strings.Cut(candidate, " ")
+		}
+		candidates = append(candidates, candidate)
+	}
+	for _, candidate := range candidates {
 		candidate = strings.ToLower(candidate)
 		if candidate == value {
 			return nil
@@ -209,11 +266,7 @@ func (m *model) searchField(w int) searchField {
 	}
 	results := quantity(total, "result")
 	if m.tab == recent {
-		span := "All"
-		if h := historyHours[m.historyRange]; h > 0 {
-			span = fmt.Sprintf("%dh", h)
-		}
-		results = fmt.Sprintf("F4 %s · %d", span, total)
+		results = fmt.Sprintf("F4 %dh · %d", historyHours[m.historyRange], total)
 	} else if m.tab == pending && w >= 64 {
 		n := m.cardCount()
 		done := 0

@@ -179,12 +179,17 @@ func (m *model) overviewLine(r row, w int, on bool, cols listColumns) string {
 	if w < 46 && r.kind == leaf {
 		right = paint(" "+first(age, status), m.ageTone(r.pane, tone), bg, true)
 	}
-	left := m.highlight(" "+name, text, bg, on)
+	query := m.rowSearch(r.pane)
+	nameField := byte('@')
+	if r.kind == session {
+		nameField = '/'
+	}
+	left := query.highlight(" "+name, text, bg, on, nameField)
 	if m.compact && r.kind == session {
 		context = ""
 	}
 	if context != "" {
-		left += m.highlight("   "+context, muted, bg, false)
+		left += query.highlight("   "+context, muted, bg, false, '/')
 	}
 	return m.roundedRow(pair(left, right, w-2, bg), bg, mantle)
 }

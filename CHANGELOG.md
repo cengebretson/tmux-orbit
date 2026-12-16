@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- Search the last 24 hours of events per open pane with tmux-attention 0.22.0. F4 narrows the range to 1, 3, 6 or 12 hours.
+
+- Match words within fields across all views. Use `~` for fuzzy text after smart filters.
+- Highlight combined filters and search terms, show filtered counts on Agents and History, and keep the History preview within the selected search and time range.
+
 ## 0.2.0
 
 ### New features

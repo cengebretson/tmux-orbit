@@ -19,7 +19,8 @@ var helpGroups = []helpGroup{
 		{"/django", "Filter by session"},
 		{">rename", "Find an action for the selected row"},
 		{"DEMO-123", "Find a ticket"},
-		{"@codex tests", "Filter first, then fuzzy search"},
+		{"@codex tests", "Filter first, then match text"},
+		{"~tsts", "Fuzzy search within a field"},
 		{"@claude #input", "Combine filters, e.g. @claude #input /work"},
 		{"Tab", "Accept a suggested filter"},
 		{"Ctrl-→", "Complete the suggested text"},
@@ -35,7 +36,7 @@ var helpGroups = []helpGroup{
 		{"Ctrl-A", "Switch Workspace and last activity view"},
 		{"Ctrl-T", "Open Agents"},
 		{"Ctrl-L", "Toggle compact rows"},
-		{"F4", "History range · All, 1h, 3h, 6h, 12h, 24h"},
+		{"F4", "History range · 24h, 1h, 3h, 6h, 12h"},
 		{"F3", "Cycle graph range · click graph for History"},
 	}},
 	{"Workspace", green, [][2]string{

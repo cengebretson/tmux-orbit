@@ -258,7 +258,14 @@ var fields = []string{"session_id", "window_id", "pane_id", "session_name", "win
 	"@agent_pane_attention_id", "@agent_pane_attention_reason", "@agent_pane_attention_updated_at",
 	"@agent_history_0", "@agent_history_1", "@agent_history_2", "@agent_history_3",
 	"@agent_history_4", "@agent_history_5", "@agent_history_6", "@agent_history_7",
-	"session_windows", "window_panes", "session_attached", "session_grouped", "?pane_active,#{@agent_context_pr},", "@orbit_favorite", "pane_left", "pane_top", "pane_width", "pane_height", "window_active", "pane_active", "@agent_pane_claim_id", "@agent_last_clear"}
+	"session_windows", "window_panes", "session_attached", "session_grouped", "?pane_active,#{@agent_context_pr},", "@orbit_favorite", "pane_left", "pane_top", "pane_width", "pane_height", "window_active", "pane_active", "@agent_pane_claim_id"}
+
+func init() {
+	for i := 0; i < dayBuckets; i++ {
+		fields = append(fields, fmt.Sprintf("@agent_day_%d", i))
+	}
+	fields = append(fields, "@agent_last_clear")
+}
 
 // Protect the TSV boundaries before tmux expands free-form fields. The final
 // receipt carries its own tab-separated payload, so only remove line breaks there.
@@ -285,6 +292,10 @@ func (p pane) directory() string {
 }
 
 func parse(raw string) []pane {
+	return parseAt(raw, time.Now().Unix())
+}
+
+func parseAt(raw string, now int64) []pane {
 	var panes []pane
 	for _, line := range strings.Split(raw, "\n") {
 		f := strings.SplitN(line, "\t", len(fields))
@@ -296,7 +307,8 @@ func parse(raw string) []pane {
 		ownership := sha256.Sum256([]byte(f[13] + "\x00" + f[42]))
 		rawPath := decodePath.Replace(f[8])
 		f[8] = rawPath
-		for i := range f {
+		archive := f[len(fields)-1-dayBuckets : len(fields)-1]
+		for i := range f[:len(fields)-1-dayBuckets] {
 			f[i] = safe(f[i])
 		}
 		p := pane{
@@ -313,7 +325,7 @@ func parse(raw string) []pane {
 		p.x, p.y = int(num(f[36])), int(num(f[37]))
 		p.width, p.height = int(num(f[38])), int(num(f[39]))
 		p.current, p.focused = f[40] == "1", f[41] == "1"
-		p.events = timeline(f[22:30])
+		p.events = dayTimeline(f[22:30], archive, now)
 		if len(receiptFields) == 3 {
 			p.clear = receipt{num(receiptFields[0]), safe(receiptFields[1]), safe(receiptFields[2])}
 		}

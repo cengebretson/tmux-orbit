@@ -97,7 +97,7 @@ func TestSmartRename(t *testing.T) {
 		if tab == recent {
 			p.state = ""
 			p.mark = marker{}
-			p.clear = receipt{1, "done", "done"}
+			p.clear = receipt{m.now.Unix(), "done", "done"}
 			p.running = false
 		}
 		m.Update(snapshot{panes: []pane{p}})

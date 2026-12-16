@@ -332,6 +332,18 @@ with tempfile.TemporaryDirectory() as directory:
             assert "Acknowledged" in recent and "replacement" in recent, recent[-400:]
             screen(b"\x1b")
             print("Replacement, snooze, resume, acknowledgement and History passed")
+            if os.environ.get("ORBIT_TEST_DAY"):
+                mark("input", "archived-request")
+                for i in range(10):
+                    mark("input", "newer-" + str(i))
+                screen(b"\x1bJ", 1.2)
+                screen(b"\x1b5")
+                archived = screen(b"archived", 1)
+                assert "archived-request" in archived, archived[-700:]
+                screen(b"\x15")
+                screen(b"\x1b")
+                mark("clear", "cleanup")
+                print("Rolling History found a request beyond the eight newest events")
         management()
     finally:
         tm("kill-server")

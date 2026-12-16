@@ -5,17 +5,38 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"github.com/sahilm/fuzzy"
 )
 
-var historyHours = [...]int64{0, 1, 3, 6, 12, 24}
+const dayBuckets = 25
+const historyDay = 24 * 3600
+
+// The eight newest entries remain in the original slots. Each additional
+// bucket is an epoch hour followed by displaced records, oldest first.
+func dayTimeline(latest, archive []string, now int64) []event {
+	entries := latest[:len(latest):len(latest)]
+	for hour := now / 3600; hour >= now/3600-24; hour-- {
+		slot := int(hour % dayBuckets)
+		if slot < 0 || slot >= len(archive) {
+			continue
+		}
+		epoch, body, ok := strings.Cut(archive[slot], ":")
+		if !ok || num(epoch) != hour {
+			continue
+		}
+		records := strings.Split(body, "\x1f")
+		for i := len(records) - 1; i >= 0; i-- {
+			if records[i] != "" {
+				entries = append(entries, safe(records[i]))
+			}
+		}
+	}
+	return timelineSince(entries, now-historyDay)
+}
+
+var historyHours = [...]int64{24, 1, 3, 6, 12}
 
 func (m *model) historyCutoff() int64 {
-	if h := historyHours[m.historyRange]; h > 0 {
-		return m.now.Unix() - 3600*h
-	}
-	return 0
+	return m.now.Unix() - 3600*historyHours[m.historyRange]
 }
 
 func (p pane) retainedEvents() []event {
@@ -32,7 +53,7 @@ func (p pane) retainedEvents() []event {
 
 func historyRows(ps []pane, q string, cutoff int64) []row {
 	query := parseSearch(q)
-	term := query.term
+
 	// A linked session can match the query for only a subset of events.
 	type occurrence struct {
 		paneID string
@@ -46,11 +67,8 @@ func historyRows(ps []pane, q string, cutoff int64) []row {
 			if seen[id] || e.at < cutoff || !query.matches(p, &e) {
 				continue
 			}
-			if term != "" {
-				haystack := strings.Join([]string{e.label, e.kind, e.reason, readable(e.reason), p.location(), p.agent, p.command, p.project, p.task, p.path, p.label, p.id}, " ")
-				if len(fuzzy.Find(term, []string{haystack})) == 0 {
-					continue
-				}
+			if len(query.words) > 0 && !query.matchesText(p, e.label, e.kind, e.reason, readable(e.reason)) {
+				continue
 			}
 			seen[id] = true
 			// Anchor grouped events to the oldest occurrence so a repeat keeps focus.
@@ -63,6 +81,7 @@ func historyRows(ps []pane, q string, cutoff int64) []row {
 						e.count++
 					}
 				}
+				e.repeats = e.repeats[:e.count-1]
 			}
 			key := fmt.Sprintf("%s/%d/%s/%s/%q", p.id, anchor, e.kind, e.label, e.reason)
 			out = append(out, row{pane: p, kind: leaf, key: key, history: e})
@@ -97,7 +116,39 @@ func (e event) detail() string {
 	return reason
 }
 
+// Surface matches on metadata that is normally only in the pane preview.
+func (q searchQuery) historyContext(r row) string {
+	e := r.history
+	var extra []string
+	for _, f := range q.filters {
+		if f.prefix == '#' && !strings.Contains(strings.ToLower(e.label), f.value) {
+			extra = append(extra, "#"+e.kind)
+			break
+		}
+	}
+	for _, word := range q.words {
+		visible := false
+		for _, s := range []string{e.label, e.detail(), r.agent, r.sname, r.wname, strings.Join(extra, " ")} {
+			if q.contains(strings.ToLower(s), word) {
+				visible = true
+				break
+			}
+		}
+		if visible {
+			continue
+		}
+		for _, s := range []string{e.kind, e.reason, r.project, r.task, r.label, r.command, r.id, r.path} {
+			if q.contains(strings.ToLower(s), word) {
+				extra = append(extra, s)
+				break
+			}
+		}
+	}
+	return strings.Join(extra, " · ")
+}
+
 func (m *model) historyLine(r row, w int, on bool, cols listColumns) string {
+	query := m.rowSearch(r.pane)
 	e := r.history
 	bg := m.rowBackground(r)
 	if on {
@@ -107,14 +158,17 @@ func (m *model) historyLine(r row, w int, on bool, cols listColumns) string {
 	}
 	left := paint(fmt.Sprintf(" %4s  ", m.elapsed(e.at)), muted, bg, false)
 	if w >= 66 {
-		left += m.highlight(padded(m.identity(r.pane), cols.agent)+"  ", text, bg, on)
+		left += query.highlight(padded(m.identity(r.pane), cols.agent)+"  ", text, bg, on, '@')
 	}
 	if w >= 48 {
-		left += m.highlight(padded(r.location(), min(cols.location, w/4))+"  ", muted, bg, false)
+		left += query.highlight(padded(r.location(), min(cols.location, w/4))+"  ", muted, bg, false, '/')
 	}
-	left += m.highlight(e.title(), hue(pane{state: e.kind}), bg, on)
+	left += query.highlight(e.title(), hue(pane{state: e.kind}), bg, on, '#')
+	if hint := query.historyContext(r); hint != "" {
+		left += query.highlight(" · "+hint, muted, bg, false, '#')
+	}
 	if s := e.detail(); s != "" {
-		left += m.highlight(" · "+s, muted, bg, false)
+		left += query.highlight(" · "+s, muted, bg, false)
 	}
 	return m.roundedRow(fill(left, w-2, bg), bg, mantle)
 }

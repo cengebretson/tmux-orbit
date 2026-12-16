@@ -85,9 +85,9 @@ func (m *model) ageTone(p pane, base string) string {
 
 func (m *model) timing(p pane, timing, stamp, tone, bg string, bold bool) string {
 	if stamp != "" && strings.HasSuffix(timing, stamp) {
-		return paint(" "+strings.TrimSuffix(timing, stamp), tone, bg, bold) + paint(stamp+" ", m.ageTone(p, muted), bg, bold)
+		return m.rowSearch(p).highlight(" "+strings.TrimSuffix(timing, stamp), tone, bg, bold, '#') + paint(stamp+" ", m.ageTone(p, muted), bg, bold)
 	}
-	return paint(" "+timing+" ", tone, bg, bold)
+	return m.rowSearch(p).highlight(" "+timing+" ", tone, bg, bold, '#')
 }
 
 func (m *model) elapsed(at int64) string {
@@ -150,6 +150,7 @@ func (m *model) cardText(p pane, width int) (string, string) {
 
 func (m *model) card(r row, w int, on bool, cols listColumns) []string {
 	p := r.pane
+	query := m.rowSearch(p)
 	status, stamp, accent := m.badge(p)
 	bg, rail := m.rowBackground(r), edge
 	if r.key == m.hoverKey {
@@ -172,7 +173,7 @@ func (m *model) card(r row, w int, on bool, cols listColumns) []string {
 		if reason := p.requestReason(); m.tab == pending && reason != "" && reason != title {
 			title = reason + " · " + title
 		}
-		return []string{pair(m.highlight(" "+padded(p.agent, cols.agent)+"  "+title, text, bg, on), m.timing(p, cols.timing(status, stamp, w), stamp, accent, bg, false), w, bg)}
+		return []string{pair(query.highlight(" "+padded(p.agent, cols.agent)+"  ", text, bg, on, '@')+query.highlight(title, text, bg, on), m.timing(p, cols.timing(status, stamp, w), stamp, accent, bg, false), w, bg)}
 	}
 	// Draw one outline on the popup surface. Keep all content inside its rails.
 	border := func(s string) string { return paint(s, rail, mantle, false) }
@@ -187,7 +188,11 @@ func (m *model) card(r row, w int, on bool, cols listColumns) []string {
 		if top {
 			ink = accent
 		}
-		return border(a+"─") + paint(left, fg, mantle, top) + border(rule) + paint(right, ink, mantle, top) + border("─"+b)
+		field := byte('/')
+		if top {
+			field = '@'
+		}
+		return border(a+"─") + query.highlight(left, fg, mantle, top, field) + border(rule) + query.highlight(right, ink, mantle, top, '#') + border("─"+b)
 	}
 	mid := func(content string, selected bool) string {
 		marker := "   "
@@ -210,7 +215,7 @@ func (m *model) card(r row, w int, on bool, cols listColumns) []string {
 	if height == 6 {
 		lines = append(lines, mid("", false))
 	}
-	content := m.highlight(title, text, bg, true)
+	content := query.highlight(title, text, bg, true)
 	if key := ticketKey.FindString(title); m.cur().input.Value() == "" && key != "" && strings.HasPrefix(title, key) {
 		content = paint(key, blue, bg, true) + paint(strings.TrimPrefix(title, key), text, bg, true)
 	}
@@ -220,7 +225,7 @@ func (m *model) card(r row, w int, on bool, cols listColumns) []string {
 		noteColor = accent
 	}
 	if note != "" || height == 6 {
-		lines = append(lines, mid(m.highlight(note, noteColor, bg, false), false))
+		lines = append(lines, mid(query.highlight(note, noteColor, bg, false), false))
 	}
 	lines = append(lines, cap("╰", "╯", m.icon("󰉋")+p.location(), stamp, muted))
 	for len(lines) < height {
@@ -232,7 +237,10 @@ func (m *model) card(r row, w int, on bool, cols listColumns) []string {
 func (m *model) details(w, h int) []string {
 	r := m.selected()
 	var lines []string
-	add := func(s, c string, b bool) { lines = append(lines, fill(paint("  "+s, c, mantle, b), w, mantle)) }
+	query := m.rowSearch(r.pane)
+	add := func(s, c string, b bool) {
+		lines = append(lines, fill(query.highlight("  "+s, c, mantle, b), w, mantle))
+	}
 	terminalLine := func(s, fg string) {
 		lines = append(lines, fill(paint("  "+s, fg, mantle, false), w-2, mantle)+paint("  ", text, mantle, false))
 	}
@@ -331,6 +339,14 @@ func (m *model) details(w, h int) []string {
 			metadata("PR / CI", r.cachedPR)
 		}
 		events := r.events
+		if m.tab == recent && (m.cur().input.Value() != "" || m.historyRange != 0) {
+			events = nil
+			for _, row := range m.list {
+				if row.id == r.id {
+					events = append(events, row.history)
+				}
+			}
+		}
 		if len(events) > 0 {
 			label := "Timeline"
 			more := len(events) > 3
@@ -373,7 +389,7 @@ func (m *model) details(w, h int) []string {
 				}
 				node := paint("  "+branch, edge, mantle, false) + paint("● ", tone, mantle, true)
 				age := paint(fmt.Sprintf("%4s  ", m.elapsed(at)), muted, mantle, false)
-				lines = append(lines, fill(node+age+paint(label, text, mantle, false), w, mantle))
+				lines = append(lines, fill(node+age+query.highlight(label, text, mantle, false, '#'), w, mantle))
 			}
 		}
 	}

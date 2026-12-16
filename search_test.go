@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	l "charm.land/lipgloss/v2"
@@ -153,5 +154,129 @@ func TestCompoundSearchPrefersNamedSession(t *testing.T) {
 	m.filterSearch()
 	if r := m.selected(); r.sname != "work" {
 		t.Errorf("selected %s", r.sname)
+	}
+}
+
+func TestSearchResultsAndHighlightsAcrossViews(t *testing.T) {
+	for _, tab := range []int{workspace, overview, active, pending, snoozed, recent} {
+		t.Run(tabs[tab], func(t *testing.T) {
+			p := pane{id: "%1", session: "$1", window: "@1", sname: "Tools", wname: "Login", task: "Check Login", claimed: true, agent: "Codex", state: "blocked", events: []event{{kind: "done", label: "Task completed", at: 990, count: 1}}}
+			state := "Blocked"
+			if tab == snoozed {
+				p.mark.until = 2000
+				state = "Snoozed"
+			}
+			if tab == recent {
+				state = "done"
+			}
+			other := p
+			other.id, other.session, other.wname, other.task = "%2", "$2", "Else", "Setup"
+			m := dashboard()
+			m.Update(snapshot{panes: []pane{other, p}})
+			m.changeView(tab)
+			prefix := "@co /tools #" + strings.ToLower(state) + " "
+			for _, tc := range []struct {
+				q    string
+				want bool
+			}{
+				{"test", false}, {"~test", false}, {"lgn", false}, {"~lgn", true}, {"LOGIN check", true},
+				{prefix + "login", true}, {prefix + "~lgn", true}, {prefix + "login missing", false}, {"@claude ~lgn", false},
+			} {
+				m.cur().input.SetValue(tc.q)
+				m.filterSearch()
+				if (len(m.list) > 0) != tc.want {
+					t.Fatalf("query %q: %d rows", tc.q, len(m.list))
+				}
+				for _, r := range m.list {
+					if r.id != p.id {
+						t.Fatalf("%q leaked %s", tc.q, r.id)
+					}
+				}
+			}
+			m.cur().input.SetValue(prefix + "~lgn")
+			m.filterSearch()
+			cols := m.columns(130)
+			var result string
+			for _, r := range m.list {
+				switch tab {
+				case workspace:
+					result += m.tree(r, 130, true, cols)
+				case overview:
+					result += m.overviewLine(r, 130, true, cols)
+				case recent:
+					result += m.historyLine(r, 130, true, cols)
+				default:
+					result += strings.Join(m.card(r, 130, true, cols), "")
+				}
+			}
+			for _, want := range []string{"Co", "Tools", state, "L", "g", "n"} {
+				found := false
+				for _, bg := range []string{surface, mantle, tint(hue(p)), tint(mauve), tint(blue)} {
+					if strings.Contains(result, paint(want, peach, bg, true)) {
+						found = true
+					}
+				}
+				if !found {
+					t.Errorf("missing highlight %q in %q", want, strings.TrimSpace(ansi.Strip(result)))
+				}
+			}
+			if tab == active || tab == recent {
+				nav, _ := m.navigation(150, m.counts())
+				if !strings.Contains(ansi.Strip(nav), "1/2") {
+					t.Error(ansi.Strip(nav))
+				}
+			}
+		})
+	}
+}
+
+func TestHistoryPreviewRespectsQueryAndCutoff(t *testing.T) {
+	m := dashboard()
+	m.now = time.Unix(5000, 0)
+	m.historyRange = 1
+	m.ps[0].events = []event{{at: 1500, kind: "done", label: "Task completed", count: 3, repeats: []int64{1400, 1300}}, {at: 1450, kind: "input", label: "Requested input"}}
+	m.changeView(recent)
+	m.cur().input.SetValue("#done verify")
+	m.filterSearch()
+	m.expandedHistory = true
+	preview := ansi.Strip(strings.Join(m.details(80, 40), " "))
+	if len(m.list) != 1 || m.selected().history.count != 2 || len(m.selected().history.repeats) != 1 || strings.Contains(preview, "Requested input") {
+		t.Fatal(preview)
+	}
+	if hint := m.rowSearch(m.selected().pane).historyContext(m.selected()); hint != "#done · Verify changes" {
+		t.Fatal(hint)
+	}
+}
+
+func TestSearchUnicodeAndRepeatedHighlights(t *testing.T) {
+	got := parseSearch("k 文").highlight("K 文 k", text, mantle, false)
+	if ansi.Strip(got) != "K 文 k" {
+		t.Fatal(got)
+	}
+	for _, s := range []string{"K", "文", "k"} {
+		if !strings.Contains(got, paint(s, peach, mantle, true)) {
+			t.Error(s)
+		}
+	}
+}
+
+func TestSuggestionsRespectTabAndHistoryLinks(t *testing.T) {
+	m := dashboard()
+	p := pane{id: "%1", session: "$1", sname: "tools", agent: "Claude", claimed: true, state: "blocked", events: []event{{kind: "input", at: 990}}}
+	link := p
+	link.sname, link.session = "work", "$2"
+	m.ps = []pane{p, link, {id: "%3", session: "$3", sname: "shell"}}
+	for _, tc := range []struct {
+		tab     int
+		q, want string
+	}{
+		{recent, "#input /", "/tools /work"}, {recent, "/work #", "#input"}, {active, "/", "/tools /work"},
+		{pending, "#", "#blocked"}, {snoozed, "#", ""}, {workspace, "/", "/shell /tools /work"},
+	} {
+		m.changeView(tc.tab)
+		m.cur().input.SetValue(tc.q)
+		if got := strings.Join(m.filterSuggestions(), " "); got != tc.want {
+			t.Errorf("%s %q got %q", tabs[tc.tab], tc.q, got)
+		}
 	}
 }

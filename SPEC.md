@@ -29,7 +29,7 @@ Choose the initial view once. A refresh must never change tabs, steal focus or r
 | Overview | Requests ordered by priority, working agents, snoozed reminders by wake time, completions and sessions. Hide empty sections, show counts and allow independent folding. |
 | Workspace | Sessions by last attachment, then windows and panes by index. Preserve manual names. |
 | Agents | Pinned first, then working and idle agents. |
-| History | Retained events across open panes, newest first. Keep later live requests distinct. |
+| History | Show the last 24 hours across open panes, newest first. F4 narrows the range to 1, 3, 6 or 12 hours. Keep later live requests distinct. |
 
 The masthead shows Orbit, navigation and clickable nonzero counts. Clicking the activity chart opens History. Activity beside the tabs counts events from open panes in twelve equal buckets over 12 hours by default. F3 or clicking the range cycles through 12h, 24h, 1h, 3h and 6h. Count linked panes once. Hide the chart when space is limited.
 
@@ -55,7 +55,7 @@ The masthead shows Orbit, navigation and clickable nonzero counts. Clicking the 
 | Ctrl-K / ? | Open a searchable action palette or key help. Ctrl-U clears only the palette filter while open. |
 | Esc | Cancel the current prompt or overlay, otherwise close without switching |
 
-Show a scrollable shortcut guide on `?` with Smart Search examples first. Restore the current query and selection on dismissal. Color the leading filter and suggest live agents (`@`), states (`#`) and sessions (`/`). Treat the rest of the query as fuzzy text. A leading `>` opens the filtered action palette for the selection.
+Show a scrollable shortcut guide on `?` with Smart Search examples first. Restore the current query and selection on dismissal. Color the leading filter and suggest live agents (`@`), states (`#`) and sessions (`/`). Match each remaining word within a field, ignoring case. A leading `~` on the text enables fuzzy matching within each field. A leading `>` opens the filtered action palette for the selection.
 
 Search session, window, pane label, command, path, agent, project, ticket and task summary. Preserve ancestors of matches in Workspace, expand them temporarily and restore collapse state when the query clears. Retain query, selected target and scroll offset per view for the life of the popup. Distinguish no matches from an empty queue. Never jump or act on an empty selection.
 

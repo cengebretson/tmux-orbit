@@ -54,7 +54,7 @@ separately. Orbit also works as a standalone navigator.
 Verify the downloaded archive against its entry in `SHA256SUMS` with
 `shasum -a 256 <archive>`. Extract into an empty folder. Run the included
 `./tmux-orbit --version` and place the executable on PATH for manual use.
-For TPM, copy it to `.bin/tmux-orbit-0.2.0` under the Orbit plugin directory
+For TPM, copy it to `.bin/tmux-orbit-0.3.0` under the Orbit plugin directory
 (create `.bin` first). Match the version in the plugin’s `VERSION` file.
 The archive includes both fonts and the shared Attention presets.
 
@@ -81,7 +81,7 @@ When multiple clients share one session they also share its selected window.
 
 | Key | Action |
 | --- | --- |
-| F4 in History | Cycle all retained events, 1h, 3h, 6h, 12h and 24h |
+| F4 in History | Cycle 24h (default), 1h, 3h, 6h and 12h |
 | Type, Backspace, Ctrl-U | Search, edit, clear |
 | Up / Down | Move selection |
 | Ctrl-Right | Accept the suggested search suffix for the current selection |
@@ -136,7 +136,11 @@ Press `?` for grouped shortcuts and Smart Search examples. Use the arrow
 keys, mouse wheel, Page Up or Page Down to scroll. Esc returns to the
 same selection and search.
 
-Combine filters in any order before fuzzy text. For example,
+Combine filters in any order before search text. Each word must occur
+within a single field, ignoring case. Words can match different fields
+in any order. Use `~` before the text for fuzzy matching, for example
+`@codex ~tsts` to find “tests”. Agents and History show matching and
+total counts on the selected tab when filtered. For example,
 `@claude #blocked /riskos` finds blocked Claude panes in matching sessions.
 `/riskos @claude #input login` also searches for “login”. All filters must
 match. History checks the event's state and the pane's current agent and
@@ -148,7 +152,7 @@ suggested filter, Tab switches views. Ctrl-Right also completes ordinary
 search text.
 
 Start a search with `@codex` for an agent, `#working` or `#blocked` for a
-state, or `/tools` for a session. Add a space and a fuzzy query to narrow
+state, or `/tools` for a session. Add a space and search text to narrow
 the results. In Overview, an agent, state, or ticket search such as
 `DEMO-123` also finds matching idle panes. Type `>` to open actions for
 the selected target, then filter with a command name such as `rename`.
@@ -169,8 +173,11 @@ Click the range label or press F3 to cycle through 12h, 24h, 1h, 3h and
 The sparkline divides the range into twelve equal intervals, newest on
 the right. It counts retained timeline events from visible open panes,
 including repeated events. Linked panes count once. Search filters the rows
-while the chart stays global. History is limited to the entries still
-available from tmux-attention. F4 filters History independently of the graph.
+while the chart stays global. With tmux-attention 0.22.0 or newer,
+History covers the last 24 hours per open pane. F4 narrows the timeline
+independently of the graph. Claiming, disowning or closing a pane clears
+its history. Older versions supply only the eight most recent events.
+Upgrading preserves those entries but cannot recover discarded events.
 Use #input to find past requests even after an agent returns to work.
 @agent, /session and ticket searches use current pane metadata.
 
