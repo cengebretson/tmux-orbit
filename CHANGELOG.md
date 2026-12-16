@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - Orbit Symbols 2.4 adds a header preset with native Powerline caps, a bullet, a rounded divider, session and folder icons, three Moshi expressions, and branch, pull request and CI icons. All 2.3 codepoints are unchanged.
+- Add optional Orbit Caps for shallower active tabs and project badges in Ghostty. Install with `scripts/install-font.sh --caps` and apply the printed mappings.
 
 ## 0.3.0
 

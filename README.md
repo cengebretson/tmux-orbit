@@ -54,7 +54,7 @@ separately. Orbit also works as a standalone navigator.
 Verify the downloaded archive against its entry in `SHA256SUMS` with
 `shasum -a 256 <archive>`. Extract into an empty folder. Run the included
 `./tmux-orbit --version` and place the executable on PATH for manual use.
-For TPM, copy it to `.bin/tmux-orbit-0.3.0` under the Orbit plugin directory
+For TPM, copy it to `.bin/tmux-orbit-0.4.0` under the Orbit plugin directory
 (create `.bin` first). Match the version in the plugin’s `VERSION` file.
 The archive includes both fonts and the shared Attention presets.
 
@@ -271,6 +271,25 @@ For Ghostty, add this line to the config and open a new terminal.
 font-codepoint-map = U+F5000-U+F502F=Orbit Symbols
 font-codepoint-map = U+F5100-U+F51EE=Orbit Symbols 2.4
 ```
+
+### Optional shallow corners in Ghostty
+
+Run `./scripts/install-font.sh --caps` and add the two extra mappings it prints.
+Orbit Caps uses Powerline slots U+E0BD and U+E0BF so Ghostty can stretch the
+corners to the full cell height. The mappings replace two redundant slash
+glyphs throughout Ghostty. Skip them if another theme uses those slots.
+
+After sourcing `font/v2/header.conf`, use these overrides before building
+your window and project formats on clients with Orbit Caps installed.
+
+```tmux
+set -g @orbit_header_left ""
+set -g @orbit_header_right ""
+```
+
+Rebuild the optional font with `uv run font/v2/build_caps.py` in the source checkout.
+
+### Preview and animation presets
 
 Run `tmux-orbit --symbol-preview` outside tmux in a new Ghostty window.
 Compare Classic (0), Visor (1), Scout (2) and Mini (3). Number keys switch
