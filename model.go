@@ -185,6 +185,11 @@ type model struct {
 	hoverTab                               int // one based
 	saved                                  *panelState
 	activityRange, historyRange            int
+	curve                                  bool
+	widgets                                headerWidgets
+	transition                             *activityTransition
+	sessionLines                           map[string][12]int
+	glide                                  *selectionGlide
 	helpOffset                             int
 	feedback                               activityFeedback
 	plain, static                          bool
@@ -257,6 +262,7 @@ func (m *model) move(i int) {
 }
 
 func (m *model) rebuild() {
+	m.glide = nil
 	c := m.cur()
 	if m.tab == recent {
 		m.list = historyRows(m.ps, c.input.Value(), m.historyCutoff())
@@ -386,9 +392,30 @@ func (m *model) Init() tea.Cmd { return tea.Batch(tick(), func() tea.Msg { retur
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
+	case glideStep:
+		if m.glide == nil || v.glide != m.glide {
+			return m, nil
+		}
+		if v.at.Sub(m.glide.start) >= glideDuration {
+			m.glide = nil
+			return m, nil
+		}
+		m.glide.position = m.glide.at(v.at)
+		return m, m.glide.next()
+	case activityStep:
+		if m.transition == nil || v.transition != m.transition {
+			return m, nil
+		}
+		m.transition.frame++
+		if m.transition.frame >= activityFrames {
+			m.transition = nil
+			return m, nil
+		}
+		return m, m.transition.next()
 	case pulse:
 		m.now = time.Time(v)
 		m.frame = (m.frame + 1) % 80
+		m.rotateWidgets()
 		if m.notice != "" && !m.expires.IsZero() && !m.now.Before(m.expires) {
 			m.notice = ""
 			m.expires = time.Time{}
@@ -410,6 +437,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.FocusMsg:
 		m.blurred = false
 	case tea.WindowSizeMsg:
+		m.glide = nil
+		m.widgets.hover = false
 		m.w, m.h = v.Width, v.Height
 		if !m.manual {
 			m.preview = m.w >= 120
@@ -449,6 +478,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.ps = v.panes
 			m.standalone = v.standalone
+			m.updateSessionLines()
 			if m.standalone && m.tab != workspace {
 				m.restorePanel()
 				m.tab, m.lastInbox, m.auto = workspace, workspace, false
@@ -515,6 +545,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.editSearch(tea.PasteMsg{Content: safe(v.Content)})
 	case tea.KeyPressMsg:
+		m.widgets.hover = false
 		m.hoverKey, m.hoverTab, m.hoverPane = "", 0, ""
 		k := v.String()
 		if k == "ctrl+c" {
@@ -565,6 +596,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "home", "end", "delete", "backspace", "ctrl+h", "ctrl+w", "ctrl+backspace", "ctrl+delete", "alt+backspace", "alt+delete", "ctrl+left", "ctrl+right", "alt+left", "alt+right":
 			return m, m.editSearch(v)
 		}
+		var motion tea.Cmd
 		old := m.selected().key
 		switch k {
 		case "esc":
@@ -586,7 +618,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.filterSearch()
 			}
 		case "f3":
-			m.cycleActivity()
+			return m, m.cycleActivity()
+		case "f6":
+			m.switchWidget(1)
+			return m, nil
+		case "f7":
+			if m.widgets.enabled {
+				m.widgets.paused = !m.widgets.paused
+				m.widgets.ticks = 0
+			}
 			return m, nil
 		case "ctrl+l":
 			m.compact = !m.compact
@@ -623,9 +663,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.scroll(step)
 		case "up":
-			m.move(c.index - 1)
+			motion = m.navigate(c.index - 1)
 		case "down":
-			m.move(c.index + 1)
+			motion = m.navigate(c.index + 1)
 		case "left", "right":
 			if m.tab == overview && len(m.list) > 0 && (k == "left" || m.list[c.index].folded) {
 				m.toggleSection(c.index, k == "left")
@@ -670,7 +710,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.repo = repository{}
 			m.capture = ""
 		}
-		return m, m.previewCmd()
+		return m, tea.Batch(motion, m.previewCmd())
 	}
 	return m, nil
 }

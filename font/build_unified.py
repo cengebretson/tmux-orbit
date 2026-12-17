@@ -4,6 +4,7 @@
 # ///
 """Assemble the single installable Orbit font from the original glyph sets."""
 
+from math import hypot
 from pathlib import Path
 
 from fontTools.fontBuilder import FontBuilder
@@ -24,6 +25,7 @@ EXPECTED = {
     *range(0xF5000, 0xF5030),
     *range(0xF5100, 0xF51FD),
     *range(0xF5700, 0xF5706),
+    *range(0xF5800, 0xF5870),
     0xE0B9, 0xE0BB, 0xE0BD, 0xE0BF,
 }
 
@@ -80,6 +82,91 @@ def fit_underline(code, glyph, source):
     return glyph
 
 
+def chart_cell(pen):
+    # Identical invisible bounds keep terminal scaling and baseline rounding
+    # independent of the segment's height, direction and endpoint pulse.
+    for x in (0, 600):
+        pen.moveTo((x, -300))
+        pen.lineTo((x, 1020))
+        pen.closePath()
+    return pen.glyph()
+
+
+def activity_glyphs():
+    # A cubic smoothstep through the measured values has a horizontal tangent
+    # at each cell edge. Offset both sides along its normal for constant weight.
+    levels = range(-95, 816, 130)
+    half = 37
+    for i, y in enumerate(levels):
+        for j, end in enumerate(levels):
+            pen = TTGlyphPen(None)
+            sides = ([], [])
+            for step in range(12):
+                t = (step + 0.5) / 12
+                center = y + (end - y) * t * t * (3 - 2 * t)
+                slope = (end - y) * t * (1 - t) / 100
+                dy = half / hypot(1, slope)
+                for side, sign in zip(sides, (1, -1)):
+                    side.append((round(600 * t - sign * slope * dy),
+                                 round(center + sign * dy)))
+            # Pin the first and last control points to the edge tangents.
+            for side, sign in zip(sides, (1, -1)):
+                side[0] = (side[0][0], y + sign * half)
+                side[-1] = (side[-1][0], end + sign * half)
+            pen.moveTo((0, y + half))
+            pen.qCurveTo(*sides[0], (600, end + half))
+            pen.lineTo((600, end - half))
+            pen.qCurveTo(*reversed(sides[1]), (0, y - half))
+            pen.closePath()
+            yield 0xF5800 + i * 8 + j, chart_cell(pen)
+
+        # Keep the endpoint attached to the last line as the dot breathes.
+        for phase, radius in enumerate((108, 134, 160, 186)):
+            pen = TTGlyphPen(None)
+            pen.moveTo((0, y + half))
+            pen.lineTo((300, y + half))
+            pen.lineTo((300, y - half))
+            pen.lineTo((0, y - half))
+            pen.closePath()
+            pen.moveTo((300, y + radius))
+            for x, dy, ex, ey in [(1, 1, 1, 0), (1, -1, 0, -1),
+                                  (-1, -1, -1, 0), (-1, 1, 0, 1)]:
+                pen.qCurveTo((300 + x * radius, y + dy * radius),
+                             (300 + ex * radius, y + ey * radius))
+            pen.closePath()
+            yield 0xF5840 + i * 4 + phase, chart_cell(pen)
+
+
+def capsule(width, height, left=True, right=True):
+    """Center a heat cell or an end-capped section of the workload bar."""
+    pen = TTGlyphPen(None)
+    x0 = (600 - width) // 2 if left else 0
+    x1 = (600 + width) // 2 if right else 600
+    y0, y1 = 360 - height // 2, 360 + height // 2
+    r = min(width, height) // 2
+    a, b = r if left else 0, r if right else 0
+    pen.moveTo((x0 + a, y1))
+    pen.lineTo((x1 - b, y1))
+    if b:
+        pen.qCurveTo((x1, y1), (x1, y1 - b))
+    pen.lineTo((x1, y0 + b))
+    if b:
+        pen.qCurveTo((x1, y0), (x1 - b, y0))
+    pen.lineTo((x0 + a, y0))
+    if a:
+        pen.qCurveTo((x0, y0), (x0, y0 + a))
+    pen.lineTo((x0, y1 - a))
+    if a:
+        pen.qCurveTo((x0, y1), (x0 + a, y1))
+    pen.closePath()
+    # Keep Ghostty's scaling and side bearings consistent for every cell.
+    for edge in (0, 600):
+        pen.moveTo((edge, 360))
+        pen.lineTo((edge, 361))
+        pen.closePath()
+    return pen.glyph()
+
+
 def build():
     glyphs, metrics, cmap = {}, {}, {}
     for group, path in SOURCES.items():
@@ -109,11 +196,26 @@ def build():
                     bearing = 0
                 glyphs[name] = glyph
                 metrics[name] = advance, bearing
+    for code, glyph in activity_glyphs():
+        assert code not in cmap
+        name = f"activity.{code:X}"
+        cmap[code] = name
+        glyphs[name] = glyph
+        metrics[name] = (600, 0)
+    for i in range(16):
+        name = f"meter.{i}"
+        cmap[0xF5860 + i] = name
+        if i < 8:
+            # Two thicknesses, with bit 0 for the left end and bit 1 for the right.
+            glyphs[name] = capsule(504, 340 if i < 4 else 144, i & 1, i & 2)
+        else:
+            glyphs[name] = capsule(366, 366 + 140 * (i - 8))
+        metrics[name] = (600, 0)
     assert cmap.keys() == EXPECTED
     fb = FontBuilder(1000, isTTF=True)
     fb.font.recalcTimestamp = False
     fb.font["head"].created = fb.font["head"].modified = 3800000000
-    fb.font["head"].fontRevision = 3.007
+    fb.font["head"].fontRevision = 3.010
     fb.setupGlyphOrder(list(glyphs))
     fb.setupCharacterMap(cmap)
     fb.setupGlyf(glyphs)
@@ -122,10 +224,10 @@ def build():
     fb.setupNameTable(dict(
         familyName="Orbit Symbols 3.0",
         styleName="Regular",
-        uniqueFontIdentifier="Orbit Symbols 3.007",
+        uniqueFontIdentifier="Orbit Symbols 3.010",
         fullName="Orbit Symbols 3.0 Regular",
         psName="OrbitSymbols3-Regular",
-        version="Version 3.007",
+        version="Version 3.010",
     ))
     fb.setupOS2(sTypoAscender=900, sTypoDescender=-200,
                 usWinAscent=1310, usWinDescent=590)

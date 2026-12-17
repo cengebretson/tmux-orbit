@@ -53,7 +53,8 @@ done
 [[ -x .bin/tmux-orbit-1.0.0 ]]
 installed="$HOME/Library/Fonts/OrbitSymbols3-Regular.ttf"
 cmp font/OrbitSymbols3-Regular.ttf "$installed"
-scripts/install-font.sh --caps >/dev/null
+mapping=$(scripts/install-font.sh --caps)
+[[ $mapping == *U+F5800-U+F586F* ]]
 echo custom > "$installed"
 if scripts/install-font.sh 2>error; then exit 1; fi
 grep -q 'Different font' error

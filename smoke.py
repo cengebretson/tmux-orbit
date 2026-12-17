@@ -161,6 +161,7 @@ with tempfile.TemporaryDirectory() as directory:
         subprocess.run([str(exe.with_name("bind.sh"))], check=True,
                        env=dict(env, TMUX=sock + ",1,0"))
         tm("set-option", "-g", "mouse", "on")
+        tm("set-option", "-g", "@orbit-activity-graph", "rotate")
         tm("set-option", "-s", "escape-time", "10")
         if env.get("ORBIT_TEST_PIN"):
             tm("set-option", "-g", "@tmux_attention_icon_pinned", env["ORBIT_TEST_PIN"])
@@ -201,6 +202,14 @@ with tempfile.TemporaryDirectory() as directory:
             tm("refresh-client", "-t", home_client)
             view = screen()
         assert "Agents 1" in view, view[:650]
+        if env.get("ORBIT_SYMBOLS") in ("1", "visor", "scout", "mini") and not plain:
+            assert any(0xF5840 <= ord(c) <= 0xF585F for c in view), view[:650]
+            heatmap = screen(b"\x1b[17~", .5)
+            assert any(0xF5868 <= ord(c) <= 0xF586F for c in heatmap), heatmap[-400:]
+            activity = screen(b"\x1b[17~", .5)
+            assert any(0xF5840 <= ord(c) <= 0xF585F for c in activity), activity[-400:]
+        else:
+            assert not any(0xF5800 <= ord(c) <= 0xF585F for c in view)
         suggestions = screen(b"@co", .4)
         assert "Tab Complete" in suggestions, suggestions[-350:]
         screen(b"\t", .3)

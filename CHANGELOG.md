@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Show session heatmaps in Workspace with `rotate` and sparklines with `curve`. The selection highlight glides between visible rows unless plain or static mode is enabled.
+
+- Orbit Symbols 3.010 smooths the line between activity intervals and keeps its stroke weight consistent on steep slopes.
+- Set `@orbit-activity-graph rotate` with Orbit Symbols 3.009 or newer to alternate between Activity and Heatmap. Extend the Ghostty mapping through U+F586F. F6 switches views and F7 pauses rotation.
+- Add an optional eight-level activity curve with a pulsing endpoint, rounded range selector and animated F3 transitions. Map `U+F5800-U+F585F` to Orbit Symbols 3.008 and set `@orbit-activity-graph curve` to enable it. The default graph remains Braille.
+
 - Add 14 statusline icons in Orbit Symbols 3.007 for editor modes, worktrees, model selection, auto mode, effort levels and meter cells. Extend the Ghostty mapping to U+F51FC.
 - Use the bold 120% session puzzle in Slate and Orbit with Orbit Symbols 3.004. Enlarge the Orbit wordmark icon in 3.005.
 - Lower the four tab icons by 0.05 em in Orbit Symbols 3.002.

@@ -196,12 +196,12 @@ func (m *model) overviewLine(r row, w int, on bool, cols listColumns) string {
 
 var activityHours = [...]int64{12, 24, 1, 3, 6}
 
-func (m *model) cycleActivity() {
-	m.activityRange = (m.activityRange + 1) % len(activityHours)
-}
-
 func (m *model) rangeLabel() string {
-	return fmt.Sprintf("%2dh ↻", activityHours[m.activityRange])
+	label := fmt.Sprintf("%2dh ↻", activityHours[m.activityRange])
+	if m.curve {
+		return m.pill(label, "#a7f3ff", "#263d51", mantle)
+	}
+	return paint(label, sapphire, mantle, true)
 }
 
 // Twelve equal rolling buckets, oldest first, from retained pane history.
@@ -239,13 +239,29 @@ func (m *model) overviewActivity(w int) string {
 		total += n
 	}
 	label := fmt.Sprintf("  %d / ", total)
+	if m.curve {
+		// The selector's two caps take the place of the slash and space.
+		label = fmt.Sprintf("  %d ", total)
+		if m.widgets.enabled {
+			label = fmt.Sprintf(" %3d ", total)
+		}
+	}
 	selector := m.rangeLabel()
 	if w < len(bins)+l.Width(label)+l.Width(selector) {
 		return ""
 	}
+	if m.curve {
+		levels := m.activityLevels(bins, peak)
+		var chart string
+		if m.widgets.view == heatmapView {
+			chart = m.heatmap(levels)
+		} else {
+			chart = m.activityCurve(levels)
+		}
+		return chart + paint(label, text, mantle, false) + selector
+	}
 	// One time bucket per cell. Connect adjacent heights using the
 	// two dot columns so steep changes still read as a continuous line.
-	tones := [...]string{lavender, "#acbbfc", "#a4bdfb", "#9cbffa", "#94c1f9", "#8cc3f8", "#84c5f7", "#7cc7f6", "#74c9f5", "#6ccbf4", "#64cdf3", sapphire}
 	dots := [2][4]rune{{0x40, 4, 2, 1}, {0x80, 32, 16, 8}}
 	prev := 0
 	var chart strings.Builder
@@ -256,7 +272,7 @@ func (m *model) overviewActivity(w int) string {
 			left = (prev + level + 1) / 2
 		}
 		glyph := string(rune(0x2800) | dots[0][left] | dots[1][level])
-		tone := tones[i]
+		tone := activityTones[i]
 		if n == 0 && prev == 0 {
 			tone = edge
 		}
@@ -266,7 +282,7 @@ func (m *model) overviewActivity(w int) string {
 		chart.WriteString(paint(glyph, tone, mantle, i == len(bins)-1))
 		prev = level
 	}
-	return chart.String() + paint(label, muted, mantle, false) + paint(selector, sapphire, mantle, true)
+	return chart.String() + paint(label, muted, mantle, false) + selector
 }
 
 func (m *model) groupSections() {

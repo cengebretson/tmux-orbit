@@ -140,6 +140,7 @@ func TestSameSecondHistoryFocus(t *testing.T) {
 		"2026-12-16 10:00:00  marked  review  source=codex  reason=ready  id=def",
 	})}
 	m := newModel(false)
+	m.now = time.Date(2026, 12, 16, 10, 1, 0, 0, time.Local)
 	m.Update(snapshot{panes: []pane{p}})
 	m.changeView(recent)
 	m.move(2)

@@ -168,8 +168,12 @@ func run(inbox, dashboard, tree bool, client string, ui, next, back bool, from s
 	m.orbitSymbols = (useSymbols || variant > 0) && !m.plain
 	m.orby = variant
 	if m.orbitSymbols {
-		caps, err := tm("display-message", "-p", "-c", client, "#{E:@orbit_tab_left}#{E:@orbit_tab_right}")
+		settings, err := tm("display-message", "-p", "-c", client, "#{E:@orbit_tab_left}#{E:@orbit_tab_right}|#{@orbit-activity-graph}")
+		caps, graph, _ := strings.Cut(settings, "|")
 		m.softCaps = err == nil && caps == softLeft+softRight
+		// A Symbols preset alone doesn't guarantee the client has the 3.008 glyphs.
+		m.widgets.enabled = err == nil && graph == "rotate"
+		m.curve = err == nil && (graph == "curve" || graph == "rotate")
 	}
 
 	if !tree && !inbox {

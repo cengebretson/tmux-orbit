@@ -41,7 +41,7 @@ func (m *model) expand(terminal bool) {
 func attentionShortcut(key string) bool {
 	switch key {
 	case "tab", "shift+tab", "ctrl+a", "ctrl+t", "ctrl+e", "ctrl+z", "ctrl+o", "ctrl+g",
-		"alt+1", "alt+2", "alt+3", "alt+5", "alt+6", "f3", "f4":
+		"alt+1", "alt+2", "alt+3", "alt+5", "alt+6", "f3", "f4", "f6", "f7":
 		return true
 	}
 	return false
@@ -144,7 +144,33 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 		}
 		return nil
 	}
-	if _, motion := msg.(tea.MouseMotionMsg); motion {
+	_, motion := msg.(tea.MouseMotionMsg)
+	if motion {
+		m.widgets.hover = false
+	}
+	if y == tabsY && m.framed() && !m.standalone && (click || m.widgets.enabled && (motion || delta != 0)) {
+		counts := m.counts()
+		nav, _ := m.navigation(m.innerWidth(), counts)
+		working, idle := m.stats()
+		stats, _ := m.counters(m.innerWidth(), working, counts[pending], idle)
+		chart, start := m.activityPosition(m.innerWidth(), l.Width(nav), l.Width(stats))
+		end := start + l.Width(chart)
+		if x >= start && x < end {
+			m.widgets.hover = true
+			if delta != 0 {
+				m.switchWidget(delta)
+				return nil
+			}
+			if click {
+				if x >= end-l.Width(m.rangeLabel()) {
+					return m.cycleActivity()
+				}
+				m.changeView(recent)
+				return m.resetPreview()
+			}
+		}
+	}
+	if motion {
 		m.hoverKey, m.hoverTab = "", 0
 		m.hoverPane = m.mapTarget(x, y-bodyY)
 		if x >= 0 && x < m.innerWidth() && y == tabsY {
@@ -195,23 +221,11 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 		m.placeCaret(x)
 		return nil
 	}
+	var glideCmd tea.Cmd
 	old := m.selected().key
 	if click && y == tabsY {
 		counts := m.counts()
-		nav, hits := m.navigation(m.innerWidth(), counts)
-		if m.framed() {
-			working, idle := m.stats()
-			stats, _ := m.counters(m.innerWidth(), working, counts[pending], idle)
-			chart, start := m.activityPosition(m.innerWidth(), l.Width(nav), l.Width(stats))
-			if x >= start && x < start+l.Width(chart) {
-				if x >= start+l.Width(chart)-l.Width(m.rangeLabel()) {
-					m.cycleActivity()
-					return nil
-				}
-				m.changeView(recent)
-				return m.resetPreview()
-			}
-		}
+		_, hits := m.navigation(m.innerWidth(), counts)
 		for _, b := range hits {
 			if x >= b.start && x < b.end {
 				m.changeView(b.tab)
@@ -236,7 +250,7 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return nil
 		}
 		if delta != 0 {
-			m.move(m.cur().index + delta)
+			glideCmd = m.navigate(m.cur().index + delta)
 		} else if click {
 			if m.tab == overview {
 				for _, slot := range m.slots() {
@@ -247,7 +261,7 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 				}
 			}
 			if i := m.hitRow(y); i >= 0 {
-				m.move(i)
+				glideCmd = m.navigate(i)
 			}
 		}
 	}
@@ -257,7 +271,7 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 	m.offset = 0
 	m.repo = repository{}
 	m.capture = ""
-	return m.previewCmd()
+	return tea.Batch(glideCmd, m.previewCmd())
 }
 
 type tabHit struct{ tab, start, end int }

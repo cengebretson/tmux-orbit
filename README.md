@@ -123,6 +123,7 @@ When multiple clients share one session they also share its selected window.
 | Key | Action |
 | --- | --- |
 | F4 in History | Cycle 24h (default), 1h, 3h, 6h and 12h |
+| F6 / F7 | In rotating mode, switch widgets / pause or resume rotation |
 | Type, Backspace, Ctrl-U | Search, edit, clear |
 | Up / Down | Move selection |
 | Ctrl-Right | Accept the suggested search suffix for the current selection |
@@ -172,6 +173,46 @@ The orbit indicator moves while agents work unless `ORBIT_STATIC=1` is set.
 At 146 columns and above, the title, tabs and counters share a single row.
 Click the activity graph or event count to open History. The graph
 shades from lavender to cyan and highlights the most recent interval.
+
+For a smooth activity curve, install [Orbit Symbols](#orbit-symbols) 3.008
+or newer and update the font mapping on every attached terminal. Enable
+the curve in tmux.conf and launch Orbit with `--symbols` or an Orby preset.
+
+```tmux
+set -g @orbit-activity-graph curve
+```
+
+The dot at the right marks the newest interval. Click the rounded time
+selector or press F3 to animate the change between ranges. `ORBIT_STATIC=1`
+keeps the dot still and switches ranges immediately. Leave the option unset
+for older fonts. Plain mode and popups without Orbit Symbols use Braille.
+
+In `rotate` mode, Workspace shows a 12-cell heatmap beside each session
+when space allows. It stays visible as the header rotates. In `curve` mode,
+sessions use sparklines. Both styles share a scale across sessions and follow the F3 range.
+They stay visible when you collapse a session. Selection moves immediately
+while the highlight glides into place. Set `ORBIT_STATIC=1` to skip the glide.
+
+### Rotating header
+
+With Orbit Symbols 3.009 or newer mapped on every client, use this setting
+instead of `curve`. Launch with `--symbols` or an Orby preset and tmux-attention.
+
+```tmux
+set -g @orbit-activity-graph rotate
+```
+
+Orbit alternates between Activity and Heatmap every ten seconds, starting
+on Activity. Hover to hold a view.
+Scroll over the widget or press F6 to switch manually. F7 pauses or resumes
+rotation for this popup. Static mode keeps manual switching available.
+
+| Widget | What it shows | Click |
+| --- | --- | --- |
+| Activity | Event counts across twelve intervals, newest on the right | History |
+| Heatmap | The same intervals as Activity. Taller, warmer cells mark busier intervals relative to the peak. | History |
+
+Click the time selector or press F3 to change the range for both views.
 
 Press `?` for grouped shortcuts and Smart Search examples. Use the arrow
 keys, mouse wheel, Page Up or Page Down to scroll. Esc returns to the
@@ -299,8 +340,11 @@ depends on the client and terminal settings.
 ## Orbit Symbols
 
 [Orbit Symbols 3.0](font/OrbitSymbols3-Regular.ttf) is the only Orbit font
-to install. Its 311 glyphs cover Classic, all Orby styles, number badges,
-header icons, statusline icons, regular and compact corners, and the floating underline.
+to install. Its 423 glyphs cover Classic, all Orby styles, number badges,
+header icons, statusline icons, corners, the floating underline and activity curves.
+Version 3.010 smooths the activity curve without changing the font mapping.
+Version 3.009 adds meter segments and heatmap cells at `U+F5860` through `U+F586F`.
+Version 3.008 adds the curve segments and endpoints at `U+F5800` through `U+F585F`.
 Version 3.007 adds 14 icons at `U+F51EF` through `U+F51FC` for editor modes,
 worktrees, model selection, auto mode, effort levels and meter cells.
 Existing codepoints and preset paths are unchanged.
@@ -309,13 +353,13 @@ On the computer running your terminal, enable `@orbit-install-font on` in tmux
 or run `./scripts/install-font.sh --caps`
 from the extracted archive or plugin checkout. It installs one file for the
 current macOS or Linux user and upgrades unmodified Orbit Symbols 3.000
-through 3.006 files by checksum. It leaves custom fonts untouched and
+through 3.009 files by checksum. It leaves custom fonts untouched and
 prints a Ghostty setting without editing your configuration.
 
 Replace all earlier Orbit mappings with this line and reload Ghostty.
 
 ```ini
-font-codepoint-map = U+F5000-U+F502F,U+F5100-U+F51FC,U+F5700-U+F5705,U+E0B9,U+E0BB,U+E0BD,U+E0BF=Orbit Symbols 3.0
+font-codepoint-map = U+F5000-U+F502F,U+F5100-U+F51FC,U+F5700-U+F5705,U+F5800-U+F586F,U+E0B9,U+E0BB,U+E0BD,U+E0BF=Orbit Symbols 3.0
 ```
 
 With Orbit Symbols, Workspace uses outlined numbers 1–9 and a filled peach

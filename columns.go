@@ -9,6 +9,7 @@ import (
 
 // Measure the filtered list once so scrolling and selection keep the same stops.
 type listColumns struct {
+	sessionCount                                             int
 	index, number, description, agent, status, age, location int
 }
 
@@ -17,6 +18,7 @@ func (m *model) columns(w int) listColumns {
 	var windowName, paneName int
 	for _, r := range m.list {
 		if r.kind == session {
+			c.sessionCount = max(c.sessionCount, len(quantity(r.count, "window")))
 			continue
 		}
 		if m.tab == workspace {

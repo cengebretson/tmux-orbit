@@ -130,7 +130,11 @@ func (m *model) tree(r row, w int, on bool, cols listColumns) string {
 		bg = tint(blue)
 	}
 	if on {
-		bg, fg = surface, sapphire
+		fg = sapphire
+	}
+	glow := m.selectionStrength(r.key, on)
+	if glow > 0 {
+		bg = widgetBlend(bg, surface, glow)
 	}
 	collapsed := m.closed[r.key] && m.cur().input.Value() == ""
 	countPrefix := m.disclosure(collapsed) + " "
@@ -142,7 +146,11 @@ func (m *model) tree(r row, w int, on bool, cols listColumns) string {
 	switch r.kind {
 	case session:
 		prefix, name = m.icon(sessionIcon), r.sname
-		right = paint(countPrefix+quantity(r.count, "window")+" ", muted, bg, false)
+		count := quantity(r.count, "window")
+		if m.sessionLines != nil {
+			count = padded(count, max(len(count), cols.sessionCount))
+		}
+		right = paint(countPrefix+count+" ", muted, bg, false)
 	case window:
 		leading = paint(" "+branch, fg, bg, false) + m.windowNumber(r.index, r.current, cols.index, fg, bg)
 		if !r.single {
@@ -198,11 +206,18 @@ func (m *model) tree(r row, w int, on bool, cols listColumns) string {
 		}
 	}
 	if r.kind == session {
+		if levels, ok := m.sessionLines[r.session]; ok && w-2-l.Width(left)-l.Width(right) >= 18 {
+			right = m.sessionLine(levels, bg, glow) + paint("  ", muted, bg, false) + right
+		}
 		if gap := w - 2 - l.Width(left) - l.Width(right); gap >= 10 {
 			left += paint("  "+strings.Repeat("─", gap-4)+"  ", edge, bg, false)
 		}
 	}
 	line := pair(left, right, w-2, bg)
+	if glow > 0 && !m.plain {
+		_, cap := m.caps(bg, mantle)
+		return paint("▎", widgetBlend(mantle, "#89dceb", glow), bg, false) + line + cap
+	}
 	if on || r.key == m.hoverKey {
 		return m.roundedRow(line, bg, mantle)
 	}

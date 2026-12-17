@@ -117,6 +117,12 @@ func (m *model) helpLines(w int) []string {
 			{"Optional", "Install tmux-attention for agent views and history."},
 		}})
 	}
+	if m.widgets.enabled && !m.standalone {
+		groups = append(groups, helpGroup{"Header", sapphire, [][2]string{
+			{"F6 / Wheel", "Switch between Activity and Heatmap"},
+			{"F7", "Pause or resume automatic rotation"},
+		}})
+	}
 	var lines []string
 	cols := 1
 	if w >= 110 {
