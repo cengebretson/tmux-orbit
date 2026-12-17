@@ -1,8 +1,17 @@
 # tmux-orbit
 
 Orbit is a searchable tmux popup built with Go, Bubble Tea v2 and Lip Gloss v2.
-Workspace works with tmux alone. Orbit reads tmux-attention
-pane state. Marker actions use the CLI on PATH or the copy in TPM’s tmux-attention plugin.
+With tmux alone, Orbit opens Workspace. Search sessions, windows and panes,
+preview terminals, manage targets and jump back. Tab accepts session completions.
+The activity graph, agent views and their shortcuts stay hidden. Even
+`--overview` and `--inbox` open Workspace in this mode.
+
+Install [tmux-attention](https://github.com/cengebretson/tmux-attention)
+to add the full dashboard. Orbit checks for its loaded tab icon setting or
+pane markers and history on each refresh. An open Workspace keeps its search
+when the extra views appear. Having the CLI on PATH alone does not enable them.
+
+Orbit reads tmux-attention pane state. Marker actions use the CLI on PATH or the copy in TPM’s tmux-attention plugin.
 Update tmux-attention alongside Orbit. Acknowledgements require a CLI that
 supports `ack --expect-until`. Orbit leaves the request in place if the CLI
 rejects that option.
@@ -14,10 +23,15 @@ rejects that option.
 | Agents | Pinned agents first, then working turns and idle owners |
 | History | Retained events across open panes, newest first |
 
+These instructions describe the current source tree. Check [CHANGELOG.md](CHANGELOG.md)
+for changes since the last binary release. TPM runs the binary for the version
+in its installed checkout. To test local Go changes, build and run
+`./tmux-orbit` directly.
+
 ## Install with TPM
 
 Add this line before TPM starts, reload tmux.conf and press **prefix + I**.
-Open Overview with **prefix + O**. Orbit preserves an existing prefix + O binding.
+Open Orbit with **prefix + O**. Orbit preserves an existing prefix + O binding.
 
 ```tmux
 set -g @plugin 'cengebretson/tmux-orbit'
@@ -50,6 +64,10 @@ binary setup. Both modes reuse an existing binary for the current version.
 For a local checkout, use `run-shell '/absolute/path/to/tmux-orbit/tmux-orbit.tmux'`
 in place of the TPM entry.
 
+Font installation copies Orbit Symbols to the tmux host. It leaves terminal
+configurations unchanged. On a remote server, install the font on the machine
+running your terminal and configure its mapping there.
+
 Use `@orbit-bindings off` to skip bindings. To roll back, remove the preset
 and replacement options, disable Orbit bindings and reload your original
 bindings. Removing a setting alone leaves the current server’s keys and
@@ -63,7 +81,7 @@ separately. Orbit also works as a standalone navigator.
 Verify the downloaded archive against its entry in `SHA256SUMS` with
 `shasum -a 256 <archive>`. Extract into an empty folder. Run the included
 `./tmux-orbit --version` and place the executable on PATH for manual use.
-For TPM, copy it to `.bin/tmux-orbit-0.7.0` under the Orbit plugin directory
+For TPM, copy it to `.bin/tmux-orbit-0.8.0` under the Orbit plugin directory
 (create `.bin` first). Match the version in the plugin’s `VERSION` file.
 The archive includes the unified font, Slate header and shared Attention presets.
 
@@ -79,7 +97,7 @@ go build -o tmux-orbit .
 ./tmux-orbit --next
 ```
 
-Orbit opens Overview by default. Use `--workspace` for the tree or
+With tmux-attention, Orbit opens Overview by default. Use `--workspace` for the tree or
 `--overview` for an explicit dashboard launch. The legacy `--inbox`
 entry point opens a focused request queue, falling back to Agents when
 there are only tracked agents. Tab cycles through the four main views.
@@ -121,7 +139,7 @@ When multiple clients share one session they also share its selected window.
 | Enter | Jump to the selected session, window or pane |
 | ? / Esc | Show help / dismiss help or exit |
 
-**Overview** opens first. Click a heading or press Left on a row to fold
+**Overview** opens first with tmux-attention. Click a heading or press Left on a row to fold
 its section. Right or Enter expands it. Searching temporarily reveals matches
 inside folded sections. Alt-2 clears the Overview search and jumps to requests.
 Snoozed appears only while reminders exist. Search `#snoozed` in Overview
@@ -345,7 +363,9 @@ For a shared v1 setup, source [font/attention.conf](font/attention.conf)
 before loading tmux-attention. This sets the server's status icons and
 animation frames, and exports `ORBIT_SYMBOLS=1` for new processes.
 Use this only when all attached clients can display the font.
-Omit the preset to keep the usual Nerd Font defaults. For a single
+Without an explicit preset, status icons follow tmux-attention. Versions with
+`@tmux_attention_icon_set` support automatic Orbit Symbols detection and a
+Unicode fallback. The popup's own symbols are configured separately. For a single
 popup, `--symbols=false` disables the custom interface icons, and
 `ORBIT_PLAIN=1` forces standard text symbols for pane status too.
 
@@ -458,6 +478,9 @@ after building. It uses the absolute path of the local binary.
 | Option-J or status-left click | Workspace |
 | Shift-Option-J or Option-click on status-left | Overview |
 
+The replacement bindings for Overview and Next are skipped when there is no
+loaded Attention preset, TPM installation or pane marker at binding time.
+Reload tmux.conf after installing Attention to enable those global shortcuts.
 Clicks require tmux mouse mode. Orbit leaves mouse settings and session
 hooks alone. To restore the jumper, source the tmux config that defines your
 previous bindings. A server restart also drops these temporary bindings.

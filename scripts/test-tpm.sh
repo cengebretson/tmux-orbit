@@ -22,6 +22,19 @@ ln -s "$attention" "$tmp/plugins/tmux-attention"
 printf "%s\n" "set -g @plugin 'cengebretson/tmux-orbit'" "set -g @plugin 'cengebretson/tmux-attention'" > "$XDG_CONFIG_HOME/tmux/tmux.conf"
 tmux set-environment -g TMUX_PLUGIN_MANAGER_PATH "$tmp/plugins/"
 tmux set-option -g @orbit-install manual
+# A server without Attention must retain unrelated agent shortcuts.
+tmux bind-key -n M-n display-message previous
+tmux bind-key -n M-J display-message previous
+tmux set-option -g @orbit-bindings replace
+tmux set-environment -g TMUX_PLUGIN_MANAGER_PATH "$tmp/empty/"
+./tmux-orbit.tmux
+tmux list-keys -T root M-n | grep previous
+tmux list-keys -T root M-J | grep previous
+tmux list-keys -T root M-j | grep -- '--workspace'
+tmux set-environment -g TMUX_PLUGIN_MANAGER_PATH "$tmp/plugins/"
+./tmux-orbit.tmux
+tmux list-keys -T root M-n | grep -- '--next'
+tmux set-option -gu @orbit-bindings
 tmux bind-key -n M-j display-message previous
 tmux set-option -g @orbit-orby visor
 "$tpm/scripts/source_plugins.sh"

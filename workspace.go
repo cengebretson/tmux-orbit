@@ -231,7 +231,10 @@ func (m *model) workspaceDetails(r row, w, h int) []string {
 			projects = append(projects, p.project)
 		}
 	}
-	summary := quantity(len(panes), "pane") + "  ·  " + quantity(total, "agent")
+	summary := quantity(len(panes), "pane")
+	if !m.standalone {
+		summary += "  ·  " + quantity(total, "agent")
+	}
 	if r.kind == session {
 		summary = quantity(len(windows), "window") + "  ·  " + summary
 	}

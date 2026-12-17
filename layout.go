@@ -257,6 +257,9 @@ func shortPath(s string) string {
 }
 
 func (m *model) activityPosition(w, navWidth, statsWidth int) (string, int) {
+	if m.standalone {
+		return "", w
+	}
 	end := w
 	if m.tabsY() == 1 && statsWidth > 0 {
 		end -= statsWidth + 5
@@ -327,6 +330,17 @@ func (m *model) finish(lines []string, hints string) string {
 }
 
 func (m *model) navigation(w int, counts [tabCount]int) (string, []tabHit) {
+	if m.standalone {
+		title := paint("Workspace", lavender, mantle, true)
+		if m.tabsY() == 1 {
+			title = m.wordmark(0, 0) + paint("  │  ", edge, mantle, false) + title
+		}
+		hint := "Install tmux-attention for agent views"
+		if m.framed() && l.Width(title)+len(hint)+4 <= w {
+			title = pair(title, paint(hint, muted, mantle, false), w, mantle)
+		}
+		return title, nil
+	}
 	var pills []string
 	selected := m.tab
 	if selected == pending || selected == snoozed {

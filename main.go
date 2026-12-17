@@ -127,6 +127,10 @@ func run(inbox, dashboard, tree bool, client string, ui, next, back bool, from s
 		if snap.err != nil {
 			return snap.err
 		}
+		if snap.standalone {
+			_, err := tm("display-message", "-c", client, "Orbit · Install tmux-attention for request navigation")
+			return err
+		}
 		target := nextRequest(snap.panes, from)
 		if target == "" {
 			_, err := tm("display-message", "-c", client, "Orbit · No other requests waiting")
@@ -354,14 +358,30 @@ func parseAt(raw string, now int64) []pane {
 	return panes
 }
 
+// The CLI can be on PATH even when the plugin is not loaded on this server.
+// Keep agent views available for marker-only integrations and retained events.
+func standaloneServer(loaded bool, panes []pane) bool {
+	if loaded {
+		return false
+	}
+	for _, p := range panes {
+		if p.hasAgentState() || len(p.events) > 0 || p.clear.at > 0 {
+			return false
+		}
+	}
+	return true
+}
+
 type snapshot struct {
-	icons statusIcons
-	panes []pane
-	err   error
+	standalone bool
+	icons      statusIcons
+	panes      []pane
+	err        error
 }
 
 func load() snapshot {
-	settings, err := tm("display-message", "-p", "#{@fzf_pane_switch_exclude-sessions}\t"+statusFormat)
+	settings, err := tm("display-message", "-p", "#{?@tmux_attention_tab_icon,1,0}\t#{@fzf_pane_switch_exclude-sessions}\t"+statusFormat)
+	loaded, settings, _ := strings.Cut(settings, "\t")
 	exclude, icons, _ := strings.Cut(settings, "\t")
 	if err != nil {
 		return snapshot{err: err}
@@ -371,5 +391,6 @@ func load() snapshot {
 		args = append(args, "-f", "#{?#{m:"+exclude+",#{session_name}},0,1}")
 	}
 	raw, err := tm(args...)
-	return snapshot{panes: parse(raw), err: err, icons: parseIcons(icons)}
+	panes := parse(raw)
+	return snapshot{standalone: standaloneServer(loaded == "1", panes), panes: panes, err: err, icons: parseIcons(icons)}
 }

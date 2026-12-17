@@ -91,23 +91,48 @@ func (g helpGroup) lines(w int) []string {
 	return lines
 }
 
-func helpLines(w int) []string {
+func (m *model) helpLines(w int) []string {
+	groups := helpGroups
+	if m.standalone {
+		groups = nil
+		for _, group := range helpGroups {
+			if group.title == "Jump to view" || group.title == "Requests" {
+				continue
+			}
+			items := group.items
+			group.items = nil
+			for _, item := range items {
+				key := item[0]
+				if strings.HasPrefix(key, "@") || strings.HasPrefix(key, "#") ||
+					attentionShortcut(strings.ReplaceAll(strings.ToLower(key), "-", "+")) && !(key == "Tab" && group.title == "Smart Search") {
+					continue
+				}
+				group.items = append(group.items, item)
+			}
+			groups = append(groups, group)
+		}
+		groups = append(groups, helpGroup{"Orbit", blue, [][2]string{
+			{"Esc", "Go back or close Orbit"},
+			{"Ctrl-C", "Quit Orbit"},
+			{"Optional", "Install tmux-attention for agent views and history."},
+		}})
+	}
 	var lines []string
 	cols := 1
 	if w >= 110 {
 		cols = 2
 	}
 	width := w / cols
-	for i := 0; i < len(helpGroups); i += cols {
+	for i := 0; i < len(groups); i += cols {
 		if i > 0 {
 			lines = append(lines, fill("", w, mantle))
 		}
-		if cols == 1 || i+1 == len(helpGroups) {
-			lines = append(lines, helpGroups[i].lines(w)...)
+		if cols == 1 || i+1 == len(groups) {
+			lines = append(lines, groups[i].lines(w)...)
 			continue
 		}
-		left := helpGroups[i].lines(width)
-		right := helpGroups[i+1].lines(w - width)
+		left := groups[i].lines(width)
+		right := groups[i+1].lines(w - width)
 		lines = append(lines, strings.Split(l.JoinHorizontal(l.Top, strings.Join(left, "\n"), strings.Join(right, "\n")), "\n")...)
 	}
 	return lines
@@ -123,7 +148,7 @@ func (m *model) helpHeight() int {
 }
 
 func (m *model) scrollHelp(delta int) {
-	limit := max(0, len(helpLines(m.innerWidth()))-m.helpHeight())
+	limit := max(0, len(m.helpLines(m.innerWidth()))-m.helpHeight())
 	m.helpOffset = max(0, min(limit, min(limit, m.helpOffset)+delta))
 }
 
@@ -140,7 +165,7 @@ func (m *model) helpKey(k string) {
 	case "home":
 		m.helpOffset = 0
 	case "end":
-		m.helpOffset = len(helpLines(m.innerWidth()))
+		m.helpOffset = len(m.helpLines(m.innerWidth()))
 	default:
 		m.help = false
 	}
@@ -148,7 +173,7 @@ func (m *model) helpKey(k string) {
 
 func (m *model) renderHelp() string {
 	w, h := m.innerWidth(), m.helpHeight()
-	rows := helpLines(w)
+	rows := m.helpLines(w)
 	start := min(m.helpOffset, max(0, len(rows)-h))
 	end := min(len(rows), start+h)
 	title := paint("  ◉ ORBIT  ", lavender, mantle, true) + paint("Help", text, mantle, true)

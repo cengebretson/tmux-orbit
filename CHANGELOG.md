@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+
+- Start in Workspace when tmux-attention is absent. Hide agent controls until the plugin loads or panes have activity, and keep the current search when views return.
+
 ## 0.7.0
 
 - TPM downloads and verifies the matching macOS or Linux binary for Intel and ARM64. Updating Orbit picks up the new version automatically.

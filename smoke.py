@@ -262,6 +262,16 @@ with tempfile.TemporaryDirectory() as directory:
         assert after == before.replace(" home", " work"), after
         assert tm("display-message", "-pt", "work:", "#{pane_id}") == pane
         tm("set-option", "-put", pane, "@agent_pane_owner")
+        standalone = screen(b"\x1bJ", 1.3)
+        assert "Install tmux-attention" in standalone and "Workspace" in standalone, standalone[:600]
+        assert "Agents" not in standalone and "History" not in standalone
+        # Load the plugin's status option after opening Orbit. The next refresh
+        # should restore agent shortcuts without changing the current view.
+        tm("set-option", "-g", "@tmux_attention_tab_icon", "fixture")
+        screen(delay=3.5)
+        agents = screen(b"\x14")
+        assert "No tracked agents" in agents, agents[:600]
+        screen(b"\x1b")
         empty = screen(b"\x1bJ", 1.3)
         assert "Sessions & projects" in empty and "Needs attention" not in empty, empty[-300:]
         screen(b"\x1b")

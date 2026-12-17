@@ -36,6 +36,17 @@ func (m *model) expand(terminal bool) {
 	m.preview, m.manual, m.terminal = true, true, terminal
 	m.offset = 0
 }
+
+// Tab still accepts search completions before this guard.
+func attentionShortcut(key string) bool {
+	switch key {
+	case "tab", "shift+tab", "ctrl+a", "ctrl+t", "ctrl+e", "ctrl+z", "ctrl+o", "ctrl+g",
+		"alt+1", "alt+2", "alt+3", "alt+5", "alt+6", "f3", "f4":
+		return true
+	}
+	return false
+}
+
 func (m *model) changeView(tab int) {
 	m.restorePanel()
 	m.tab = tab
@@ -64,6 +75,9 @@ func (m *model) leftWidth() int {
 }
 func (m *model) counts() [tabCount]int {
 	var c [tabCount]int
+	if m.standalone {
+		return c
+	}
 	for i := pending; i < overview; i++ {
 		if i == recent {
 			seen := map[string]bool{}

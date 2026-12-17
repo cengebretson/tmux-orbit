@@ -426,6 +426,9 @@ func (m *model) render() string {
 	if m.w < 32 || m.h < 8 {
 		return ansi.Truncate("Orbit · enlarge terminal", m.w, "")
 	}
+	if !m.ready {
+		return "Loading workspace…"
+	}
 	if m.help {
 		return m.renderHelp()
 	}
@@ -556,6 +559,9 @@ func (m *model) render() string {
 	hints := " Enter Jump   Tab View   ^L Compact   ^K Actions   ^P Preview   ^Y Terminal   ? Help"
 	if w < 75 {
 		hints = " ↵ Jump  Tab View  ^K Actions  ? Help"
+	}
+	if m.standalone {
+		hints = strings.Replace(hints, "Tab View", "↑↓ Select", 1)
 	}
 	if left == 0 {
 		hints = " ^P Back   ^Y Mode   ↑↓ Select   Enter Jump"

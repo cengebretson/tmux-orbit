@@ -285,7 +285,10 @@ func (m *model) searchField(w int) searchField {
 	f.tail = paint("  "+results+"  ", muted, surface, false)
 	hints := ""
 	if len(value) == 0 && w >= 96 && m.searchFocused() {
-		hints = "@agent   #state   /session   >actions  "
+		hints = "/session   >actions  "
+		if !m.standalone {
+			hints = "@agent   #state   " + hints
+		}
 	}
 	if len(options) > 0 {
 		if w >= 48 {

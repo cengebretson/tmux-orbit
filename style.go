@@ -65,6 +65,9 @@ const (
 )
 
 func (m *model) counters(w, working, waiting, idle int) (string, []tabHit) {
+	if m.standalone {
+		return "", nil
+	}
 	done := 0
 	for _, r := range inboxRows(m.queuePanes(pending), pending) {
 		if r.state == "done" {

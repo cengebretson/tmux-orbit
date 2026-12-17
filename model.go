@@ -167,6 +167,7 @@ func rows(ps []pane, tab int, q string, closed map[string]bool) []row {
 }
 
 type model struct {
+	standalone                   bool
 	previous, visit, visitRecord string
 	returning                    bool
 	recap                        []row
@@ -446,6 +447,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.icons = v.icons
 			}
 			m.ps = v.panes
+			m.standalone = v.standalone
+			if m.standalone && m.tab != workspace {
+				m.restorePanel()
+				m.tab, m.lastInbox, m.auto = workspace, workspace, false
+			}
 			m.reconcileAcks()
 			if m.auto {
 				m.auto = false
@@ -538,6 +544,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				suffix := m.suffix(options)
 				return m, m.editSearch(tea.PasteMsg{Content: suffix})
 			}
+		}
+		if m.standalone && attentionShortcut(k) {
+			return m, nil
 		}
 		if k == "ctrl+right" {
 			if suffix := m.completion(); suffix != "" {
