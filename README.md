@@ -91,7 +91,7 @@ separately. Orbit also works as a standalone navigator.
 Verify the downloaded archive against its entry in `SHA256SUMS` with
 `shasum -a 256 <archive>`. Extract into an empty folder. Run the included
 `./tmux-orbit --version` and place the executable on PATH for manual use.
-For TPM, copy it to `.bin/tmux-orbit-0.8.1` under the Orbit plugin directory
+For TPM, copy it to `.bin/tmux-orbit-0.9.0` under the Orbit plugin directory
 (create `.bin` first). Match the version in the plugin’s `VERSION` file.
 The archive includes the unified font, Slate header and shared Attention presets.
 

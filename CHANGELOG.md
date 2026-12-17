@@ -2,22 +2,14 @@
 
 ## Unreleased
 
-- Show session heatmaps in Workspace with `rotate` and sparklines with `curve`. The selection highlight glides between visible rows unless plain or static mode is enabled.
+## 0.9.0
 
-- Orbit Symbols 3.010 smooths the line between activity intervals and keeps its stroke weight consistent on steep slopes.
-- Set `@orbit-activity-graph rotate` with Orbit Symbols 3.009 or newer to alternate between Activity and Heatmap. Extend the Ghostty mapping through U+F586F. F6 switches views and F7 pauses rotation.
-- Add an optional eight-level activity curve with a pulsing endpoint, rounded range selector and animated F3 transitions. Map `U+F5800-U+F585F` to Orbit Symbols 3.008 and set `@orbit-activity-graph curve` to enable it. The default graph remains Braille.
-
-- Add 14 statusline icons in Orbit Symbols 3.007 for editor modes, worktrees, model selection, auto mode, effort levels and meter cells. Extend the Ghostty mapping to U+F51FC.
-- Use the bold 120% session puzzle in Slate and Orbit with Orbit Symbols 3.004. Enlarge the Orbit wordmark icon in 3.005.
-- Lower the four tab icons by 0.05 em in Orbit Symbols 3.002.
-- Show expanded and collapsed carets beside Workspace window and pane counts.
-- Match Slate’s soft corners in Orbit, tighten header icon spacing and use boxed Workspace numbers 1–9 with a filled peach badge for the current window.
-
-## 0.8.1
-
-- Enlarge the Orbit, Overview, Workspace and Agents icons in Orbit Symbols 3.001. Keep the existing Ghostty font mapping.
-- Show the waiting dot inside the Overview pill and shorten the request badge to Input so more task text fits.
+- Compare session activity in Workspace with 12-cell heatmaps in `rotate` mode or sparklines in `curve` mode. The selection highlight glides between rows. Plain and static modes skip the animation.
+- Set `@orbit-activity-graph rotate` to alternate between Activity and Heatmap. F3 changes the range, F6 switches views and F7 pauses rotation. Use `curve` for the activity line alone. The default graph remains Braille.
+- Install Orbit Symbols 3.010 and add `U+F5800-U+F586F` to the Ghostty font mapping for smooth curves, rounded range controls and heatmap cells.
+- Add 14 statusline icons for editor modes, worktrees, model selection, auto mode, effort levels and meter cells. Extend the existing statusline mapping to `U+F51FC`.
+- Match Slate’s soft corners, enlarge the session puzzle and Orbit icons, and refine the Overview and Input badges.
+- Show boxed window numbers, a filled badge for the current window and fold indicators beside Workspace counts.
 - Upgrade the original 3.000 font automatically while preserving custom files.
 
 ## 0.8.0
