@@ -299,21 +299,23 @@ depends on the client and terminal settings.
 ## Orbit Symbols
 
 [Orbit Symbols 3.0](font/OrbitSymbols3-Regular.ttf) is the only Orbit font
-to install. Its 297 glyphs cover Classic, all Orby styles, number badges,
-header icons, regular and compact corners, and the floating underline.
-The existing codepoints and preset paths are unchanged.
+to install. Its 311 glyphs cover Classic, all Orby styles, number badges,
+header icons, statusline icons, regular and compact corners, and the floating underline.
+Version 3.007 adds 14 icons at `U+F51EF` through `U+F51FC` for editor modes,
+worktrees, model selection, auto mode, effort levels and meter cells.
+Existing codepoints and preset paths are unchanged.
 
 On the computer running your terminal, enable `@orbit-install-font on` in tmux
 or run `./scripts/install-font.sh --caps`
 from the extracted archive or plugin checkout. It installs one file for the
-current macOS or Linux user and upgrades the original Orbit Symbols 3.000 file by checksum.
-It leaves custom font files untouched. The
-installer prints a Ghostty setting and leaves your configuration alone.
+current macOS or Linux user and upgrades unmodified Orbit Symbols 3.000
+through 3.006 files by checksum. It leaves custom fonts untouched and
+prints a Ghostty setting without editing your configuration.
 
 Replace all earlier Orbit mappings with this line and reload Ghostty.
 
 ```ini
-font-codepoint-map = U+F5000-U+F502F,U+F5100-U+F51EE,U+F5700-U+F5705,U+E0B9,U+E0BB,U+E0BD,U+E0BF=Orbit Symbols 3.0
+font-codepoint-map = U+F5000-U+F502F,U+F5100-U+F51FC,U+F5700-U+F5705,U+E0B9,U+E0BB,U+E0BD,U+E0BF=Orbit Symbols 3.0
 ```
 
 The four U+E0xx slots replace Powerline glyphs throughout Ghostty. For the

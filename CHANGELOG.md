@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Add 14 statusline icons in Orbit Symbols 3.007 for editor modes, worktrees, model selection, auto mode, effort levels and meter cells. Extend the Ghostty mapping to U+F51FC.
+- Use the bold 120% session puzzle in Slate and Orbit with Orbit Symbols 3.004. Enlarge the Orbit wordmark icon in 3.005.
+- Lower the four tab icons by 0.05 em in Orbit Symbols 3.002.
+
 ## 0.8.1
 
 - Enlarge the Orbit, Overview, Workspace and Agents icons in Orbit Symbols 3.001. Keep the existing Ghostty font mapping.

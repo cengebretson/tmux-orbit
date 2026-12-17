@@ -16,14 +16,20 @@ font=font/OrbitSymbols3-Regular.ttf
 target="$dest/${font##*/}"
 if ! cmp -s "$font" "$target"; then
     if [[ -e $target || -L $target ]]; then
-        # Only upgrade the unmodified Orbit Symbols 3.000 shipped through v0.8.0.
-        previous=07269d72522926e163ec5b982126417fb98c7c1d548ff5c798b9dd154634bf5a
+        # Only replace known, unmodified Orbit fonts.
+        original=07269d72522926e163ec5b982126417fb98c7c1d548ff5c798b9dd154634bf5a
+        v3006=eee82c3e0b3d83cc3b000938ebfb683820c7b0ecb6ef37c36b3e853902e057d8
+        v3005=9a0ec1efa52baf6b52b09cb0b5e29020fcc0b57b7b7d8b2b6bd8d16b6e20f5ad
+        v3004=2c6498b02b951d1299f9712c4e0b9fb798123c00ef0569ff0bd6581a4c7d8a41
+        v3003=f29b98910f08e6f424cecb01094e9dcf6b534f421e80fb3be61db7dac17bf23b
+        v3002=54110a19ab97a3bdd3e05e52b760b1d72de61566b9e18cb05e6a75ebf30275a9
+        previous=8e5908419f6001ffdcbe84def813ba00af20148e6600e7b694a01f5a8b83e4cf
         if command -v sha256sum >/dev/null; then
             digest=$(sha256sum "$target")
         else
             digest=$(shasum -a 256 "$target")
         fi
-        if [[ -L $target || ${digest%% *} != "$previous" ]]; then
+        if [[ -L $target || ( ${digest%% *} != "$original" && ${digest%% *} != "$previous" && ${digest%% *} != "$v3002" && ${digest%% *} != "$v3003" && ${digest%% *} != "$v3004" && ${digest%% *} != "$v3005" && ${digest%% *} != "$v3006" ) ]]; then
             echo "Different font already exists at $target" >&2
             exit 1
         fi
@@ -40,7 +46,7 @@ if ! cmp -s "$font" "$target"; then
         fc-cache "$dest"
     fi
 fi
-ranges=U+F5000-U+F502F,U+F5100-U+F51EE,U+F5700-U+F5705
+ranges=U+F5000-U+F502F,U+F5100-U+F51FC,U+F5700-U+F5705
 if [[ ${1:-} == --caps ]]; then
     # Only override Powerline slots when the user opts in.
     ranges+=,U+E0B9,U+E0BB,U+E0BD,U+E0BF
