@@ -167,6 +167,10 @@ func run(inbox, dashboard, tree bool, client string, ui, next, back bool, from s
 	m.visit = state.read("visit")
 	m.orbitSymbols = (useSymbols || variant > 0) && !m.plain
 	m.orby = variant
+	if m.orbitSymbols {
+		caps, err := tm("display-message", "-p", "-c", client, "#{E:@orbit_tab_left}#{E:@orbit_tab_right}")
+		m.softCaps = err == nil && caps == softLeft+softRight
+	}
 
 	if !tree && !inbox {
 		m.changeView(overview)

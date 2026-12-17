@@ -31,6 +31,8 @@ func orbyGlyph(variant, expression int) string {
 }
 
 // Only translate glyphs selected by Orbit. Never rewrite user text or pane captures.
+const sessionIcon = "\uf12e" // Nerd Font puzzle piece
+
 const symbolBase = 0xF5000
 
 // Offsets follow font/build.py. The first 16 slots are the robot faces.
@@ -38,7 +40,7 @@ var symbolIndex = map[string]int{
 	"󰚩": 0, "◉": 16, "󰕮": 17, "󰆍": 18, "": 18, "agents": 19,
 	"󰋚": 20, "": 21, "󱐋": 22, "": 23, "󰈈": 24, "": 25, "✓": 25,
 	"○": 26, "󰒲": 27, "★": 28, "": 28, "󰉋": 29, "": 29, "󰊢": 30, "": 30,
-	"󰒋": 31, "": 32, "◧": 33, "◫": 34, "": 35, "󰓹": 36, "↵": 37, "▶": 38,
+	"": 32, "◧": 33, "◫": 34, "": 35, "󰓹": 36, "↵": 37, "▶": 38,
 	"×": 39, "󰍃": 40, "✳": 41, "▼": 42, "collapse": 43, "?": 44, "copy": 45, "◆": 46, "✦": 47,
 }
 
@@ -47,6 +49,9 @@ func (m *model) symbol(standard string) string {
 		return m.icons.pinned
 	}
 	if m.orbitSymbols && !m.plain {
+		if standard == sessionIcon {
+			return "\U000F51E4" // @orbit_header_session in font/v2/header.conf
+		}
 		if i, ok := symbolIndex[standard]; ok {
 			if m.orby > 0 {
 				if i == 0 {

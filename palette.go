@@ -26,7 +26,7 @@ func (c choice) group() actionGroup {
 
 var actionIcons = map[string]string{
 	"enter": "↵", "back": "󰋚", "ctrl+p": "◫", "ctrl+y": "", "ctrl+g": "✓", "snooze": "󰒲", "ctrl+o": "▶",
-	"new-session": "󰒋", "new-window": "", "split": "◧", "ctrl+r": "", "rename-pane": "",
+	"new-session": sessionIcon, "new-window": "", "split": "◧", "ctrl+r": "", "rename-pane": "",
 	"favorite": "", "copy-path": "", "copy-branch": "", "copy-ticket": "󰓹", "ctrl+x": "×", "ctrl+d": "󰍃",
 }
 

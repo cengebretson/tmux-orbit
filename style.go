@@ -13,12 +13,22 @@ const (
 	sapphire = "#74c7ec"
 )
 
+const softLeft, softRight = "\ue0b9", "\ue0bb"
+
+func (m *model) caps(bg, outer string) (string, string) {
+	left, right := "", ""
+	if m.softCaps {
+		left, right = softLeft, softRight
+	}
+	return paint(left, bg, outer, false), paint(right, bg, outer, false)
+}
+
 // Keep the same cell width for powerline caps and the plain fallback.
 func (m *model) pill(s, fg, bg, outer string) string {
 	if m.plain {
 		return paint(" "+s+" ", fg, bg, true)
 	}
-	return paint("", bg, outer, false) + paint(s, fg, bg, true) + paint("", bg, outer, false)
+	return m.roundedRow(paint(s, fg, bg, true), bg, outer)
 }
 
 // Keep disclosure markers one cell wide in both icon and plain modes.
@@ -121,7 +131,7 @@ func (m *model) wordmark(working, waiting int) string {
 		orbit = " " + m.symbol("✓") + " "
 		tone = [...]string{green, "#87c494", "#668e7c", "#455269"}[max(0, m.now.Sub(m.feedback.completedAt).Milliseconds()/500)]
 	}
-	logo := paint(orbit+" ", tone, mantle, true)
+	logo := paint(orbit, tone, mantle, true)
 	for i, c := range "ORBIT" {
 		logo += paint(string(c), []string{mauve, "#bfaffc", lavender, blue, sapphire}[i], mantle, true)
 	}
@@ -164,7 +174,8 @@ func (m *model) roundedRow(inner, bg, outer string) string {
 	if m.plain {
 		return paint(" ", text, bg, false) + inner + paint(" ", text, bg, false)
 	}
-	return paint("", bg, outer, false) + inner + paint("", bg, outer, false)
+	left, right := m.caps(bg, outer)
+	return left + inner + right
 }
 
 func panelTone(accent string) string {

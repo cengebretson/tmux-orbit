@@ -367,20 +367,19 @@ func (m *model) navigation(w int, counts [tabCount]int) (string, []tabHit) {
 		left, right := "", ""
 		if !m.plain && m.framed() {
 			if selected == i {
-				left = paint("", bg, mantle, false)
-				right = paint("", bg, mantle, false)
+				left, right = m.caps(bg, mantle)
 			} else {
 				left = paint(" ", text, mantle, false)
 				right = left
 			}
 		}
 		icon, ink, countInk := "", accents[i], muted
-		if w >= 110 {
+		if w >= 110 && !m.plain {
+			glyph := symbols[i]
 			if i == active && m.orbitSymbols {
-				icon = m.icon("agents")
-			} else {
-				icon = m.icon(symbols[i])
+				glyph = "agents"
 			}
+			icon = m.symbol(glyph) + " "
 		}
 		if selected == i {
 			ink, countInk = crust, crust

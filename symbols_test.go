@@ -164,3 +164,29 @@ func TestHeaderPreview(t *testing.T) {
 		t.Fatal("header exceeds preview width")
 	}
 }
+
+func TestSessionPuzzle(t *testing.T) {
+	m := overviewFixture()
+	m.orbitSymbols, m.plain = true, false
+	const puzzle = "\U000F51E4"
+	for _, variant := range []int{0, 1} {
+		m.orby = variant
+		for _, tab := range []int{overview, workspace} {
+			m.changeView(tab)
+			if !strings.Contains(ansi.Strip(m.render()), puzzle+"  tools") {
+				t.Fatalf("missing session puzzle on tab %d, variant %d", tab, variant)
+			}
+		}
+		if m.symbol(actionIcons["new-session"]) != puzzle {
+			t.Fatal("new session icon differs from session rows")
+		}
+	}
+	m.orbitSymbols = false
+	if m.symbol(sessionIcon) != "\uf12e" {
+		t.Fatal("missing fallback puzzle")
+	}
+	m.plain = true
+	if m.icon(sessionIcon) != "" {
+		t.Fatal("plain sessions should have no icon")
+	}
+}

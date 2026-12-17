@@ -54,7 +54,7 @@ func (m *model) columns(w int) listColumns {
 		c.age = max(c.age, l.Width(age))
 	}
 	// Include branch, index and marker cells before each name.
-	stop := max(8+c.index+windowName, 10+c.number+paneName)
+	stop := max(7+c.index+windowName, 9+c.number+paneName)
 	c.description = min(stop+l.Width(m.icon(" ")), w/3)
 	c.location = min(c.location, w/3)
 	c.agent = min(c.agent, 12)

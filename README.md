@@ -127,7 +127,7 @@ When multiple clients share one session they also share its selected window.
 | Up / Down | Move selection |
 | Ctrl-Right | Accept the suggested search suffix for the current selection |
 | Ctrl-L | Toggle compact rows for this popup |
-| Left / Right | Move the cursor while searching. With an empty query, navigate the workspace tree. |
+| Left / Right | Move the cursor while searching. With an empty query, Left collapses a Workspace session or window and Right expands it. |
 | Home / End | Move to the start or end of the query |
 | Delete / Ctrl-W | Delete the next character or the previous word |
 | Tab / Shift-Tab | Accept a suggested filter with Tab, otherwise cycle views and restore each search |
@@ -317,6 +317,11 @@ Replace all earlier Orbit mappings with this line and reload Ghostty.
 ```ini
 font-codepoint-map = U+F5000-U+F502F,U+F5100-U+F51FC,U+F5700-U+F5705,U+E0B9,U+E0BB,U+E0BD,U+E0BF=Orbit Symbols 3.0
 ```
+
+With Orbit Symbols, Workspace uses outlined numbers 1–9 and a filled peach
+badge for the current tmux window. The row highlight follows your selection.
+Other indices and plain mode keep numeric text and the current-window dot.
+Orbit uses Slate’s soft corners when the attached client uses those caps.
 
 The four U+E0xx slots replace Powerline glyphs throughout Ghostty. For the
 picker without Slate, run the installer without `--caps` to print a mapping

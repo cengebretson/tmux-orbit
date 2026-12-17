@@ -172,6 +172,7 @@ type model struct {
 	returning                    bool
 	recap                        []row
 	orbitSymbols                 bool
+	softCaps                     bool
 	orby                         int
 	icons                        statusIcons
 	blurred                      bool

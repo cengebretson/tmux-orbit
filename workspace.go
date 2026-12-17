@@ -94,13 +94,33 @@ func (m *model) rowSearch(p pane) searchQuery {
 
 func (m *model) identityTitle(r row) string {
 	if r.kind == session {
-		return m.icon("󰒋") + r.sname
+		return m.icon(sessionIcon) + r.sname
 	}
 	return m.icon("󰆍") + r.location()
 }
 
 func (r row) hasBadge() bool {
 	return !r.hasChildren() && (r.claimed || r.running || r.state != "")
+}
+
+// Match Slate's outline and solid number blocks without moving the name column.
+func (m *model) windowNumber(index string, current bool, width int, fg, bg string) string {
+	if m.orbitSymbols && !m.plain && len(index) == 1 && index[0] >= '1' && index[0] <= '9' {
+		base := 0xf51d2
+		if current {
+			base = 0xf51db
+		}
+		digit := string(rune(base + int(index[0]-'1')))
+		if current {
+			// Ghostty needs the following blank cell to render the full-size digit.
+			const activeBG = "#563d39"
+			return m.roundedRow(paint(digit+" ", peach, activeBG, false), activeBG, bg) + paint(strings.Repeat(" ", width), fg, bg, false)
+		}
+		index = digit
+	} else if current {
+		return paint(" "+padded(index, width)+" ● ", fg, bg, false)
+	}
+	return paint(" "+padded(index, width)+"   ", fg, bg, false)
 }
 
 func (m *model) tree(r row, w int, on bool, cols listColumns) string {
@@ -112,35 +132,28 @@ func (m *model) tree(r row, w int, on bool, cols listColumns) string {
 	if on {
 		bg, fg = surface, sapphire
 	}
-	arrow := m.disclosure(m.closed[r.key] && m.cur().input.Value() == "")
+	collapsed := m.closed[r.key] && m.cur().input.Value() == ""
+	countPrefix := m.disclosure(collapsed) + " "
 	branch := "├─"
 	if r.last {
 		branch = "╰─"
 	}
-	prefix, name, right := "", "", ""
+	leading, prefix, name, right := "", "", "", ""
 	switch r.kind {
 	case session:
-		prefix, name = arrow+" "+m.icon("󰒋"), r.sname
-		right = paint(quantity(r.count, "window")+" ", muted, bg, false)
+		prefix, name = m.icon(sessionIcon), r.sname
+		right = paint(countPrefix+quantity(r.count, "window")+" ", muted, bg, false)
 	case window:
-		if r.single {
-			arrow = " "
-		} else {
-			right = paint(quantity(r.count, "pane")+" ", muted, bg, false)
-		}
-		marker := "   "
-		if r.current {
-			marker = " ● "
-		}
-		prefix = " " + branch + arrow + " " + padded(r.index, cols.index) + marker
+		leading = paint(" "+branch, fg, bg, false) + m.windowNumber(r.index, r.current, cols.index, fg, bg)
 		if !r.single {
+			right = paint(countPrefix+quantity(r.count, "pane")+" ", muted, bg, false)
 			prefix += m.icon(" ")
 		}
 		name = r.wname
 	case leaf:
-		stem := " │   "
+		stem := " │  "
 		if r.parentLast {
-			stem = "     "
+			stem = "    "
 		}
 		prefix = stem + branch + " " + padded(r.number, cols.number) + "  "
 		name = first(r.label, r.command)
@@ -162,7 +175,7 @@ func (m *model) tree(r row, w int, on bool, cols listColumns) string {
 				agent, gap = padded(agent, cols.agent), "  "
 				label = padded(label, cols.status)
 			}
-			right = query.highlight(" "+agent+gap, muted, bg, false, '@') + query.highlight(label+" ", tone, bg, on || r.status() != "Idle", '#')
+			right = query.highlight("  "+agent+gap, muted, bg, false, '@') + query.highlight(label+" ", tone, bg, on || r.status() != "Idle", '#')
 			if !m.compact && w >= 56 {
 				extra = first(projectName(r.project), r.task, r.activity)
 			}
@@ -177,11 +190,16 @@ func (m *model) tree(r row, w int, on bool, cols listColumns) string {
 	if r.kind == session {
 		nameField = '/'
 	}
-	left := paint(prefix, fg, bg, false) + query.highlight(name, fg, bg, on || r.kind == session, nameField)
+	left := leading + paint(prefix, fg, bg, false) + query.highlight(name, fg, bg, on || r.kind == session, nameField)
 	if extra != "" && extra != name {
 		stop := cols.description
-		if stop >= l.Width(prefix)+4 && w-2-l.Width(right)-stop >= 14 {
+		if stop >= l.Width(leading+prefix)+4 && w-2-l.Width(right)-stop >= 14 {
 			left = fill(left, stop, bg) + query.highlight("  ·  "+extra, muted, bg, false)
+		}
+	}
+	if r.kind == session {
+		if gap := w - 2 - l.Width(left) - l.Width(right); gap >= 10 {
+			left += paint("  "+strings.Repeat("─", gap-4)+"  ", edge, bg, false)
 		}
 	}
 	line := pair(left, right, w-2, bg)

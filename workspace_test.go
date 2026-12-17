@@ -131,3 +131,46 @@ func TestWorkspaceInlineStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestWindowNumberStyles(t *testing.T) {
+	m := newModel(false)
+	m.orbitSymbols, m.softCaps, m.plain = true, true, false
+	for _, tc := range []struct {
+		index   string
+		current bool
+		want    string
+	}{
+		{"1", false, " \U000f51d2    "}, {"9", false, " \U000f51da    "},
+		{"1", true, softLeft + "\U000f51db " + softRight + "  "}, {"9", true, softLeft + "\U000f51e3 " + softRight + "  "},
+		{"0", true, " 0  ● "}, {"10", true, " 10 ● "},
+	} {
+		got := m.windowNumber(tc.index, tc.current, 2, text, mantle)
+		if ansi.Strip(got) != tc.want || l.Width(got) != 6 {
+			t.Errorf("window %s got %q", tc.index, ansi.Strip(got))
+		}
+	}
+	m.plain = true
+	if got := ansi.Strip(m.windowNumber("3", true, 1, text, mantle)); got != " 3 ● " {
+		t.Fatal(got)
+	}
+}
+
+func TestWorkspaceSessionArrow(t *testing.T) {
+	m := splitWorkspace()
+	m.plain = false
+	m.orbitSymbols = true
+	m.move(0)
+	line := func() string { return ansi.Strip(m.tree(m.selected(), 80, false, m.columns(80))) }
+	title := m.icon(sessionIcon) + m.selected().sname
+	if !strings.HasPrefix(line(), " "+title) || !strings.Contains(line(), m.disclosure(false)+" "+quantity(m.selected().count, "window")) {
+		t.Fatal("unexpected expanded session prefix", line())
+	}
+	m.fold(false)
+	if !strings.HasPrefix(line(), " "+title) || !strings.Contains(line(), m.disclosure(true)+" "+quantity(m.selected().count, "window")) {
+		t.Fatal("collapsed marker must precede the count without moving the title", line())
+	}
+	m.fold(true)
+	if strings.Contains(line(), m.disclosure(true)) {
+		t.Fatal("session still marked collapsed")
+	}
+}

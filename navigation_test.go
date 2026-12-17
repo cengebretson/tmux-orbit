@@ -92,9 +92,9 @@ func TestDisclosureMarkers(t *testing.T) {
 		if l.Width(marker) != 1 || !strings.Contains(ansi.Strip(m.overviewHeading(0, 60)), marker+" Needs attention") {
 			t.Fatal("overview disclosure", marker)
 		}
-		r := row{kind: session, key: "$1", pane: pane{sname: "tools"}}
+		r := row{kind: window, key: "@1", count: 2, pane: pane{wname: "tools"}}
 		m.closed[r.key] = folded
-		if line := ansi.Strip(m.tree(r, 60, true, m.columns(60))); !strings.Contains(line, marker+" ") || l.Width(line) != 60 {
+		if line := ansi.Strip(m.tree(r, 60, true, m.columns(60))); !strings.Contains(line, marker+" 2 panes") || l.Width(line) != 60 {
 			t.Fatal(line)
 		}
 	}
@@ -168,5 +168,16 @@ func TestOverviewAttentionDotInsidePill(t *testing.T) {
 	nav, _ = m.navigation(m.innerWidth(), counts)
 	if strings.Contains(nav, "●") {
 		t.Fatal("stale attention marker", nav)
+	}
+}
+
+func TestSlateHeaderSpacing(t *testing.T) {
+	m := overviewFixture()
+	m.orbitSymbols, m.softCaps, m.plain, m.orby = true, true, false, 1
+	nav, _ := m.navigation(m.innerWidth(), m.counts())
+	for _, part := range []string{m.symbol("◉") + " ORBIT", softLeft + " " + m.symbol(symbols[overview]) + " Overview", m.symbol(symbols[workspace]) + " Workspace", m.symbol("agents") + " Agents", softRight} {
+		if !strings.Contains(ansi.Strip(nav), part) {
+			t.Errorf("missing %q in %q", part, ansi.Strip(nav))
+		}
 	}
 }
