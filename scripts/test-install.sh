@@ -51,7 +51,13 @@ for ((i=0; i<100; i++)); do
     sleep .05
 done
 [[ -x .bin/tmux-orbit-1.0.0 ]]
-cmp font/OrbitSymbols3-Regular.ttf "$HOME/Library/Fonts/OrbitSymbols3-Regular.ttf"
+installed="$HOME/Library/Fonts/OrbitSymbols3-Regular.ttf"
+cmp font/OrbitSymbols3-Regular.ttf "$installed"
+scripts/install-font.sh --caps >/dev/null
+echo custom > "$installed"
+if scripts/install-font.sh 2>error; then exit 1; fi
+grep -q 'Different font' error
+[[ $(cat "$installed") == custom ]]
 [[ $(scripts/launch.sh --version) == 'tmux-orbit 1.0.0' ]]
 [[ $(wc -l < requests) -eq 2 ]]
 release 1.1.0

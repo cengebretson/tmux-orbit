@@ -148,3 +148,25 @@ func TestSnoozePaletteOnly(t *testing.T) {
 		t.Fatal("obsolete shortcut")
 	}
 }
+
+func TestOverviewAttentionDotInsidePill(t *testing.T) {
+	m := overviewFixture()
+	m.plain = false
+	m.Update(tea.WindowSizeMsg{Width: 153, Height: 32})
+	counts := m.counts()
+	counts[pending] = 1
+	nav, hits := m.navigation(m.innerWidth(), counts)
+	if !strings.Contains(ansi.Strip(nav), "Overview ●") || !strings.Contains(nav, paint("●", peach, accents[overview], true)) {
+		t.Fatal("pending dot must precede the selected cap and share its background", nav)
+	}
+	m.changeView(workspace)
+	nav, inactive := m.navigation(m.innerWidth(), counts)
+	if !strings.Contains(ansi.Strip(nav), "Overview ● ") || hits[0] != inactive[0] {
+		t.Fatal("switching tabs moved the pending marker", nav)
+	}
+	counts[pending] = 0
+	nav, _ = m.navigation(m.innerWidth(), counts)
+	if strings.Contains(nav, "●") {
+		t.Fatal("stale attention marker", nav)
+	}
+}

@@ -54,7 +54,7 @@ func first(xs ...string) string {
 
 func hue(p pane) string {
 	switch p.status() {
-	case "Input required":
+	case "Input":
 		return peach
 	case "Blocked":
 		return red

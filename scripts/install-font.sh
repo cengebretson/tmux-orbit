@@ -14,10 +14,27 @@ fi
 mkdir -p "$dest"
 font=font/OrbitSymbols3-Regular.ttf
 target="$dest/${font##*/}"
-if [[ -e $target || -L $target ]]; then
-    cmp -s "$font" "$target" || { echo "Different font already exists at $target" >&2; exit 1; }
-else
-    cp -n "$font" "$target"
+if ! cmp -s "$font" "$target"; then
+    if [[ -e $target || -L $target ]]; then
+        # Only upgrade the unmodified Orbit Symbols 3.000 shipped through v0.8.0.
+        previous=07269d72522926e163ec5b982126417fb98c7c1d548ff5c798b9dd154634bf5a
+        if command -v sha256sum >/dev/null; then
+            digest=$(sha256sum "$target")
+        else
+            digest=$(shasum -a 256 "$target")
+        fi
+        if [[ -L $target || ${digest%% *} != "$previous" ]]; then
+            echo "Different font already exists at $target" >&2
+            exit 1
+        fi
+        tmp=$(mktemp "$dest/.orbit.XXXXXXXX")
+        trap 'rm -f "$tmp"' EXIT
+        cp "$font" "$tmp"
+        chmod 644 "$tmp"
+        mv -f "$tmp" "$target"
+    else
+        cp -n "$font" "$target"
+    fi
     cmp "$font" "$target"
     if command -v fc-cache >/dev/null && [[ $(uname -s) == Linux ]]; then
         fc-cache "$dest"

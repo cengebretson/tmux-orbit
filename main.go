@@ -227,7 +227,7 @@ func (p pane) status() string {
 	}
 	switch p.state {
 	case "input":
-		return "Input required"
+		return "Input"
 	case "blocked":
 		return "Blocked"
 	case "review":

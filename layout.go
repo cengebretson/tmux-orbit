@@ -192,7 +192,7 @@ func (m *model) badge(p pane) (string, string, string) {
 			glyph = "○"
 		}
 		at = 0
-	case "Input required":
+	case "Input":
 		glyph = m.icons.input
 		if m.plain {
 			glyph = "?"
@@ -387,7 +387,7 @@ func (m *model) navigation(w int, counts [tabCount]int) (string, []tabHit) {
 		}
 		label := paint(" "+icon, ink, bg, false) + paint(name, fg, bg, i == selected) + paint(count+" ", countInk, bg, i == selected)
 		if i == overview && counts[pending] > 0 {
-			right += paint("●", peach, mantle, true)
+			label += paint("●", peach, bg, true)
 		}
 		pills = append(pills, left+label+right)
 	}

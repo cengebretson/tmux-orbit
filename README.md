@@ -81,7 +81,7 @@ separately. Orbit also works as a standalone navigator.
 Verify the downloaded archive against its entry in `SHA256SUMS` with
 `shasum -a 256 <archive>`. Extract into an empty folder. Run the included
 `./tmux-orbit --version` and place the executable on PATH for manual use.
-For TPM, copy it to `.bin/tmux-orbit-0.8.0` under the Orbit plugin directory
+For TPM, copy it to `.bin/tmux-orbit-0.8.1` under the Orbit plugin directory
 (create `.bin` first). Match the version in the plugin’s `VERSION` file.
 The archive includes the unified font, Slate header and shared Attention presets.
 
@@ -281,7 +281,8 @@ The existing codepoints and preset paths are unchanged.
 On the computer running your terminal, enable `@orbit-install-font on` in tmux
 or run `./scripts/install-font.sh --caps`
 from the extracted archive or plugin checkout. It installs one file for the
-current macOS or Linux user and refuses to overwrite a different file. The
+current macOS or Linux user and upgrades the original Orbit Symbols 3.000 file by checksum.
+It leaves custom font files untouched. The
 installer prints a Ghostty setting and leaves your configuration alone.
 
 Replace all earlier Orbit mappings with this line and reload Ghostty.

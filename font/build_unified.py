@@ -27,6 +27,22 @@ EXPECTED = {
 }
 
 
+# These icons precede two blanks. Keep their centers and baseline aligned
+# with the other Orby icons while using more of the available space.
+NAV_SCALE = {"orbit": 1.19, "overview": 1.17, "terminal": 1.15, "agents": 1.14}
+
+
+def enlarge_navigation(glyph, source, factor):
+    x = (glyph.xMin + glyph.xMax) / 2
+    glyph.coordinates.translate((-x, -360))
+    glyph.coordinates.scale((factor, factor))
+    glyph.coordinates.translate((x, 360))
+    glyph.coordinates.toInt()
+    glyph.recalcBounds(source["glyf"])
+    assert 0 <= glyph.xMin and glyph.xMax < 900
+    return glyph.xMax + 24, glyph.xMin
+
+
 def fit_underline(code, glyph, source):
     # Match the taller source font's baseline in the shared icon metrics.
     glyph.coordinates.translate((0, -100))
@@ -59,6 +75,8 @@ def build():
                 assert not glyph.isComposite(), name
                 cmap[code] = name
                 advance, bearing = source["hmtx"][original]
+                if group == "orby" and original in NAV_SCALE:
+                    advance, bearing = enlarge_navigation(glyph, source, NAV_SCALE[original])
                 if 0xF5700 <= code <= 0xF5705:
                     glyph = fit_underline(code, glyph, source)
                     bearing = 0
@@ -68,7 +86,7 @@ def build():
     fb = FontBuilder(1000, isTTF=True)
     fb.font.recalcTimestamp = False
     fb.font["head"].created = fb.font["head"].modified = 3800000000
-    fb.font["head"].fontRevision = 3
+    fb.font["head"].fontRevision = 3.001
     fb.setupGlyphOrder(list(glyphs))
     fb.setupCharacterMap(cmap)
     fb.setupGlyf(glyphs)
@@ -77,10 +95,10 @@ def build():
     fb.setupNameTable(dict(
         familyName="Orbit Symbols 3.0",
         styleName="Regular",
-        uniqueFontIdentifier="Orbit Symbols 3.000",
+        uniqueFontIdentifier="Orbit Symbols 3.001",
         fullName="Orbit Symbols 3.0 Regular",
         psName="OrbitSymbols3-Regular",
-        version="Version 3.000",
+        version="Version 3.001",
     ))
     fb.setupOS2(sTypoAscender=900, sTypoDescender=-200,
                 usWinAscent=1310, usWinDescent=590)

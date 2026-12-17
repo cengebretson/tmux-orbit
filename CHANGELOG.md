@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1
+
+- Enlarge the Orbit, Overview, Workspace and Agents icons in Orbit Symbols 3.001. Keep the existing Ghostty font mapping.
+- Show the waiting dot inside the Overview pill and shorten the request badge to Input so more task text fits.
+- Upgrade the original 3.000 font automatically while preserving custom files.
+
 ## 0.8.0
 
 - Start in Workspace when tmux-attention is absent. Hide agent controls until the plugin loads or panes have activity, and keep the current search when views return.

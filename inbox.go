@@ -68,7 +68,7 @@ func readable(s string) string {
 	case "permission_request":
 		return "Permission requested"
 	case "input_required":
-		return "Input required"
+		return "Input"
 	}
 	return s
 }

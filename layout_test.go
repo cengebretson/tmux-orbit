@@ -27,7 +27,10 @@ func TestDashboardSpacing(t *testing.T) {
 			t.Fatalf("width mismatch: %s", line)
 		}
 	}
-	for _, s := range []string{"Turn duration  3m", "DEMO-7 · Risk outcome hardening", "Input required", "Response ready", "╮   ╭", "7s"} {
+	if strings.Contains(rendered, "Input required") || m.columns(m.leftWidth()).status != lipgloss.Width(m.icons.input+" Input") {
+		t.Fatal("input badge did not reclaim the status column", rendered)
+	}
+	for _, s := range []string{"Turn duration  3m", "DEMO-7 · Risk outcome hardening", "Input", "Response ready", "╮   ╭", "7s"} {
 		if !strings.Contains(rendered, s) {
 			t.Errorf("missing %s", s)
 		}
