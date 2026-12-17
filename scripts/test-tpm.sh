@@ -76,6 +76,15 @@ tmux list-keys -T root M-j | grep previous
 [[ -z $(tmux show-options -gqv @orbit_badge) ]]
 tmux source-file "$root/font/v2/slate.conf"
 tmux source-file "$root/font/v2/slate.conf"
+# Exercise both branches without sending keys to a real client.
+normal_width=$(tmux display-message -p '#{w;T:status-left}')
+left=$(tmux show-options -gv status-left)
+[[ $(tmux display-message -p '#{T:status-left}') == *│ ]]
+tmux set-option -g status-left "${left/client_prefix/@test_prefix}"
+tmux set-option -g @test_prefix 1
+[[ $(tmux display-message -p '#{T:status-left}') == *'bg=#334c42]'*'#[fg=#334c42 bg=default]'* ]]
+[[ $(tmux display-message -p '#{w;T:status-left}') == "$normal_width" ]]
+tmux set-option -g status-left "$left"
 tmux set-option -p @agent_pane_owner test
 tmux set-option -p @agent_pane_summary "verify theme"
 tmux set-option -w @agent_context_active 1

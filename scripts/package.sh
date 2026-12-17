@@ -9,8 +9,8 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/font/v2" "$work/scripts"
 cp README.md VERSION CHANGELOG.md "$work/"
 cp scripts/install-font.sh "$work/scripts/"
-cp font/OrbitSymbols-Regular.ttf font/attention.conf "$work/font/"
-cp font/v2/OrbitCaps-Regular.ttf font/v2/OrbitUnderline-Regular.ttf font/v2/OrbitCompact-Regular.ttf font/v2/OrbitSymbols25-Regular.ttf font/v2/*.conf "$work/font/v2/"
+cp font/OrbitSymbols3-Regular.ttf font/attention.conf "$work/font/"
+cp font/v2/*.conf "$work/font/v2/"
 export CGO_ENABLED=0 COPYFILE_DISABLE=1
 assets=()
 for os in darwin linux; do

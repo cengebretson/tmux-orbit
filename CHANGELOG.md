@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- Highlight the session with a rounded green badge while the tmux prefix is active. Tab positions stay fixed.
+- Center the peach divider between the session and the first tab.
+- Consolidate Classic, Orby, badges, dividers, corners and underlines into Orbit Symbols 3.0. One font and one Ghostty mapping cover the entire set.
+
 ## 0.5.0
 
 - Add the optional Slate header with project and summary badges, Git icons and an animated tab underline.

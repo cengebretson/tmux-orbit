@@ -38,7 +38,7 @@ var version string
 
 func main() {
 	showVersion := flag.Bool("version", false, "print the Orbit version")
-	style := flag.String("orby", "", "use Orbit Symbols 2 (visor, scout, mini)")
+	style := flag.String("orby", "", "use Orbit Symbols (visor, scout, mini)")
 	proof := flag.Bool("symbol-preview", false, "preview all Orbit Symbols outside tmux")
 	useSymbols := flag.Bool("symbols", os.Getenv("ORBIT_SYMBOLS") == "1", "use the optional Orbit Symbols font")
 	back := flag.Bool("back", false, "return to the previous Orbit pane")

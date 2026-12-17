@@ -37,7 +37,7 @@ Optional settings go before TPM runs.
 ```tmux
 # Take over the jumper keys and clicks listed in Optional bindings.
 set -g @orbit-bindings replace
-# Only after installing the fonts on all attached clients.
+# Only after installing the font on all attached clients.
 set -g @orbit-orby visor
 ```
 
@@ -54,9 +54,9 @@ separately. Orbit also works as a standalone navigator.
 Verify the downloaded archive against its entry in `SHA256SUMS` with
 `shasum -a 256 <archive>`. Extract into an empty folder. Run the included
 `./tmux-orbit --version` and place the executable on PATH for manual use.
-For TPM, copy it to `.bin/tmux-orbit-0.5.0` under the Orbit plugin directory
+For TPM, copy it to `.bin/tmux-orbit-0.6.0` under the Orbit plugin directory
 (create `.bin` first). Match the version in the plugin’s `VERSION` file.
-The archive includes the fonts, Slate header and shared Attention presets.
+The archive includes the unified font, Slate header and shared Attention presets.
 
 ## Try it
 
@@ -246,70 +246,45 @@ depends on the client and terminal settings.
 
 ## Orbit Symbols
 
-On the computer running your terminal, run `./scripts/install-font.sh` from
-the extracted archive or plugin directory. It installs both fonts for the
-current macOS or Linux user, refuses to replace different files, and prints
-the Ghostty mappings. It never edits terminal settings. For remote tmux,
-install fonts locally and enable the preset on the server.
+[Orbit Symbols 3.0](font/OrbitSymbols3-Regular.ttf) is the only Orbit font
+to install. Its 297 glyphs cover Classic, all Orby styles, number badges,
+header icons, regular and compact corners, and the floating underline.
+The existing codepoints and preset paths are unchanged.
 
-[Orbit Symbols 2.5](font/v2/OrbitSymbols25-Regular.ttf) centers the tab divider and retains the eleven header
-glyphs while preserving the 2.3 icons, number badges and animation presets.
-Source `font/v2/header.conf` to expose them as tmux formats. For example,
-`#{@orbit_header_folder} ` draws the project folder. Allow one trailing space
-for pictograms. The bullet, divider and left/right caps each occupy a single
-cell. The preset uses native Powerline caps to follow terminal cell height.
-Use the badge background color as the foreground for each cap, leaving
-the terminal background behind it.
+On the computer running your terminal, run `./scripts/install-font.sh --caps`
+from the extracted archive or plugin checkout. It installs one file for the
+current macOS or Linux user and refuses to overwrite a different file. The
+installer prints a Ghostty setting and leaves your configuration alone.
 
-Install 2.5 for the picker and add the original font for Classic in the preview.
-
-The original [Orbit Symbols font](font/OrbitSymbols-Regular.ttf) contains
-16 robot faces and 32 interface icons. Install it in your user font folder.
-For Ghostty, add this line to the config and open a new terminal.
+Replace all earlier Orbit mappings with this line and reload Ghostty.
 
 ```ini
-font-codepoint-map = U+F5000-U+F502F=Orbit Symbols
-font-codepoint-map = U+F5100-U+F51EE=Orbit Symbols 2.5
+font-codepoint-map = U+F5000-U+F502F,U+F5100-U+F51EE,U+F5700-U+F5705,U+E0B9,U+E0BB,U+E0BD,U+E0BF=Orbit Symbols 3.0
 ```
 
-### Optional shallow corners in Ghostty
+The four U+E0xx slots replace Powerline glyphs throughout Ghostty. For the
+picker without Slate, run the installer without `--caps` to print a mapping
+that omits those slots. Both commands install the same font. For remote
+tmux, install the font locally and load the presets on the server.
 
-Run `./scripts/install-font.sh --caps` and add the two extra mappings it prints.
-Orbit Caps uses Powerline slots U+E0BD and U+E0BF so Ghostty can stretch the
-corners to the full cell height. The mappings replace two redundant slash
-glyphs throughout Ghostty. Skip them if another theme uses those slots.
+After verifying the new mapping, you can archive earlier Orbit Symbols,
+Orbit Caps, Orbit Compact and Orbit Underline files. Keep them if another
+terminal configuration still references their original family names.
 
-After sourcing `font/v2/header.conf`, use these overrides before building
-your window and project formats on clients with Orbit Caps installed.
-
-```tmux
-set -g @orbit_header_left ""
-set -g @orbit_header_right ""
-```
-
-The `--caps` install also includes Orbit Underline. Map it in Ghostty with
-`font-codepoint-map = U+F5700-U+F5703=Orbit Underline`. The four cells are
-the baseline, active bar, left end and right end, respectively. A second
-tmux status row can compose them independently of the tab backgrounds.
-
-For narrower tab backgrounds, the same installer includes Orbit Compact.
-Its U+E0B9 and U+E0BB caps leave about a quarter cell free at each outer
-edge. Mapping them replaces those two Powerline glyphs throughout Ghostty.
-Use U+F5704 and U+F5705 for matching underline ends. The regular caps
-remain available for project badges.
-
-Rebuild the optional fonts with `uv run font/v2/build_caps.py` in the source checkout.
+Source `font/v2/header.conf` for the header formats alone. For example,
+`#{@orbit_header_folder} ` draws the project folder. Allow one trailing space
+for pictograms. The bullet, divider and left/right caps each occupy one cell.
 
 ### Slate header (opt in)
 
-Install the fonts with `scripts/install-font.sh --caps` and apply the printed
-Ghostty mappings. Source the preset after other status plugins, adjusting the
+Install Orbit Symbols 3.0 with `--caps` and apply the printed mapping. Source the preset after other status plugins, adjusting the
 path to your checkout. Loading Orbit by itself leaves your status bar alone.
 
 ```tmux
 source-file ~/.config/tmux/plugins/tmux-orbit/font/v2/slate.conf
 ```
 
+The session turns into a rounded green badge while the prefix is active.
 Slate uses a blue project badge and a slate badge with a static robot and italic agent summary.
 Without tmux-attention it falls back to the current directory and window names.
 With tmux-attention 0.23.0 or newer, Slate enables Git state. A peach pencil
@@ -317,8 +292,8 @@ means unstaged tracked changes, a green check means staged changes only, and a
 red warning means conflicts. Clean projects have no icon. Untracked files
 and submodules are excluded. State updates when tmux-attention refreshes.
 
-The preset sets the top status layout and window formats. On macOS with
-Orbit Underline installed it replaces the top pane border with a second
+The preset sets the top status layout and window formats. With the unified font
+installed in a detected user font directory it replaces the top pane border with a second
 status row. A 350 ms underline follows the active tab in Ghostty when the
 window list fits. The underline uses session-window-changed hook slot 174.
 Tested with tmux 3.8a. Keep the preset files together for relative includes.
@@ -332,7 +307,7 @@ labels on narrow clients. The default is 0. Use `@orbit_status_prefix` and
 Run `tmux-orbit --symbol-preview` outside tmux in a new Ghostty window.
 Compare Classic (0), Visor (1), Scout (2) and Mini (3). Number keys switch
 the expression gallery. Space pauses, Left and Right step through frames,
-and Esc closes the preview. Each pair shows 2.0 then 2.5.
+and Esc closes the preview. Each pair shows 2.0 then 3.0.
 At 72 columns and 26 rows or larger, select 1–3 to compare animated tmux tabs.
 
 Inside tmux try `tmux-orbit --orby visor`, `--orby scout` or `--orby mini`.
@@ -341,8 +316,7 @@ tabs, source one of `font/v2/visor.conf`, `font/v2/scout.conf` or
 `font/v2/mini.conf` before loading tmux-attention. Each preset sets
 `ORBIT_SYMBOLS` to its design name. Rebuild with `uv run font/v2/build.py`.
 
-For optional C+ window badges, install 2.5 on every client and extend the
-Ghostty mapping through U+F51EE. Source the following file before your
+For optional C+ window badges, install Orbit Symbols 3.0 on every client. Source the following file before your
 theme, adjusting the path for your checkout or extracted release.
 
 ```tmux
@@ -365,8 +339,12 @@ Omit the preset to keep the usual Nerd Font defaults. For a single
 popup, `--symbols=false` disables the custom interface icons, and
 `ORBIT_PLAIN=1` forces standard text symbols for pane status too.
 
-Rebuild the font and preset with `uv run font/build.py`. The checked-in
-font works without Python. Keep the glyph order stable when editing the
+Rebuild the distributable font with `uv run font/build_unified.py`. The
+checked-in component fonts are build inputs retained for compatibility.
+When editing their artwork, first run the relevant generator
+(`font/build.py`, `font/v2/build.py` or `font/v2/build_caps.py`). The
+installer and release archive use only `OrbitSymbols3-Regular.ttf` and need
+no Python. Keep the glyph order stable when editing the
 drawings because the picker addresses them by codepoint.
 
 ## Display

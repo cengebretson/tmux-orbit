@@ -6,40 +6,27 @@ case $(uname -s) in
     Linux) dest="${XDG_DATA_HOME:-$HOME/.local/share}/fonts" ;;
     *) echo "Install the bundled fonts manually on this platform." >&2; exit 1 ;;
 esac
-fonts=(font/OrbitSymbols-Regular.ttf font/v2/OrbitSymbols25-Regular.ttf)
-if [[ $# == 1 && $1 == --caps ]]; then
-    fonts+=(font/v2/OrbitCaps-Regular.ttf font/v2/OrbitUnderline-Regular.ttf font/v2/OrbitCompact-Regular.ttf)
-elif [[ $# != 0 ]]; then
+# --caps still works for existing installations. All variants share one file.
+if [[ $# != 0 && ( $# != 1 || $1 != --caps ) ]]; then
     echo "Usage: $0 [--caps]" >&2
     exit 2
 fi
 mkdir -p "$dest"
-for font in "${fonts[@]}"; do
-    target="$dest/${font##*/}"
-    if [[ -e $target || -L $target ]]; then
-        cmp -s "$font" "$target" || { echo "Different font already exists at $target" >&2; exit 1; }
-    else
-        cp -n "$font" "$target"
-        cmp "$font" "$target"
-    fi
-done
+font=font/OrbitSymbols3-Regular.ttf
+target="$dest/${font##*/}"
+if [[ -e $target || -L $target ]]; then
+    cmp -s "$font" "$target" || { echo "Different font already exists at $target" >&2; exit 1; }
+else
+    cp -n "$font" "$target"
+    cmp "$font" "$target"
+fi
 if command -v fc-cache >/dev/null && [[ $(uname -s) == Linux ]]; then
     fc-cache "$dest"
 fi
-cat <<'EOF'
-Add these mappings to Ghostty, replacing earlier Orbit mappings, then open a new window.
-font-codepoint-map = U+F5000-U+F502F=Orbit Symbols
-font-codepoint-map = U+F5100-U+F51EE=Orbit Symbols 2.5
-EOF
+ranges=U+F5000-U+F502F,U+F5100-U+F51EE,U+F5700-U+F5705
 if [[ ${1:-} == --caps ]]; then
-    cat <<'EOF'
-# Orbit Caps replaces two duplicate Powerline slash glyphs in Ghostty.
-font-codepoint-map = U+E0BD=Orbit Caps
-font-codepoint-map = U+E0BF=Orbit Caps
-font-codepoint-map = U+F5700-U+F5703=Orbit Underline
-# Optional inset tab caps and matching underline ends.
-font-codepoint-map = U+E0B9=Orbit Compact
-font-codepoint-map = U+E0BB=Orbit Compact
-font-codepoint-map = U+F5704-U+F5705=Orbit Compact
-EOF
+    # Only override Powerline slots when the user opts in.
+    ranges+=,U+E0B9,U+E0BB,U+E0BD,U+E0BF
 fi
+echo "Replace previous Orbit mappings in Ghostty and reload its configuration."
+echo "font-codepoint-map = $ranges=Orbit Symbols 3.0"
