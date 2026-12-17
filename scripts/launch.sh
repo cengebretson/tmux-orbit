@@ -4,13 +4,10 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 version=$(cat "$root/VERSION")
 binary="$root/.bin/tmux-orbit-$version"
 if [[ ! -x "$binary" ]]; then
-    if ! command -v go >/dev/null; then
-        tmux display-message "Orbit needs Go 1.26.3+ or a binary at $binary"
-        exit 1
-    fi
-    tmux display-message "Building Orbit ${version}..."
-    if ! (cd "$root" && mkdir -p .bin && go build -buildvcs=false -mod=readonly -o "$binary" .); then
-        tmux display-message "Orbit build failed. Run $root/scripts/launch.sh --version for details."
+    mode=$(tmux show-options -gqv @orbit-install 2>/dev/null || true)
+    tmux display-message "Preparing Orbit $version..." 2>/dev/null || true
+    if ! "$root/scripts/install-binary.sh" "$mode"; then
+        tmux display-message "Orbit install failed. Run $root/scripts/install-binary.sh ${mode:-download} for details." 2>/dev/null || true
         exit 1
     fi
 fi

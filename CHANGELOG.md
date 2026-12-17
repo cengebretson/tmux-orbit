@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- TPM downloads and verifies the matching macOS or Linux binary for Intel and ARM64. Updating Orbit picks up the new version automatically.
+- Set `@orbit-install-font on` to install Orbit Symbols for the current user. Terminal configuration stays under your control.
+- Choose `@orbit-install build` for Go builds or `manual` for offline installations.
+
 ## 0.6.0
 
 - Highlight the session with a rounded green badge while the tmux prefix is active. Tab positions stay fixed.

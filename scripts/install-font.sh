@@ -19,9 +19,9 @@ if [[ -e $target || -L $target ]]; then
 else
     cp -n "$font" "$target"
     cmp "$font" "$target"
-fi
-if command -v fc-cache >/dev/null && [[ $(uname -s) == Linux ]]; then
-    fc-cache "$dest"
+    if command -v fc-cache >/dev/null && [[ $(uname -s) == Linux ]]; then
+        fc-cache "$dest"
+    fi
 fi
 ranges=U+F5000-U+F502F,U+F5100-U+F51EE,U+F5700-U+F5705
 if [[ ${1:-} == --caps ]]; then

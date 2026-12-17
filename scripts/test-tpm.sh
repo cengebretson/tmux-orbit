@@ -21,6 +21,7 @@ ln -s "$root" "$tmp/plugins/tmux-orbit"
 ln -s "$attention" "$tmp/plugins/tmux-attention"
 printf "%s\n" "set -g @plugin 'cengebretson/tmux-orbit'" "set -g @plugin 'cengebretson/tmux-attention'" > "$XDG_CONFIG_HOME/tmux/tmux.conf"
 tmux set-environment -g TMUX_PLUGIN_MANAGER_PATH "$tmp/plugins/"
+tmux set-option -g @orbit-install manual
 tmux bind-key -n M-j display-message previous
 tmux set-option -g @orbit-orby visor
 "$tpm/scripts/source_plugins.sh"
@@ -71,6 +72,7 @@ tmux set-option -g @orbit-bindings off
 tmux bind-key -n M-j display-message previous
 ./tmux-orbit.tmux
 tmux list-keys -T root M-j | grep previous
+tmux set-option -g @orbit-install build
 ./scripts/launch.sh --version | grep -Fx "tmux-orbit $(cat VERSION)"
 # Slate is explicit. Rendering must be independent of the invoking directory.
 [[ -z $(tmux show-options -gqv @orbit_badge) ]]

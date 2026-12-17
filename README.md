@@ -16,30 +16,39 @@ rejects that option.
 
 ## Install with TPM
 
-For a local checkout, run `run-shell '/absolute/path/to/tmux-orbit/tmux-orbit.tmux'`
-in tmux.conf. For TPM, put these lines before the plugin manager’s
-`run` line and press prefix + I to install.
+Add this line before TPM starts, reload tmux.conf and press **prefix + I**.
+Open Overview with **prefix + O**. Orbit preserves an existing prefix + O binding.
 
 ```tmux
 set -g @plugin 'cengebretson/tmux-orbit'
-# Optional. Load after Orbit for shared status symbols.
-set -g @plugin 'cengebretson/tmux-attention'
 ```
 
-Press **prefix + O** for Overview. Orbit leaves an existing prefix + O binding
-alone. The first launch builds with Go 1.26.3+ on the tmux server’s PATH
-and may download Go modules. The binary is cached under `.bin/` by version.
-Loading the plugin itself runs no build, download or font installation.
-For development builds on the same version, use the manual build below.
+On macOS and Linux (x86-64 or ARM64), TPM loads Orbit in the background
+and Orbit downloads its matching GitHub release using curl. It verifies the
+archive against the release’s SHA256SUMS with sha256sum or shasum, extracts
+the executable with tar and caches it under `.bin/`. No Go installation is
+needed. Update with **prefix + U**, select Orbit and reload the configuration.
+Cached versions start offline. If setup fails, launching retries the install.
+Run `scripts/install-binary.sh` in the plugin directory to see any errors.
 
-Optional settings go before TPM runs.
+Optional settings go before TPM starts.
 
 ```tmux
+# Install Orbit Symbols on this machine. See the Ghostty mapping below.
+set -g @orbit-install-font on
 # Take over the jumper keys and clicks listed in Optional bindings.
 set -g @orbit-bindings replace
 # Only after installing the font on all attached clients.
 set -g @orbit-orby visor
+# Load Attention after Orbit for shared status symbols.
+set -g @plugin 'cengebretson/tmux-attention'
 ```
+
+Set `@orbit-install build` before first load for a local build with Go 1.26.3+
+on the tmux server’s PATH, or `@orbit-install manual` to disable automatic
+binary setup. Both modes reuse an existing binary for the current version.
+For a local checkout, use `run-shell '/absolute/path/to/tmux-orbit/tmux-orbit.tmux'`
+in place of the TPM entry.
 
 Use `@orbit-bindings off` to skip bindings. To roll back, remove the preset
 and replacement options, disable Orbit bindings and reload your original
@@ -49,12 +58,12 @@ Load Orbit before Attention so both use the same Visor, Scout or Mini frames.
 Attention owns the hooks, status, timers and history. Set up its agent hooks
 separately. Orbit also works as a standalone navigator.
 
-## Install a release without Go
+## Install a release manually
 
 Verify the downloaded archive against its entry in `SHA256SUMS` with
 `shasum -a 256 <archive>`. Extract into an empty folder. Run the included
 `./tmux-orbit --version` and place the executable on PATH for manual use.
-For TPM, copy it to `.bin/tmux-orbit-0.6.0` under the Orbit plugin directory
+For TPM, copy it to `.bin/tmux-orbit-0.7.0` under the Orbit plugin directory
 (create `.bin` first). Match the version in the plugin’s `VERSION` file.
 The archive includes the unified font, Slate header and shared Attention presets.
 
@@ -251,7 +260,8 @@ to install. Its 297 glyphs cover Classic, all Orby styles, number badges,
 header icons, regular and compact corners, and the floating underline.
 The existing codepoints and preset paths are unchanged.
 
-On the computer running your terminal, run `./scripts/install-font.sh --caps`
+On the computer running your terminal, enable `@orbit-install-font on` in tmux
+or run `./scripts/install-font.sh --caps`
 from the extracted archive or plugin checkout. It installs one file for the
 current macOS or Linux user and refuses to overwrite a different file. The
 installer prints a Ghostty setting and leaves your configuration alone.
@@ -458,6 +468,7 @@ previous bindings. A server restart also drops these temporary bindings.
 go test ./...
 go vet ./...
 shellcheck bind.sh tmux-orbit.tmux scripts/*.sh
+scripts/test-install.sh
 scripts/test-tpm.sh ~/.config/tmux/plugins/tpm ~/.config/tmux/plugins/tmux-attention
 # Cross-build four archives and SHA256SUMS under dist/v<version>/
 scripts/package.sh
