@@ -482,6 +482,11 @@ updated.update(header_icons())
 assert len(updated) == 239
 build(updated, 2.4, "24", visor_offset=-80)
 
+# Ghostty centers this single-cell divider at x=250 on the 1000-unit grid.
+# Preserve the 2.4 artifact and all glyph advances.
+updated["header.divider"] = translate(updated["header.divider"], xoff=-2)
+build(updated, 2.5, "25", visor_offset=-80)
+
 
 # Expose the new glyphs without imposing a status theme.
 (ROOT / "header.conf").write_text(

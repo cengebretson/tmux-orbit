@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Add the optional Slate header with project and summary badges, Git icons and an animated tab underline.
+- Show tracked Git changes with tmux-attention 0.23.0 or newer. A static robot marks the italic agent summary.
+- Center the divider in Orbit Symbols 2.5 and include Orbit Compact and Orbit Underline with the optional caps.
+
 ## 0.4.0
 
 - Orbit Symbols 2.4 adds a header preset with native Powerline caps, a bullet, a rounded divider, session and folder icons, three Moshi expressions, and branch, pull request and CI icons. All 2.3 codepoints are unchanged.

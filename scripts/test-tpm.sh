@@ -72,4 +72,25 @@ tmux bind-key -n M-j display-message previous
 ./tmux-orbit.tmux
 tmux list-keys -T root M-j | grep previous
 ./scripts/launch.sh --version | grep -Fx "tmux-orbit $(cat VERSION)"
+# Slate is explicit. Rendering must be independent of the invoking directory.
+[[ -z $(tmux show-options -gqv @orbit_badge) ]]
+tmux source-file "$root/font/v2/slate.conf"
+tmux source-file "$root/font/v2/slate.conf"
+tmux set-option -p @agent_pane_owner test
+tmux set-option -p @agent_pane_summary "verify theme"
+tmux set-option -w @agent_context_active 1
+tmux set-option -w @agent_context_project sample
+[[ $(tmux display-message -p '#{T:status-right}') == *'bg=#383949 noitalics]󵄆  #[italics]verify theme#[fg='* ]]
+[[ $(tmux display-message -p '#{w;T:window-status-format}') == "$(tmux display-message -p '#{w;T:window-status-current-format}')" ]]
+for pair in 'modified:󰏫' 'staged:󵇫' 'conflict:󰀪'; do
+    tmux set-option -w @agent_context_git_state "${pair%:*}"
+    [[ $(tmux display-message -p '#{T:status-right}') == *"sample "*"${pair#*:}"* ]]
+done
+tmux set-option -w @agent_context_git_state ''
+[[ -z $(tmux display-message -p '#{E:@orbit_git}') ]]
+[[ $(tmux display-message -p '#{E:@orbit_badge}') == *'bg=#303e59]󵇥 sample#[fg='* ]]
+tmux set-option -p @agent_pane_summary ''
+[[ $(tmux display-message -p '#{T:status-right}') != *'bg=#383949'* ]]
+tmux set-option -g @orbit_min_width 10000
+[[ -z $(tmux display-message -p '#{T:status-right}') ]]
 echo 'TPM integration passed'
