@@ -1,34 +1,44 @@
 # tmux-orbit
 
-Orbit is a searchable tmux popup built with Go, Bubble Tea v2 and Lip Gloss v2.
-With tmux alone, Orbit opens Workspace. Search sessions, windows and panes,
-preview terminals, manage targets and jump back. Tab accepts session completions.
-The activity graph, agent views and their shortcuts stay hidden. Even
-`--overview` and `--inbox` open Workspace in this mode.
+Find a tmux pane, preview its terminal and jump there without leaving the keyboard.
+Orbit opens a searchable popup over your current pane. It works with tmux alone.
 
-Install [tmux-attention](https://github.com/cengebretson/tmux-attention)
-to add the full dashboard. Orbit checks for its loaded tab icon setting or
-pane markers and history on each refresh. An open Workspace keeps its search
-when the extra views appear. Having the CLI on PATH alone does not enable them.
+![Orbit Overview with a request for input selected, its Git branch and directory, and a list of working agents](docs/images/overview.png)
 
-Orbit reads tmux-attention pane state. Marker actions use the CLI on PATH or the copy in TPM’s tmux-attention plugin.
-Update tmux-attention alongside Orbit. Acknowledgements require a CLI that
-supports `ack --expect-until`. Orbit leaves the request in place if the CLI
-rejects that option.
+*Overview with [tmux-attention](https://github.com/cengebretson/tmux-attention) and sample tasks.*
 
-| View | Contents |
-| --- | --- |
-| Overview | Requests, working agents, snoozed reminders, completions and sessions |
-| Workspace | Session, window and pane tree |
-| Agents | Pinned agents first, then working turns and idle owners |
-| History | Retained events across open panes, newest first |
+[Install with TPM](#install-with-tpm) · [Manual install](#install-a-release-manually) · [Keyboard shortcuts](#try-it) · [Font setup](#orbit-symbols)
+
+## Features
+
+- **Find a pane.** Search the Workspace tree across sessions, windows and panes.
+  Press Tab to complete a session name, Enter to jump and F5 to jump back.
+- **Preview before switching.** Check the directory and Git branch in Details.
+  Press Ctrl-Y for live terminal output or Ctrl-F to fill the popup.
+- **Manage your workspace.** Open the action palette with Ctrl-K to create a
+  session, split a window or rename a pane.
+- **Follow agent activity.** With tmux-attention, see which agents need input in
+  Overview, pin an agent in Agents and revisit earlier events in History.
+  Acknowledge a request or snooze it until you're ready.
+
+## Icon gallery
+
+![Animated Classic, Visor, Scout and Mini robots, six task states, navigation icons and a Slate header with window 2 selected](docs/images/orbit-symbols.gif)
+
+The top row plays the working animations from the four [Orbit Symbols](#orbit-symbols)
+presets. The next two rows show task states and navigation icons. In the
+[Slate header](#slate-header-opt-in) example, the filled peach badge and underline
+mark the active window.
+
+The font and header are optional. To compare the animations in your terminal,
+[run the symbol preview](#preview-and-animation-presets).
+
+## Install with TPM
 
 These instructions describe the current source tree. Check [CHANGELOG.md](CHANGELOG.md)
 for changes since the last binary release. TPM runs the binary for the version
 in its installed checkout. To test local Go changes, build and run
 `./tmux-orbit` directly.
-
-## Install with TPM
 
 Add this line before TPM starts, reload tmux.conf and press **prefix + I**.
 Open Orbit with **prefix + O**. Orbit preserves an existing prefix + O binding.
@@ -96,6 +106,10 @@ go build -o tmux-orbit .
 ./tmux-orbit --workspace
 ./tmux-orbit --next
 ```
+
+Orbit is built with Go, Bubble Tea v2 and Lip Gloss v2. With tmux alone,
+Orbit opens Workspace and hides the activity graph, agent views and their
+shortcuts. Even `--overview` and `--inbox` open Workspace in this mode.
 
 With tmux-attention, Orbit opens Overview by default. Use `--workspace` for the tree or
 `--overview` for an explicit dashboard launch. The legacy `--inbox`
@@ -207,6 +221,17 @@ its history. Older versions supply only the eight most recent events.
 Upgrading preserves those entries but cannot recover discarded events.
 Use #input to find past requests even after an agent returns to work.
 @agent, /session and ticket searches use current pane metadata.
+
+### Detecting tmux-attention
+
+Orbit checks for tmux-attention’s loaded tab icon setting or
+pane markers and history on each refresh. An open Workspace keeps its search
+when the extra views appear. Having the CLI on PATH alone does not enable them.
+
+Orbit reads tmux-attention pane state. Marker actions use the CLI on PATH or the copy in TPM’s tmux-attention plugin.
+Update tmux-attention alongside Orbit. Acknowledgements require a CLI that
+supports `ack --expect-until`. Orbit leaves the request in place if the CLI
+rejects that option.
 
 ### Jump to a request
 
