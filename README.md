@@ -123,13 +123,16 @@ When multiple clients share one session they also share its selected window.
 
 ### Persistent dashboard
 
-Keep `tmux-orbit` for plugin bindings. For a shorter command, add a symlink
-in a directory on your PATH after building from source.
+The first time you open Orbit (normally **prefix + O**), it creates
+`~/.local/bin/orbit` if the path is free and no `orbit` command is on
+`PATH`. TPM installs link to the plugin launcher so upgrades work automatically.
+Source builds named `tmux-orbit` link directly to the executable.
 
-```sh
-mkdir -p "$HOME/.local/bin"
-ln -s "$PWD/tmux-orbit" "$HOME/.local/bin/orbit"
-```
+Orbit leaves existing files and symlinks untouched. It doesn't edit your shell
+configuration. If needed, add `~/.local/bin` to your PATH (in Fish, run
+`fish_add_path ~/.local/bin`). To disable automatic linking, set
+`ORBIT_AUTO_LINK=0` before launching Orbit. For tmux, use
+`set-environment -g ORBIT_AUTO_LINK 0` in tmux.conf.
 
 Run `orbit` inside tmux for the popup or in a second terminal outside tmux
 for a persistent dashboard. `--dashboard` explicitly keeps Orbit running

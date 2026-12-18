@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
-root=$(cd "$(dirname "$0")/.." && pwd)
+source_path=$0
+while [[ -L $source_path ]]; do
+    target=$(readlink "$source_path")
+    if [[ $target == /* ]]; then
+        source_path=$target
+    else
+        source_path=$(dirname "$source_path")/$target
+    fi
+done
+root=$(cd "$(dirname "$source_path")/.." && pwd)
 version=$(cat "$root/VERSION")
 binary="$root/.bin/tmux-orbit-$version"
 if [[ ! -x "$binary" ]]; then

@@ -5,6 +5,7 @@ from pathlib import Path
 import pty
 import re
 import select
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -52,7 +53,7 @@ def close(ui):
 
 
 with tempfile.TemporaryDirectory() as tmp:
-    env = dict(os.environ, TMUX_TMPDIR=tmp, TERM="xterm-256color",
+    env = dict(os.environ, HOME=tmp, ORBIT_AUTO_LINK="1", TMUX_TMPDIR=tmp, TERM="xterm-256color",
                TERM_PROGRAM="orbit-fixture", ORBIT_STATIC="1")
     env.pop("TMUX", None)
     env.pop("TMUX_PANE", None)
@@ -64,8 +65,15 @@ with tempfile.TemporaryDirectory() as tmp:
         screen(first[1])
         name = tm("list-clients", "-F", "#{client_name}")
         assert name
+        # Exclude any existing orbit command while testing a fresh install.
+        Path(tmp, "tmux").symlink_to(shutil.which("tmux"))
+        path = env["PATH"]
+        env["PATH"] = tmp
         ui = terminal(str(binary), "--workspace")
+        env["PATH"] = path
         assert "beta" in screen(ui[1], delay=1.5)
+        command = Path(tmp, ".local/bin/orbit")
+        assert command.is_symlink() and command.samefile(binary)
         screen(ui[1], b"beta")
         screen(ui[1], b"\r")
         assert tm("list-clients", "-F", "#{session_name}") == "beta"
@@ -76,7 +84,7 @@ with tempfile.TemporaryDirectory() as tmp:
         screen(second[1])
         refusal = subprocess.run([binary], env=env, capture_output=True, text=True)
         assert refusal.returncode and "--client" in refusal.stderr
-        ui = terminal(str(binary), "--dashboard", "--workspace", "--client", name)
+        ui = terminal(str(command), "--dashboard", "--workspace", "--client", name)
         screen(ui[1], delay=1.5)
         screen(ui[1], b"beta")
         screen(ui[1], b"\r")

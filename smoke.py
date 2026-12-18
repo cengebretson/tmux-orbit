@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 exe = Path(__file__).resolve().parent / "tmux-orbit"
-env = dict(os.environ, TERM="xterm-256color")
+env = dict(os.environ, ORBIT_AUTO_LINK="0", TERM="xterm-256color")
 plain = env.get("ORBIT_PLAIN") == "1"
 for key in ["TMUX", "TMUX_PANE"]:
     env.pop(key, None)

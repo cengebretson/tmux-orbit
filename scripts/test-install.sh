@@ -61,8 +61,11 @@ grep -q 'Different font' error
 [[ $(cat "$installed") == custom ]]
 [[ $(scripts/launch.sh --version) == 'tmux-orbit 1.0.0' ]]
 [[ $(wc -l < requests) -eq 2 ]]
+mkdir -p "$HOME/.local/bin"
+ln -s "$PWD/scripts/launch.sh" "$HOME/.local/bin/orbit"
+[[ $("$HOME/.local/bin/orbit" --version) == 'tmux-orbit 1.0.0' ]]
 release 1.1.0
-[[ $(scripts/launch.sh --version) == 'tmux-orbit 1.1.0' ]]
+[[ $("$HOME/.local/bin/orbit" --version) == 'tmux-orbit 1.1.0' ]]
 release 1.2.0
 echo corrupt >> release/tmux-orbit_1.2.0_darwin_arm64.tar.gz
 if scripts/launch.sh --version 2>error; then exit 1; fi

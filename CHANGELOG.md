@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Create `~/.local/bin/orbit` on first launch when available. Set `ORBIT_AUTO_LINK=0` to opt out.
+
 - Run a persistent dashboard outside tmux with local Ghostty focus on pane jumps. Open Agents, PRs and Cleanup directly and select an attached client with `--client`.
 
 - Open combined Cleanup with F10 in PRs. Preview a read-only audit request for selected worktrees and branches and copy it to the clipboard.

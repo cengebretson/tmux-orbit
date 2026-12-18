@@ -180,7 +180,11 @@ func run(view, client string, persistent, ui, next, back bool, from string, useS
 		if err != nil {
 			return err
 		}
-		args := []string{"display-popup", "-c", client, "-E", "-B", "-w", "90%", "-h", "88%", exe, "--ui", "--client", client}
+		args := []string{"display-popup", "-c", client, "-E", "-B", "-w", "90%", "-h", "88%"}
+		if os.Getenv("ORBIT_AUTO_LINK") == "0" {
+			args = append(args, "-e", "ORBIT_AUTO_LINK=0")
+		}
+		args = append(args, exe, "--ui", "--client", client)
 		// Let the popup inherit the server preset when launched from an older shell.
 		if explicitSymbols || useSymbols || os.Getenv("ORBIT_SYMBOLS") != "" {
 			args = append(args, "--symbols="+strconv.FormatBool(useSymbols))
@@ -194,6 +198,9 @@ func run(view, client string, persistent, ui, next, back bool, from string, useS
 		cmd := exec.Command("tmux", args...)
 		cmd.Stderr = os.Stderr
 		return cmd.Run()
+	}
+	if err := ensureOrbitCommand(); err != nil {
+		fmt.Fprintln(os.Stderr, "orbit: could not create ~/.local/bin/orbit:", err)
 	}
 	m := newModel(view == "inbox")
 	m.pr.pullConfig = configurePulls(state.origin)
