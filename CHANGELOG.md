@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Run a persistent dashboard outside tmux with local Ghostty focus on pane jumps. Open Agents, PRs and Cleanup directly and select an attached client with `--client`.
+
 - Open combined Cleanup with F10 in PRs. Preview a read-only audit request for selected worktrees and branches and copy it to the clipboard.
 
 - Separate branch deletion from recoverable archives after squash merges. Filter with `#archive` or `#delete`, review the action per branch and restore commits from local recovery refs.

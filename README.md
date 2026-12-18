@@ -99,7 +99,7 @@ The archive includes the unified font, Slate header and shared Attention presets
 
 ## Try it
 
-Build with Go 1.26.3 or newer and run from an attached tmux client.
+Build with Go 1.26.3 or newer. Keep a tmux client attached.
 
 ```sh
 go build -o tmux-orbit .
@@ -120,6 +120,42 @@ there are only tracked agents. Tab cycles through the available views.
 The launcher uses the current tmux socket. For a custom tmux binding pass
 `--client "#{client_name}"` to identify the invoking client explicitly.
 When multiple clients share one session they also share its selected window.
+
+### Persistent dashboard
+
+Keep `tmux-orbit` for plugin bindings. For a shorter command, add a symlink
+in a directory on your PATH after building from source.
+
+```sh
+mkdir -p "$HOME/.local/bin"
+ln -s "$PWD/tmux-orbit" "$HOME/.local/bin/orbit"
+```
+
+Run `orbit` inside tmux for the popup or in a second terminal outside tmux
+for a persistent dashboard. `--dashboard` explicitly keeps Orbit running
+in the current terminal. Choose one starting view with `--overview`,
+`--workspace`, `--inbox`, `--agents`, `--prs` or `--cleanup`. Agents requires
+tmux-attention. PRs and Cleanup require a configured PR provider.
+
+**Enter** on a pane switches the attached client, leaving the dashboard
+open. **F5** jumps back. In a local macOS Ghostty dashboard, Orbit asks
+Ghostty to focus the terminal matching the client's tty. macOS may request
+Automation access. If focus fails, the tmux switch still takes effect.
+**Esc** backs out or closes the dashboard. **Ctrl-C** exits when idle.
+
+With multiple clients, list them and choose one explicitly. Reopen Orbit
+after detaching that client. These examples use the default tmux server.
+
+```sh
+tmux list-clients -F '#{client_name} #{session_name}'
+orbit --client /dev/ttys000 --workspace
+```
+
+For a remote server, install Orbit on the remote host and attach to tmux
+in one SSH window. Run `ssh -t myhost 'orbit --dashboard'` in a second
+window using the same account and server. Use the remote executable's
+absolute path if the SSH shell lacks your usual PATH. Git, tmux and PR
+lookups run there. SSH does not forward Ghostty focus to the local Mac.
 
 ### Detecting tmux-attention
 
@@ -952,6 +988,7 @@ scripts/test-tpm.sh ~/.config/tmux/plugins/tpm ~/.config/tmux/plugins/tmux-atten
 scripts/package.sh
 go build -o tmux-orbit .
 python3 smoke.py
+python3 dashboard_smoke.py
 # Include the tmux-attention CLI integration tests when installed
 env -u ORBIT_SYMBOLS ORBIT_TEST_ATTENTION=1 python3 smoke.py
 ORBIT_SYMBOLS=visor ORBIT_TEST_ATTENTION=1 python3 smoke.py

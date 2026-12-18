@@ -9,19 +9,19 @@ import (
 // A tty may be reused. Scope the option names to the tty and the values to
 // its attachment, so a new client never inherits a previous client's jumps.
 type orbitClient struct {
-	name, key, attachment, origin string
+	name, key, attachment, origin, tty string
 }
 
 func clientFor(name string) (orbitClient, error) {
-	data, err := tm("list-clients", "-F", "#{client_name}\t#{client_pid}.#{client_created}\t#{session_id}:#{window_id}.#{pane_id}")
+	data, err := tm("list-clients", "-F", "#{client_name}\t#{client_pid}.#{client_created}\t#{session_id}:#{window_id}.#{pane_id}\t#{client_tty}")
 	if err != nil {
 		return orbitClient{}, err
 	}
 	for _, line := range strings.Split(data, "\n") {
 		parts := strings.Split(line, "\t")
-		if len(parts) == 3 && parts[0] == name {
+		if len(parts) == 4 && parts[0] == name {
 			sum := sha256.Sum256([]byte(name))
-			return orbitClient{name, fmt.Sprintf("@orbit_client_%x_", sum[:8]), parts[1], parts[2]}, nil
+			return orbitClient{name, fmt.Sprintf("@orbit_client_%x_", sum[:8]), parts[1], parts[2], parts[3]}, nil
 		}
 	}
 	return orbitClient{}, fmt.Errorf("Orbit client is no longer attached")

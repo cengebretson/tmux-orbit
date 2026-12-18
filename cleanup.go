@@ -263,6 +263,15 @@ func (m *model) startCleanup(run bulkRun) tea.Cmd {
 }
 
 func (m *model) quitWhenIdle() tea.Cmd {
+	if m.dashboard != nil && (m.jump != "" || m.returning) {
+		target, back := m.jump, m.returning
+		m.jump, m.returning = "", false
+		if m.jumping {
+			return nil
+		}
+		m.jumping = true
+		return dashboardJump(*m.dashboard, target, back)
+	}
 	if m.trees.run == nil {
 		return tea.Quit
 	}

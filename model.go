@@ -171,6 +171,8 @@ func rows(ps []pane, tab int, q string, closed map[string]bool) []row {
 }
 
 type model struct {
+	dashboard                    *orbitClient
+	jumping                      bool
 	trees                        treeState
 	pr                           pullState
 	standalone                   bool
@@ -732,6 +734,16 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.MouseMsg:
 		return m, m.mouse(v)
+	case dashboardResult:
+		m.jumping = false
+		m.notice = v.message
+		m.expires = time.Now().Add(4 * time.Second)
+		if v.client != nil {
+			m.dashboard = v.client
+			m.previous = v.previous
+			m.pr.origin = v.client.origin
+		}
+		return m, nil
 	case copyResult:
 		m.notice = string(v)
 		m.expires = time.Now().Add(3 * time.Second)

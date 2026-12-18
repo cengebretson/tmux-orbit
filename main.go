@@ -45,7 +45,11 @@ func main() {
 	next := flag.Bool("next", false, "jump to the next waiting pane")
 	from := flag.String("from", "", "originating pane for --next")
 	tree := flag.Bool("workspace", false, "open the workspace tree")
-	dashboard := flag.Bool("overview", false, "open the activity overview")
+	overviewFlag := flag.Bool("overview", false, "open the activity overview")
+	persistent := flag.Bool("dashboard", false, "keep Orbit open in this terminal after a jump")
+	agentsFlag := flag.Bool("agents", false, "open tracked agents")
+	prsFlag := flag.Bool("prs", false, "open pull requests")
+	cleanupFlag := flag.Bool("cleanup", false, "open combined cleanup")
 	inbox := flag.Bool("inbox", false, "open the attention inbox")
 	client := flag.String("client", "", "initiating client name for tmux bindings")
 	ui := flag.Bool("ui", false, "render inside an existing popup")
@@ -61,7 +65,14 @@ func main() {
 		}
 	})
 	if *style == "" && !explicitSymbols {
-		switch name := os.Getenv("ORBIT_SYMBOLS"); name {
+		name, configured := os.LookupEnv("ORBIT_SYMBOLS")
+		if !configured && !*proof && !*next && !*back && (*persistent || os.Getenv("TMUX") == "") {
+			preset, _ := tm("show-environment", "-g", "ORBIT_SYMBOLS")
+			name, _ = strings.CutPrefix(preset, "ORBIT_SYMBOLS=")
+		}
+		switch name {
+		case "1":
+			*useSymbols = true
 		case "visor", "scout", "mini":
 			*style = name
 		}
@@ -85,21 +96,47 @@ func main() {
 		}
 		return
 	}
-	if err := run(*inbox, *dashboard, *tree, *client, *ui, *next, *back, *from, *useSymbols, explicitSymbols, variant); err != nil {
+	view := ""
+	for _, f := range []struct {
+		set  bool
+		name string
+	}{{*tree, "workspace"}, {*overviewFlag, "overview"}, {*inbox, "inbox"}, {*agentsFlag, "agents"}, {*prsFlag, "prs"}, {*cleanupFlag, "cleanup"}} {
+		if f.set {
+			if view != "" {
+				fmt.Fprintln(os.Stderr, "orbit: choose one opening view")
+				os.Exit(2)
+			}
+			view = f.name
+		}
+	}
+	if err := run(view, *client, *persistent, *ui, *next, *back, *from, *useSymbols, explicitSymbols, variant); err != nil {
 		fmt.Fprintln(os.Stderr, "orbit:", err)
 		os.Exit(1)
 	}
 }
 
-func run(inbox, dashboard, tree bool, client string, ui, next, back bool, from string, useSymbols, explicitSymbols bool, variant int) error {
-	if back && (next || tree || inbox || dashboard || ui) {
-		return errors.New("--back runs without a picker")
+func run(view, client string, persistent, ui, next, back bool, from string, useSymbols, explicitSymbols bool, variant int) error {
+	if (next || back) && (next && back || view != "" || persistent || ui) {
+		return errors.New("--next and --back run alone without a picker")
 	}
-	if next && (tree || inbox || dashboard || ui) {
-		return errors.New("--next runs without a picker")
+	if persistent && ui {
+		return errors.New("--dashboard cannot run in a popup")
 	}
-	if inbox && dashboard || tree && (inbox || dashboard) {
-		return errors.New("choose one of --workspace, --inbox or --overview")
+	if !next && !back && !ui && os.Getenv("TMUX") == "" {
+		persistent = true
+	}
+	if persistent {
+		ui = true
+		if client == "" && os.Getenv("TMUX") == "" {
+			names, err := tm("list-clients", "-F", "#{client_name}")
+			if err != nil || names == "" {
+				return errors.New("attach a tmux client in another terminal first")
+			}
+			if strings.Contains(names, "\n") {
+				return fmt.Errorf("multiple attached clients, select one with --client (%s)", strings.ReplaceAll(names, "\n", ", "))
+			}
+			client = names
+		}
 	}
 	if client == "" {
 		var err error
@@ -151,18 +188,14 @@ func run(inbox, dashboard, tree bool, client string, ui, next, back bool, from s
 		if variant > 0 {
 			args = append(args, "--orby", orbyNames[variant-1])
 		}
-		if tree {
-			args = append(args, "--workspace")
-		} else if dashboard {
-			args = append(args, "--overview")
-		} else if inbox {
-			args = append(args, "--inbox")
+		if view != "" {
+			args = append(args, "--"+view)
 		}
 		cmd := exec.Command("tmux", args...)
 		cmd.Stderr = os.Stderr
 		return cmd.Run()
 	}
-	m := newModel(inbox)
+	m := newModel(view == "inbox")
 	m.pr.pullConfig = configurePulls(state.origin)
 	m.previous = state.read("back")
 	m.visit = state.read("visit")
@@ -179,7 +212,23 @@ func run(inbox, dashboard, tree bool, client string, ui, next, back bool, from s
 		m.curve = err == nil && (graph == "curve" || graph == "rotate")
 	}
 
-	if !tree && !inbox {
+	if persistent {
+		m.dashboard = &state
+	}
+	switch view {
+	case "workspace", "inbox":
+	case "agents":
+		m.changeView(active)
+	case "prs", "cleanup":
+		if m.pr.provider == "" {
+			return errors.New("configure @orbit-pr-provider to use --prs or --cleanup")
+		}
+		m.changeView(pulls)
+		if view == "cleanup" {
+			m.selectPullView(cleanupList)
+			m.glide = nil
+		}
+	default:
 		m.changeView(overview)
 	}
 	if _, err := tea.NewProgram(m).Run(); err != nil {
