@@ -184,3 +184,69 @@ func TestRollingHistory(t *testing.T) {
 		t.Fatal("stale recent slots")
 	}
 }
+
+func TestCompletionCounterAndAge(t *testing.T) {
+	m := dashboard()
+	m.now = time.Unix(100000, 0)
+	shell := pane{id: "%1", state: "done", mark: marker{updated: 96400, reason: "command_finished"}}
+	agent := pane{id: "%2", state: "done", mark: marker{updated: 56800, reason: "response_ready"}}
+	cleared := pane{id: "%3", clear: receipt{99999, "done", "response_ready"}, events: []event{{at: 92800, kind: "done", reason: "response_ready", change: "first"}}}
+	live := pane{id: "%4", state: "done", mark: marker{updated: 96401, reason: "command_finished"}}
+	m.ps = []pane{shell, agent, cleared, live}
+	m.changeView(overview)
+	stats, _ := m.counters(100, 0, 0, 0)
+	if !strings.Contains(ansi.Strip(stats), "1 done") || m.totals[completed] != 2 {
+		t.Fatal(stats, m.totals)
+	}
+	m.jumpSection(completed)
+	if m.selected().id != live.id {
+		t.Fatal("Done should jump to the unexpired marker")
+	}
+	var ids []string
+	for _, r := range m.list {
+		if r.section != completed {
+			continue
+		}
+		ids = append(ids, r.id)
+		if r.id == cleared.id && !strings.Contains(ansi.Strip(m.overviewLine(r, 84, false, m.columns(84))), "2h") {
+			t.Fatal("age used the clear timestamp")
+		}
+	}
+	if strings.Join(ids, ",") != "%4,%3" {
+		t.Fatal(ids)
+	}
+	m.now = m.now.Add(time.Second)
+	stats, _ = m.counters(100, 0, 0, 0)
+	if strings.Contains(ansi.Strip(stats), "done") {
+		t.Fatal(stats)
+	}
+}
+
+func TestHistoryAndRecapLocation(t *testing.T) {
+	m := dashboard()
+	m.orbitSymbols, m.plain = true, false
+	r := row{kind: leaf, section: away, pane: pane{agent: "Codex", sname: "tools", wname: "editor", index: "2"}, history: event{label: "Task completed", reason: "response_ready", kind: "done", at: 990}}
+	m.list = []row{r}
+	for _, tab := range []int{recent, overview} {
+		m.tab = tab
+		line := ansi.Strip(m.historyLine(r, 100, false, m.columns(100)))
+		if !strings.Contains(line, m.previewLocation(r.pane, 0)) || !strings.Contains(line, "Task completed") || strings.Contains(line, "Response ready") {
+			t.Fatal(line)
+		}
+	}
+	r.history.reason = "Tests passed"
+	if r.history.detail() != "Tests passed" {
+		t.Fatal("specific outcome suppressed")
+	}
+}
+
+func TestSmartEmptySectionNames(t *testing.T) {
+	m := newModel(false)
+	m.pr.provider = "custom"
+	for section, name := range map[overviewSection]string{attention: "Needs you", inProgress: "In progress", completed: "Completed & ready"} {
+		m.jumpSection(section)
+		if m.notice != "No items in "+name {
+			t.Fatal(m.notice)
+		}
+	}
+}

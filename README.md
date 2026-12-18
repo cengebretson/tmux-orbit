@@ -191,8 +191,11 @@ row to manage a request. Search hides the recap and Left folds it. The recap
 uses retained tmux-attention history for open panes and stays fixed while
 you browse. Opening Workspace alone does not advance the visit time.
 
-Click a nonzero counter to focus
-working or waiting items in Overview or the first idle agent in Agents.
+History and the recap identify the session and numbered window. Completed
+events keep specific details and omit the generic “Response ready” message.
+
+Click a nonzero counter to focus working, waiting or uncleared completed
+items in Overview or the first idle agent in Agents.
 The orbit indicator moves while agents work unless `ORBIT_STATIC=1` is set.
 At 146 columns and above, the title, tabs and counters share a single row.
 Click the activity graph or event count to open History. The graph
@@ -265,12 +268,13 @@ the selected target, then filter with a command name such as `rename`.
 Press Esc to return without running an action.
 
 Use arrows or the mouse to select rows, Enter to jump and Right on a session
-to browse its windows in Workspace. Use Ctrl-G to acknowledge and Ctrl-Z to undo. The completion list shows pending Done markers and the latest
-cleared Done marker on panes without newer work. Pinned working and idle agents have a collapsible Pinned section.
+to browse its windows in Workspace. Use Ctrl-G to acknowledge and Ctrl-Z
+to undo. Completion ages and ordering use the original event time when
+available, even if a marker was cleared later. Pinned working and idle
+agents have a collapsible Pinned section.
 Requests and live completions take precedence over pinning.
 Waiting ages turn peach after five minutes and red after fifteen.
-On wide lists, working time gains a bar at 10, 30 and 60 minutes.
-These bars indicate elapsed time, not estimated completion.
+Working timestamps change color as elapsed time increases.
 Session rows summarize declared projects and window counts.
 
 Click the range label or press F3 to cycle through 12h, 24h, 1h, 3h and
@@ -351,7 +355,7 @@ position.
 Click a tab or card to select it. Scroll over the list to move the selection
 or over the preview to read more. A range on the lower border indicates
 additional content. Waiting counts active Input, Blocked and Review requests.
-Done has its own counter for uncleared completions. Use ↑/↓, the wheel or a
+Done counts uncleared completions within the same time limits as Overview. Use ↑/↓, the wheel or a
 click to select requests and working agents below them. Search filters both
 sections. Enter jumps to the selected pane. Ctrl-T includes idle agents too.
 

@@ -28,15 +28,15 @@ var sections = []struct{ name, accent string }{
 }
 
 func completionTime(p pane) int64 {
-	if p.state == "done" {
-		return p.mark.updated
-	}
-	return p.clear.at
+	return p.completionEvent().at
 }
 
 // Clearing a marker later must not restart its lifetime in Overview.
 func (p pane) completionEvent() event {
-	at, reason := completionTime(p), p.completionReason()
+	at, reason := p.clear.at, p.completionReason()
+	if p.state == "done" {
+		at = p.mark.updated
+	}
 	for _, e := range p.events {
 		if e.kind != "done" || e.change == "" {
 			continue
@@ -141,19 +141,24 @@ func overviewRows(ps []pane, matches func(pane) bool, paneSearch bool) []row {
 	return append(out, workspaces...)
 }
 
-func (m *model) overviewHeading(i, w int) string {
-	s := sections[m.list[i].section]
-	r := m.list[i]
+func (m *model) sectionName(section overviewSection) string {
 	if m.pr.provider != "" {
-		switch r.section {
+		switch section {
 		case attention:
-			s.name = "Needs you"
+			return "Needs you"
 		case inProgress:
-			s.name = "In progress"
+			return "In progress"
 		case completed:
-			s.name = "Completed & ready"
+			return "Completed & ready"
 		}
 	}
+	return sections[section].name
+}
+
+func (m *model) overviewHeading(i, w int) string {
+	r := m.list[i]
+	s := sections[r.section]
+	s.name = m.sectionName(r.section)
 	arrow := m.disclosure(r.folded)
 	if r.folded && i == m.cur().index {
 		label := fmt.Sprintf(" %s %s  %d   ·   Enter to expand", arrow, s.name, m.totals[r.section])
@@ -440,6 +445,6 @@ func (m *model) jumpSection(section overviewSection) {
 			}
 		}
 	}
-	m.notice = "No items in " + sections[section].name
+	m.notice = "No items in " + m.sectionName(section)
 	m.expires = time.Now().Add(2 * time.Second)
 }

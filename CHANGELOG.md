@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Align the Done counter, ages and ordering with completion expiry. Match empty-state messages to section names and show session and window icons in History and the away recap.
+
 - Remove Snooze and Resume from Orbit. Keep acknowledgement, undo and the existing navigation shortcuts.
 
 - Show session names in multi-session completion rows, expire old completions and avoid repeating them in the away recap.

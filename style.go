@@ -85,7 +85,7 @@ func (m *model) counters(w, working, waiting, idle int) (string, []tabHit) {
 	}
 	done := 0
 	for _, r := range inboxRows(m.queuePanes(pending), pending) {
-		if r.state == "done" {
+		if r.state == "done" && !completionExpired(m.now.Unix(), completionTime(r.pane), r.completionReason()) {
 			done++
 		}
 	}

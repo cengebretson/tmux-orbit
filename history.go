@@ -109,6 +109,9 @@ func (e event) title() string {
 }
 
 func (e event) detail() string {
+	if e.label == "Task completed" && e.reason == "response_ready" {
+		return ""
+	}
 	reason := readable(e.reason)
 	if reason == e.label || e.reason == "permission_request" && e.label == permissionClosed {
 		return ""
@@ -161,7 +164,8 @@ func (m *model) historyLine(r row, w int, on bool, cols listColumns) string {
 		left += query.highlight(padded(m.identity(r.pane), cols.agent)+"  ", text, bg, on, '@')
 	}
 	if w >= 48 {
-		left += query.highlight(padded(r.location(), min(cols.location, w/4))+"  ", muted, bg, false, '/')
+		width := min(cols.historyLocation, w/3)
+		left += query.highlight(padded(m.previewLocation(r.pane, width), width)+"  ", muted, bg, false, '/')
 	}
 	left += query.highlight(e.title(), hue(pane{state: e.kind}), bg, on, '#')
 	if hint := query.historyContext(r); hint != "" {

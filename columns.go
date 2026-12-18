@@ -9,6 +9,7 @@ import (
 
 // Measure the filtered list once so scrolling and selection keep the same stops.
 type listColumns struct {
+	historyLocation                                          int
 	multiSession                                             bool
 	sessionCount, completion                                 int
 	index, number, description, agent, status, age, location int
@@ -44,6 +45,9 @@ func (m *model) columns(w int) listColumns {
 		}
 		label, age, _ := m.badge(r.pane)
 		name := r.agent
+		if m.tab == recent || m.tab == overview && r.section == away {
+			c.historyLocation = max(c.historyLocation, l.Width(m.previewLocation(r.pane, 0)))
+		}
 		switch m.tab {
 		case workspace:
 			if w < 54 {
@@ -59,7 +63,6 @@ func (m *model) columns(w int) listColumns {
 			}
 		case recent:
 			name = m.identity(r.pane)
-			c.location = max(c.location, l.Width(r.location()))
 		}
 		c.agent = max(c.agent, l.Width(name))
 		c.status = max(c.status, l.Width(label))
