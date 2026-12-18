@@ -72,11 +72,19 @@ the checkout identifies one PR in the same section. Keep ambiguous matches
 separate. Missing check data cannot establish readiness.
 
 [Cleanup](README.md#cleanup-inside-prs) requires both GitHub evidence for
-the exact merged tip and local ancestry evidence. A missing upstream,
+the exact merged tip and local ancestry evidence. For checkout-only removal
+with verified duplicates or checked disposable paths, matching changed paths at a verified
+merge commit on the target can substitute for tip ancestry. Always retain
+the branch in this case and recheck the primary copies before removal. A missing upstream,
 custom provider result or generated-file hint cannot authorize deletion.
 Require confirmation and repeat safety checks for each target. Recheck
 pane use before worktree removal. Skip changed or uncertain targets.
 Never force removal, close panes or delete remote branches.
+A rewritten tip with verified matching files can only leave the local
+branch list through an explicitly reviewed archive. Recheck the exact PR,
+remote, protection, worktree state and merge evidence. Atomically create
+a new local recovery ref and remove the expected branch tip. Never fall
+back to deletion after an archive failure.
 
 ## Regression checks
 

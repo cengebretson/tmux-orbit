@@ -18,30 +18,43 @@ type cleanupCounts struct {
 }
 type overviewSize struct {
 	paths, label string
+	sizes        map[string]string
 }
 
 func (m *model) measureOverview() tea.Cmd {
-	if m.tab != overview || m.trees.overviewSizePending != "" {
+	if m.trees.loading || m.trees.overviewSizePending != "" {
 		return nil
 	}
-	for _, r := range m.list {
+	rows := m.list
+	if m.treeView() {
+		rows = []row{{cleanup: &cleanupCounts{paths: m.trees.summary.paths}}}
+	} else if m.tab != overview {
+		return nil
+	}
+	for _, r := range rows {
 		if r.cleanup == nil || r.cleanup.paths == "" || r.cleanup.paths == m.trees.overviewSize.paths {
 			continue
 		}
 		paths := r.cleanup.paths
 		m.trees.overviewSizePending = paths
 		return func() tea.Msg {
-			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
+			names := strings.Split(paths, "\x00")
+			sizes := make([]int64, len(names))
+			parallel(len(names), func(i int) { sizes[i] = diskKiB(ctx, names[i]) })
+			result := overviewSize{paths: paths, sizes: map[string]string{}}
 			var sum int64
-			for _, path := range strings.Split(paths, "\x00") {
-				size := diskKiB(ctx, path)
-				if size < 0 {
-					return overviewSize{paths, ""}
+			for i, size := range sizes {
+				if size >= 0 {
+					result.sizes[names[i]] = diskLabel(size)
+					sum += size
 				}
-				sum += size
 			}
-			return overviewSize{paths, diskLabel(sum)}
+			if len(result.sizes) == len(names) {
+				result.label = diskLabel(sum)
+			}
+			return result
 		}
 	}
 	return nil
@@ -173,6 +186,8 @@ func (c cleanupCounts) details(w, h int) []string {
 }
 
 func (m *model) openCandidates(branches bool) tea.Cmd {
+	m.trees.unified = false
+	m.trees.marks = nil
 	m.trees.active, m.trees.branchMode = true, branches
 	m.changeView(pulls)
 	m.cur().input.SetValue("#safe")

@@ -16,24 +16,32 @@ import (
 
 type worktree struct {
 	assessment
+	headMoved                      int64
+	ignoredOK, inspected           bool
+	plan                           ignoredPlan
 	branchOnly                     bool
 	root, path, repo, branch, head string
 	blocked                        string
 	merged, open                   int
 }
 type treeState struct {
-	overviewSize        overviewSize
-	overviewSizePending string
-	progress            string
-	reveal              string
-	branches            []worktree
-	branchMode          bool
-	branchCursor        cursor
-	folded              [2][len(treeGroups)]bool
-	marks               map[string]worktree
-	sizes               map[string]string
-	ignoredSizes        map[string]map[string]string
-	measuring           string
+	summary                    cleanupSummary
+	scanStatus                 string
+	overviewSize               overviewSize
+	overviewSizePending        string
+	run                        *bulkRun
+	stopping                   bool
+	reveal                     string
+	branches                   []worktree
+	branchMode, unified, audit bool
+	cleanupCursor              cursor
+	previousPull               int
+	branchCursor               cursor
+	folded                     [3][len(treeGroups)]bool
+	marks                      map[string]worktree
+	sizes                      map[string]string
+	ignoredSizes               map[string]map[string]string
+	measuring                  string
 
 	active, loading bool
 	cursor          cursor
@@ -42,13 +50,17 @@ type treeState struct {
 	warning         string
 }
 type treeUpdate struct {
-	branches []worktree
-	items    []worktree
-	warning  string
-	next     tea.Cmd
+	scanStatus string
+	branches   []worktree
+	items      []worktree
+	warning    string
+	next       tea.Cmd
 }
 
 func treeGit(ctx context.Context, dir string, args ...string) (string, error) {
+	return treeGitInput(ctx, dir, "", args...)
+}
+func treeGitInput(ctx context.Context, dir, input string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks", "-C", dir}, args...)...)
 	// Hooks may launch tmux with a different repository or alternate index.
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
@@ -60,6 +72,9 @@ func treeGit(ctx context.Context, dir string, args ...string) (string, error) {
 		return false
 	})
 	cmd.Env = append(cmd.Env, "LC_ALL=C", "GIT_NO_LAZY_FETCH=1")
+	if input != "" {
+		cmd.Stdin = strings.NewReader(input)
+	}
 	out, err := cmd.Output()
 	return strings.TrimSuffix(string(out), "\n"), err
 }
@@ -112,6 +127,9 @@ func (t *worktree) inspect(ctx context.Context) {
 	if t.blocked != "" {
 		return
 	}
+	if log, err := treeGit(ctx, t.path, "log", "-g", "-1", "--format=%gD", "--date=unix", "HEAD"); err == nil {
+		fmt.Sscanf(log, "HEAD@{%d}", &t.headMoved)
+	}
 	status, err := treeGit(ctx, t.path, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignored=matching", "--ignore-submodules=none")
 	if err != nil {
 		t.blocked = "Git status unavailable"
@@ -136,9 +154,41 @@ func (t *worktree) inspect(ctx context.Context) {
 	t.ignored = strings.Join(ignored, "\x00")
 	if t.dirty {
 		t.blocked = "Local changes"
-	} else if t.ignored != "" {
-		t.blocked = "Ignored files"
+		return
 	}
+	if t.ignored != "" {
+		t.blocked = "Ignored files"
+		plan, ok := t.planIgnored(ctx)
+		t.plan = plan
+		if !ok {
+			return
+		}
+	}
+	// Status can report a clean checkout while skipping local edits.
+	entries, err := treeGit(ctx, t.path, "ls-files", "-v", "-z")
+	if err != nil {
+		t.blocked = "Index unavailable"
+		return
+	}
+	for entry := range strings.SplitSeq(entries, "\x00") {
+		if entry != "" && entry[0] != 'H' {
+			t.blocked = "Hidden index entries"
+			return
+		}
+	}
+	dir, err := treeGit(ctx, t.path, "rev-parse", "--absolute-git-dir")
+	if err != nil || !filepath.IsAbs(dir) {
+		t.blocked = "Git state unknown"
+		return
+	}
+	for _, state := range []string{"rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer", "BISECT_START", "index.lock"} {
+		if _, err := os.Lstat(filepath.Join(dir, state)); !os.IsNotExist(err) {
+			t.blocked = "Git operation in progress"
+			return
+		}
+	}
+	t.inspected = true
+	t.ignoredOK = t.ignored != ""
 }
 
 func (t *worktree) verify(ctx context.Context, do graphQuery) {
@@ -163,10 +213,11 @@ func treeClient() graphQuery {
 }
 
 func (m *model) requestTrees(force bool) tea.Cmd {
-	if m.trees.marks != nil || m.trees.loading || m.busy || m.err != nil || !m.ready || (!force && time.Now().Before(m.trees.next)) {
+	if m.trees.run != nil || m.trees.marks != nil || m.trees.loading || m.busy || m.err != nil || !m.ready || (!force && time.Now().Before(m.trees.next)) {
 		return nil
 	}
 	m.trees.loading = true
+	m.trees.scanStatus = "Discovering repositories…"
 	m.trees.overviewSize = overviewSize{}
 	m.trees.sizes = map[string]string{}
 	m.trees.ignoredSizes = map[string]map[string]string{}
@@ -222,35 +273,7 @@ func (m *model) requestTrees(force bool) tea.Cmd {
 			u.warning = "Discovery timed out"
 		}
 		if len(u.items) > 0 || len(u.branches) > 0 {
-			items, branches := slices.Clone(u.items), slices.Clone(u.branches)
-			warning := u.warning
-			for i := range u.items {
-				if u.items[i].blocked == "" {
-					u.items[i].blocked = "Checking…"
-				}
-			}
-			u.next = func() tea.Msg {
-				ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-				defer cancel()
-				done := make(chan bool, 1)
-				go func() {
-					var do graphQuery
-					if github {
-						do = treeClient()
-						verifyBranches(ctx, branches, do)
-					}
-					done <- github && do == nil
-				}()
-				parallel(len(items), func(i int) { items[i].inspect(ctx) })
-				if <-done {
-					warning = "GitHub unavailable"
-				}
-				if ctx.Err() != nil {
-					warning = "Scan timed out"
-				}
-				attachBranches(items, branches)
-				return treeUpdate{items: items, branches: branches, warning: warning}
-			}
+			return startTreeScan(u, github, treeClient, (*worktree).inspect)
 		}
 		return u
 	}
@@ -275,6 +298,9 @@ func treeInUse(ctx context.Context, path string) bool {
 
 // Recheck the immutable selection after confirmation. Never force removal.
 func cleanTree(ctx context.Context, target worktree, branch bool, do graphQuery, inUse func(context.Context, string) bool) result {
+	if branch && target.checkoutOnly() {
+		return "Cleanup blocked · checkout only"
+	}
 	if !target.eligible() || do == nil {
 		return "Cleanup blocked · no verified merge"
 	}
@@ -288,15 +314,25 @@ func cleanTree(ctx context.Context, target worktree, branch bool, do graphQuery,
 		}
 		b.verify(ctx, do)
 		if b.remoteHead != target.remoteHead || b.head != target.head || b.repo != target.repo ||
-			b.merged != target.merged || b.base != target.base || b.checkedPath != target.checkedPath ||
+			b.mergeOID != target.mergeOID || b.merged != target.merged || b.base != target.base || b.checkedPath != target.checkedPath ||
 			b.upstream != target.upstream || b.orphan != target.orphan {
 			return "Cleanup blocked · branch or merge changed"
 		}
 		if target.branchOnly {
-			if !b.eligible() {
+			if target.archiveOnly() {
+				b.matchedChanges = !b.integrated && b.sameMergedFiles(ctx)
+				if !b.archiveOnly() || !b.eligible() {
+					return "Cleanup blocked · archive evidence changed"
+				}
+				return archiveBranch(ctx, b)
+			}
+			if !b.eligible() || !b.integrated {
 				return "Cleanup blocked · branch not eligible"
 			}
 			return deleteLocalBranch(ctx, b)
+		}
+		if target.checkoutOnly() && !b.integrated {
+			b.matchedChanges = b.sameMergedFiles(ctx)
 		}
 		items, err := linkedTrees(ctx, target.root)
 		if err != nil {
@@ -311,7 +347,8 @@ func cleanTree(ctx context.Context, target worktree, branch bool, do graphQuery,
 				continue
 			}
 			t.inspect(ctx)
-			if !t.eligible() || inUse(ctx, t.path) {
+			if !t.eligible() || t.plan != target.plan || t.ignored != target.ignored || t.checkoutOnly() != target.checkoutOnly() || inUse(ctx, t.path) ||
+				(t.checkoutOnly() && t.ignored != "" && !t.recheckIgnored(ctx)) {
 				return "Cleanup blocked · checkout changed or in use"
 			}
 			if _, err := treeGit(ctx, t.root, "worktree", "remove", "--", t.path); err != nil {
@@ -337,12 +374,4 @@ func deleteLocalBranch(ctx context.Context, t worktree) result {
 		return "Git kept local branch"
 	}
 	return "Removed local branch"
-}
-
-type treeCleaned result
-
-func removeTree(target worktree, branch bool) treeCleaned {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	return treeCleaned(cleanTree(ctx, target, branch, treeClient(), treeInUse))
 }

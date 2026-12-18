@@ -124,12 +124,16 @@ func (m *model) helpLines(w int) []string {
 	}
 	if m.pr.provider != "" {
 		groups = append(groups, helpGroup{"Pull requests", accents[pulls], [][2]string{
-			{"Alt-7", "My open pull requests"},
+			{"Alt-7", "My PRs and requested reviews"},
 			{"F4", "PRs / Worktrees / Branches"},
-			{"Ctrl-K", "Select for cleanup · Space marks"},
-			{"Ctrl-A", "Mark all safe in cleanup mode"},
+			{"F10", "Toggle combined Cleanup inside PRs"},
+			{"A", "Preview a read-only audit prompt · Enter copies"},
+			{"Space", "Select safe row with empty search · Enter reviews"},
+			{"Ctrl-A", "Select visible safe rows in cleanup lists"},
 			{"Left / Right", "Fold / expand list groups"},
-			{"Filter", "#safe #merged #dirty #ignored"},
+			{"Filter", "#safe #checkout #review #inuse #keep #protected"},
+			{"Filter", "#delete #archive #files #media #inspect #merged #dirty #ignored #config #generated #rewritten"},
+			{"PRs", "#mine #reviews #changed"},
 			{"Filter", "#unpushed #orphan #active #stale"},
 			{"Enter", "Jump to matching pane or open PR"},
 			{"Ctrl-O / F8", "Open PR / refresh list"},

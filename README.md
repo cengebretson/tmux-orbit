@@ -148,12 +148,12 @@ same selection and search.
 | Home / End | Move to the start or end of the query |
 | Delete / Ctrl-W | Delete the next character or the previous word |
 | Tab / Shift-Tab | Accept a suggested filter with Tab, otherwise cycle views and restore each search |
-| Ctrl-A | Toggle Workspace and the last non-Workspace view, or select eligible rows during bulk cleanup |
+| Ctrl-A | Toggle Workspace and the last non-Workspace view, or select visible eligible rows in Worktrees or Branches |
 | Ctrl-T | Open Agents |
 | F5 or Ctrl-K → Jump back | Return to the previous Orbit destination |
 | Alt-1 / Alt-2 / Alt-3 / Alt-5 / Alt-6 | Workspace, requests, Agents, History or Overview |
 | Alt-7 | Open PRs when a provider is configured |
-| Space | Expand details when search is empty, otherwise type a space |
+| Space | With empty search, select a ready cleanup row or expand details elsewhere. In cleanup mode, toggle selection. |
 | Ctrl-F | Expand PR or cleanup details, or terminal output for a pane. Esc restores the previous layout. |
 | Ctrl-G | Queue acknowledgement and select the next request |
 | Ctrl-Z | Undo the most recent queued acknowledgement |
@@ -417,9 +417,26 @@ set -g @orbit-pr-drafts on
 Sign in with `gh auth login` for github.com or provide `GH_TOKEN` through
 your environment. The native Go provider uses GitHub CLI authentication.
 Leave tokens out of tmux.conf. When GitHub is enabled, Orbit preloads your
-open PRs in the background once the workspace is visible. You can keep
+open PRs and requested reviews in the background once the workspace is visible. You can keep
 navigating while it fetches. Custom commands wait until you visit **PRs**.
 Drafts are hidden unless enabled.
+
+**Your review** groups PRs that GitHub returns for `review-requested:@me`.
+Use `#reviews` for incoming requests or `#mine` for authored PRs. Both
+use the configured scope and draft setting. Set `@orbit-pr-reviews off`
+to skip the additional GitHub search. Custom providers run as before.
+
+Use `#changed` to see the latest detected change per PR within 24 hours.
+Orbit compares complete GitHub snapshots within each account and scope.
+The first fetch establishes a baseline. Later refreshes report review
+decisions, CI failures and recovery, and changes in comment and open
+thread counts. These are net changes between polls. The compact list
+marks changes with a dot. The preview shows the details.
+
+Smart Overview puts review requests in **Needs you**. Changes to other
+PRs appear on their existing rows or in **Since you were away** after
+your next visit. The recap uses detection time, so it can include an
+older GitHub event first discovered on refresh.
 
 | Scope | Repositories |
 | --- | --- |
@@ -437,6 +454,10 @@ appear under Needs attention even if approved. Drafts have their own group.
 PRs, Worktrees and Branches show titles and status on the first line.
 The second line shows the PR number and issue key or the local branch,
 age and any linked PR labels. Extra labels collapse into a +N count.
+The list and preview share GitHub label colors with tinted backgrounds
+and lighter text for dark labels. Labels without color data use a stable
+color based on the name. F8 refreshes older cached GitHub labels.
+The two-line layout adds a blank row between groups when space allows.
 **Ctrl-L** switches to compact rows. Short panes use compact rows automatically.
 Drafts and protected branches start collapsed. Click a heading or use
 **Left/Right** to fold or expand a group with an empty search. Filtering
@@ -489,6 +510,24 @@ ignored files and active panes.
 
 ### Cleanup inside PRs
 
+Press **F10** inside PRs or click **Cleanup** for a combined list.
+A linked worktree represents its checked-out branch. **Ready** lists
+worktree removals first, then branch deletions and recoverable archives.
+**Ctrl-A** selects visible eligible rows. **Enter** reviews their actions.
+Removing a worktree here leaves its branch for a later scan.
+
+For a read-only second opinion, select **Agent review** rows with the
+checkboxes or **Space**. Press **A** or click **Preview prompt**.
+With no selection and an empty search, **A** previews the current row.
+Use **Ctrl-K** to find the audit action while searching. Review the prompt
+with **PgUp/PgDn**, then click **Copy to clipboard** or press **Enter**.
+Orbit uses the Mac clipboard when available and otherwise requests
+clipboard forwarding through tmux. The prompt includes paths, repository
+and branch names, commit IDs and PR numbers. Review it before sharing.
+Orbit never launches an agent or sends the prompt. Audit selections cannot
+be used to run cleanup. Press **Esc** to close the prompt and again to clear
+selection. **F10** returns to your previous list.
+
 Use **F4** to cycle through **PRs → Worktrees → Branches**, or click a label
 or scroll over the navigation row beneath search. The active view is highlighted. Each
 list keeps its own search and selection. **F8** refreshes the assessment.
@@ -497,6 +536,18 @@ limits discovery to the originating pane. Workspace and all use visible
 pane directories. Worktrees excludes the primary checkout. Branches includes
 every local branch, even those without a checkout.
 
+File inspections, GitHub batches and ancestry checks update the list
+as they finish. Pending rows appear under **Checking**. The progress
+counts track local worktrees and branches requiring GitHub verification.
+Rows can move between groups as results arrive. You can search, browse
+and inspect details while the scan runs. Cleanup stays locked until it
+finishes, and Orbit repeats the safety checks before removal.
+
+In popups at least 22 rows high, click a category count to replace
+the search with its filter. Click it again to clear the filter. Counts
+cover the entire scan. **Select safe** marks eligible items for review.
+The total estimates disk usage only when all ready worktrees were measured.
+
 Start with `#safe` to find eligible items. Clear search with **Ctrl-U** and
 use **Left/Right** to fold or expand a group. **Ctrl-F** expands the
 assessment, **PgUp/PgDn** scroll and **Esc** returns. **Enter** jumps to
@@ -504,10 +555,10 @@ a matching pane, opens a linked PR or expands its details.
 
 | Group | Meaning |
 | --- | --- |
-| Ready to remove | GitHub confirms the exact merged tip, local Git confirms ancestry and no blocking condition was found |
-| Review | Ignored files, missing or uncertain merge evidence, a changed remote tip or a possible squash or rebase merge |
+| Ready to remove / Ready for cleanup | GitHub confirms the exact merged tip. The row shows the available action after local checks. |
+| Review | **Check files** means the merge matches but ignored files still block removal. Also includes other ignored files, missing or uncertain merge evidence, a changed remote tip or a possible squash or rebase merge |
 | Active | Open PR, visible pane or checked-out branch |
-| Keep | Local changes, commits ahead of upstream, local-only tip, locked or unreadable checkout |
+| Keep | Local changes, sensitive ignored entries, hidden index flags, Git operations in progress, commits ahead of upstream, local-only tip, locked or unreadable checkout |
 | Protected | Default, main, master, trunk, dev, develop, development, staging, production, release, `release/*`, `release-*` or a configured protected branch |
 
 Combine filters with search text, for example `#merged #ignored` or
@@ -515,7 +566,16 @@ Combine filters with search text, for example `#merged #ignored` or
 
 | Filter | Matches |
 | --- | --- |
-| `#safe` | Ready to remove |
+| `#safe` | Eligible for cleanup, including recoverable archives |
+| `#delete` | Local branches eligible for normal Git deletion |
+| `#archive` | Local branches with matching merged files and rewritten history |
+| `#media` | Worktrees with ignored `media` or `uploads` paths. Use `#files !#media` to inspect other blocked paths first. |
+| `#checkout` | Checkout-only candidates that retain the branch |
+| `#review` / `#inuse` / `#keep` / `#protected` | Exact category shown in the summary |
+| `#config` / `#generated` | Sensitive ignored names / only likely generated entries |
+| `#files` | Review worktrees with matching merge evidence and ignored files that need inspection. This filter never authorizes removal. |
+| `#inspect` | Merged worktrees with ignored entries, no visible pane, open PR, local edits or commits ahead. **Inspect merged** opens this list without selecting items. |
+| `#rewritten` | Merged PR with matching file results but different history |
 | `#merged` | Verified merged PR at the exact local tip |
 | `#dirty` / `#ignored` | Modified or untracked files / ignored entries |
 | `#unpushed` | Ahead of upstream or a local tip absent from fetched remote history |
@@ -529,29 +589,91 @@ link PRs but cannot authorize cleanup. Orbit reads local remote-tracking
 refs without fetching. Refresh those refs separately if they are stale.
 A missing remote branch alone never authorizes deletion. Local-only tip
 detection examines up to 50,000 commits outside fetched remote history.
-Eligibility always requires positive ancestry evidence in the PR target's
+Branch deletion always requires positive ancestry evidence in the PR target's
 local `origin` ref. Configure additional protected names or slash-aware
 globs with `git config --add orbit.protectedBranch 'support/*'`.
 
-The preview shows the reason, PR, upstream, remote tip, last commit and
-local checkout. Disk usage is estimated on demand with `du`. Ignored entries
+If the exact PR head was merged but is absent from the target history,
+Orbit checks the reported merge commit against the fetched target and
+compares the resulting files on all paths changed by the branch. Matching
+files can indicate a squash or rebase. Unique intermediate commits can
+still exist, so this evidence alone never permits deletion.
+
+In **Branches**, **Delete** uses `git branch -d`. **Archive** moves the
+branch tip into `refs/orbit/archive/<branch>/<full-commit-id>` in the same
+repository. Orbit requires matching changed files at the verified merge,
+an unchanged or absent remote branch, and no checkout, protection, open PR
+or commits ahead of the upstream. It rechecks these conditions before
+creating the recovery ref and removing the local branch name in one Git
+transaction. A changed tip or an existing archive cancels the transaction.
+
+An archive retains the tip and its reachable history. It does not preserve
+the old branch reflog or reclaim commit storage. Branch-specific local Git
+configuration can remain. No archive is pushed. To list recovery refs and
+recreate a local branch, use the full ref from the first command.
+
+```sh
+git for-each-ref --format='%(refname)' refs/orbit/archive/
+git branch recovered 'refs/orbit/archive/example/FULL_COMMIT_ID'
+```
+
+The preview shows a safety checklist, last commit, most recent HEAD
+reflog movement and available pane events. These timestamps describe Git
+and tmux activity. External editors and other tmux servers may still be
+using a checkout. Disk usage is estimated with `du`. Ignored entries
 include paths and hints for likely generated files and local configuration.
 The first 100 paths are listed and the first 20 are measured as time permits.
-These hints never permit deletion. Disk usage may differ from space freed.
+Orbit checks the names Git reports. An ignored directory can hide
+sensitive files inside it. Ignored entries block removal unless the
+**Checkout only** checks below pass. Disk usage may differ from space freed.
 
-- **Single item** — use **Ctrl-K** on a ready row. Worktrees can keep the
-  local branch or request its deletion too. Branches removes only eligible
-  local branches that are not checked out.
-- **Bulk** — filter first, then choose **Ctrl-K → Select for cleanup**.
+**Checkout only** keeps the local branch. Every ignored entry must qualify
+as a duplicate or match a disposable pattern.
+
+- Orbit compares up to 32 root-level regular files, each at most 4 MiB,
+  against independent copies of the same name, mode and bytes in the
+  primary checkout. An unmatched `.env` stays in Keep.
+- The default disposable patterns are `node_modules/`, `.pytest_cache/`,
+  `__pycache__/`, `.vite/`, `dist/`, `build/`, `coverage/`, `*.pyc` and `*.mo`.
+  Matching directories are discarded in full. Orbit checks inside for
+  recognizable credentials, databases, media, nested repositories and
+  links. Package executable links directly under `node_modules/.bin/`
+  are allowed and never followed. A pattern cannot prove that every
+  file in the directory is reproducible. Review the paths before confirming.
+- Set `git config --local --add orbit.disposable 'client/dist/'` to
+  **replace** the defaults for a repository. Repeat with `--add` for
+  each pattern. A trailing slash selects directories. Basenames match
+  anywhere, paths match from the checkout root, and `*` stays within one
+  path component. Use `git config --local --replace-all orbit.disposable ''`
+  to disable pattern matching or `git config --local --unset-all orbit.disposable`
+  to restore defaults.
+
+
+Orbit also requires an exact merged PR tip and either local ancestry or
+matching files at the verified merge commit on the fetched target. The
+confirmation lists disposable paths and identifies retained copies.
+Orbit rechecks the plan and files before removal.
+
+- **Single item** — use **Ctrl-K** on a ready row. Standard worktrees can keep
+  the local branch or request its deletion too. Branches shows the eligible
+  archive or delete action for each unchecked-out branch.
+- **Bulk** — click a checkbox or press **Space** on a ready row with empty
+  search, `#safe`, `#archive`, `#delete` or `#checkout`. You can also use
+  **Ctrl-A** directly, or choose **Ctrl-K → Select for cleanup**.
   **Space** toggles a ready item. **Ctrl-A** replaces the selection with
-  all ready items in the filtered, expanded groups. Press **Enter** or
+  all ready items in the filtered, expanded groups. Click **Review selected**, press **Enter** or
   choose **Ctrl-K → Clean up selected** to review every target. Bulk
   worktree removal keeps branches. Use Branches for separate deletion.
+- **During cleanup** — keep Orbit open. Search, scroll or change tabs while
+  the footer tracks the current item, removals, skips and failures. Press
+  **Ctrl-C** to stop after the current item. Jumps, exit and another cleanup
+  wait until the run finishes. Orbit then refreshes the list.
 - **Confirm** — check the paths, branches, PRs and commit IDs. Page through
   longer lists with **PgDn**. Press **y** to confirm or **Esc** to cancel.
   Orbit repeats checks before each operation, including a fresh pane check
   on the current tmux server for worktree removal. Changed or unsafe targets
-  are skipped. Git may refuse local branch deletion even after removing its
+  are skipped. The result reports removed, skipped and failed counts.
+  Git may refuse local branch deletion even after removing its
   worktree. Orbit never forces removal, deletes remote branches or closes panes.
 
 ### Branch preview and Jira
@@ -603,7 +725,10 @@ Optional fields include `headRepository`, `mergeStateStatus`, `labels`,
 
 Orbit uses rounded cards and colored tabs on larger terminals. Spacious
 Agents cards reserve a second line for notes and leave one blank line between
-cards. Working timestamps turn sapphire at 10 minutes, lavender at 30 minutes
+cards. When agents extend beyond the list, the search bar shows the visible
+range. Click the counts above or below in the strip under the cards to move
+to the next hidden agent, or use the arrow keys or mouse wheel.
+Working timestamps turn sapphire at 10 minutes, lavender at 30 minutes
 and mauve at one hour. The time beside a request measures its age.
 Details shows the duration of a concurrent agent turn separately. The clock
 and animations run locally between tmux snapshots.

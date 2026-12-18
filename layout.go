@@ -50,10 +50,33 @@ func (m *model) pullNavGap() int {
 
 func (m *model) pullNavY() int { return m.searchY() + 1 + m.pullNavGap() }
 
+// The PR controls share the left column with the list in split view.
+func (m *model) pullNavWidth() int {
+	if m.tab == pulls && m.framed() && len(m.list) > 0 && m.preview && m.leftWidth() > 0 {
+		return m.leftWidth()
+	}
+	return m.innerWidth()
+}
+
+func (m *model) panelLift() int {
+	if m.tab != pulls || m.pullNavWidth() == m.innerWidth() {
+		return 0
+	}
+	return m.bodyY() - m.standardBodyY()
+}
+
+func (m *model) panelHeight() int { return m.bodyHeight() + m.panelLift() }
+
 func (m *model) bodyY() int {
 	if m.tab == pulls {
+		if m.showCleanupSummary() {
+			return m.pullNavY() + 3
+		}
 		return m.pullNavY() + 1 + m.pullNavGap()
 	}
+	return m.standardBodyY()
+}
+func (m *model) standardBodyY() int {
 	if !m.framed() || m.h >= 26 {
 		return m.searchY() + 2
 	}
@@ -93,12 +116,14 @@ func (m *model) panelWidth() int {
 type listLayout struct {
 	cards, height, limit int
 	grouped              []row
+	spaced               bool
 }
 
 func (m *model) listLayout() listLayout {
 	l := listLayout{cards: m.cardCount(), height: m.rowHeight(), limit: m.bodyHeight()}
 	if m.tab == overview || m.tab == pulls {
 		l.grouped = m.list
+		l.spaced = m.tab == pulls && l.height == 2 && l.limit >= 8
 	}
 	return l
 }
@@ -120,6 +145,9 @@ func (l listLayout) first(end int) int {
 		if len(l.grouped) > 0 && !l.grouped[i].folded && (i == end || l.grouped[i].section != l.grouped[i+1].section) {
 			space--
 		}
+		if l.spaced && i < end && l.grouped[i].section != l.grouped[i+1].section {
+			space--
+		}
 		space -= l.span(i)
 		if space < 0 {
 			return i + 1
@@ -130,7 +158,7 @@ func (l listLayout) first(end int) int {
 
 type listSlot struct {
 	index, y, height int
-	heading          bool
+	heading, gap     bool
 }
 
 func (m *model) slots() []listSlot {
@@ -139,6 +167,10 @@ func (m *model) slots() []listSlot {
 	top := m.cur().top
 	y := 0
 	for i := top; i < len(m.list); i++ {
+		gap := l.spaced && i > top && l.grouped[i].section != l.grouped[i-1].section
+		if gap {
+			y++
+		}
 		heading := i == max(top, l.cards)
 		if len(l.grouped) > 0 {
 			heading = !l.grouped[i].folded && (i == top || l.grouped[i].section != l.grouped[i-1].section)
@@ -150,7 +182,7 @@ func (m *model) slots() []listSlot {
 		if y+h > l.limit {
 			break
 		}
-		slots = append(slots, listSlot{i, y, h, heading})
+		slots = append(slots, listSlot{i, y, h, heading, gap})
 		y += h
 	}
 	return slots
@@ -320,7 +352,7 @@ func (m *model) banner(w int, counts [tabCount]int, working, idle int) []string 
 	blank := fill("", w, mantle)
 	bottom := blank
 	if m.tab == pulls {
-		bottom, _ = m.pullNavigation(w)
+		bottom, _ = m.pullNavigation(m.pullNavWidth())
 	} else if !m.framed() {
 		bottom = paint(strings.Repeat("─", w), edge, mantle, false)
 	}
@@ -329,6 +361,10 @@ func (m *model) banner(w int, counts [tabCount]int, working, idle int) []string 
 		below = []string{blank, bottom, blank}
 	} else if m.bodyY() > m.searchY()+1 {
 		below = []string{bottom}
+	}
+	if m.showCleanupSummary() {
+		bar, _ := m.cleanupBar(m.pullNavWidth())
+		below = append(below, bar)
 	}
 	if !m.framed() {
 		return append([]string{fill(logo+paint("  ", text, mantle, false)+nav, w, mantle), search}, below...)
@@ -365,6 +401,9 @@ func (m *model) finish(lines []string, hints string) string {
 			break
 		}
 		footer += part
+	}
+	if run := m.trees.run; run != nil {
+		footer = run.footer(w, m.trees.stopping)
 	}
 	if m.footerGap() > 0 {
 		lines = append(lines, fill("", w, mantle))

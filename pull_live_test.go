@@ -78,3 +78,86 @@ func TestLivePulls(t *testing.T) {
 		}
 	}
 }
+
+// Exercise read-only discovery and classification. Never select or remove anything.
+func TestLiveCleanupScan(t *testing.T) {
+	if os.Getenv("ORBIT_LIVE_CLEANUP") != "1" {
+		t.Skip("requires a tmux workspace and GitHub access")
+	}
+	snap := load()
+	if snap.err != nil {
+		t.Fatal("cannot read tmux snapshot")
+	}
+	m := newModel(false)
+	m.Update(snap)
+	m.pr.pullConfig = parsePullConfig(map[string]string{"@orbit-pr-provider": "github"}, "")
+	m.trees.loading = false
+	cmd := m.requestTrees(true)
+	if cmd == nil {
+		t.Fatal("scan unavailable")
+	}
+	start := time.Now()
+	scan := cmd().(treeUpdate)
+	t.Log("Discovered", time.Since(start))
+	updates := 0
+	for scan.next != nil {
+		scan = scan.next().(treeUpdate)
+		updates++
+		if updates == 1 {
+			t.Log("First update", time.Since(start), scan.scanStatus)
+		}
+	}
+	t.Log("Completed", updates, "updates in", time.Since(start))
+	if scan.warning != "" {
+		t.Fatal(scan.warning)
+	}
+	m.trees.loading = false
+	m.trees.items, m.trees.branches = scan.items, scan.branches
+	verified := 0
+	for _, b := range scan.branches {
+		if b.verified {
+			verified++
+		}
+	}
+	for _, branches := range []bool{false, true} {
+		m.trees.branchMode = branches
+		rows := m.treeRows("")
+		reasons := map[string]int{}
+		for _, r := range rows {
+			if r.section == keepGroup {
+				reason := r.summary
+				if r.tree.dirty {
+					reason = "local changes"
+				} else if r.tree.ahead > 0 {
+					reason = "ahead"
+				} else if r.tree.ignored != "" {
+					reason = r.tree.ignoredClass()
+					if r.tree.ignoredOK {
+						reason = "verified ignored files"
+					}
+					if r.tree.merged > 0 {
+						reason += " merged"
+					}
+					if r.tree.matchedChanges || r.tree.integrated {
+						reason += " matched"
+					}
+				}
+				reasons[reason]++
+			}
+		}
+		t.Log("Keep reasons", reasons)
+		for _, r := range rows {
+			if r.section == readyGroup && r.tree.archiveOnly() && !r.tree.archiveAvailable(context.Background()) {
+				t.Fatal("archive currently blocked by worktree or repository state")
+			}
+			if r.section == readyGroup && (!r.tree.eligible() || r.id != "" || r.pr != nil) {
+				t.Fatal("unsafe ready row")
+			}
+		}
+		t.Logf("%s safe/review/active/keep/protected %v · archive %d · checkout-only %d · inspect %d · merged %d · matching files %d", m.treeName(), m.trees.summary.counts, len(m.treeRows("#archive")), len(m.treeRows("#checkout")), m.trees.summary.inspect, len(m.treeRows("#merged")), len(m.treeRows("#rewritten")))
+	}
+	if verified == 0 {
+		t.Fatal("no verified branches")
+	}
+	t.Logf("%d verified branches", verified)
+}

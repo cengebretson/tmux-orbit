@@ -76,18 +76,29 @@ func (m *model) treeSizeCmd() tea.Cmd {
 
 func (m *model) markTrees(all bool) {
 	if all {
+		if m.trees.unified && m.trees.audit && len(m.trees.marks) > 0 {
+			m.notice = "Esc clears audit selection before selecting safe items"
+			return
+		}
 		clear(m.trees.marks)
+		m.trees.audit = false
 	}
 	for i, r := range m.list {
 		if !all && i != m.cur().index {
 			continue
 		}
-		if r.folded || r.tree == nil || r.section != readyGroup {
+		if !m.markable(r) || all && r.section != readyGroup {
 			if !all {
 				m.notice = "Only ready items can be selected"
 			}
 			continue
 		}
+		audit := r.section == reviewGroup
+		if len(m.trees.marks) > 0 && audit != m.trees.audit {
+			m.notice = "Esc clears selection · audit and cleanup are separate"
+			return
+		}
+		m.trees.audit = audit
 		if _, ok := m.trees.marks[r.key]; ok {
 			delete(m.trees.marks, r.key)
 		} else {
@@ -97,8 +108,11 @@ func (m *model) markTrees(all bool) {
 }
 
 func (m *model) previewBulk() tea.Cmd {
-	if m.trees.loading || m.busy || m.err != nil {
+	if m.trees.run != nil || m.trees.loading || m.busy || m.err != nil {
 		return nil
+	}
+	if m.trees.unified && m.trees.audit && len(m.trees.marks) > 0 {
+		return m.auditPreview()
 	}
 	if len(m.trees.marks) == 0 {
 		m.notice = "Select ready items first"
@@ -115,15 +129,21 @@ func (m *model) previewBulk() tea.Cmd {
 		return nil
 	}
 	m.overlay = d
-	if m.trees.branchMode {
+	var paths []string
+	for _, t := range d.targets {
+		if !t.branchOnly {
+			paths = append(paths, t.path)
+		}
+	}
+	if len(paths) == 0 {
 		d.size = "Local branches only"
 		return nil
 	}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		sizes := make([]int64, len(d.targets))
-		parallel(len(sizes), func(i int) { sizes[i] = diskKiB(ctx, d.targets[i].path) })
+		sizes := make([]int64, len(paths))
+		parallel(len(sizes), func(i int) { sizes[i] = diskKiB(ctx, paths[i]) })
 		var total int64
 		for _, n := range sizes {
 			if n < 0 {
@@ -137,23 +157,63 @@ func (m *model) previewBulk() tea.Cmd {
 
 func (d *dialog) bulkLines(w, h int) ([]string, int) {
 	var rows []string
+	var owners []int
+	archives, branches := 0, 0
 	for i, t := range d.targets {
-		path := first(t.path, t.root)
-		label := fmt.Sprintf("%d  #%d  %.12s  %s  %s", i+1, t.merged, t.head, t.branch, path)
-		rows = append(rows, strings.Split(ansi.Hardwrap(safe(label), max(1, w-4), true), "\n")...)
+		add := func(label string) {
+			for _, line := range strings.Split(ansi.Hardwrap(safe(label), max(1, w-4), true), "\n") {
+				owners = append(owners, i+1)
+				rows = append(rows, line)
+			}
+		}
+		operation := ""
+		if t.branchOnly {
+			branches++
+			operation = "Delete  "
+			if t.archiveOnly() {
+				archives++
+				operation = "Archive  "
+			}
+		}
+		add(fmt.Sprintf("%02d  %s%s", i+1, operation, t.branch))
+		add(fmt.Sprintf("    PR #%d   ·   %.12s", t.merged, t.head))
+		add("    " + first(t.path, t.root))
+		if t.archiveOnly() {
+			add("    Recover from " + t.archiveRef())
+		}
+		if t.checkoutOnly() {
+			if t.plan.copies != "" {
+				add("    Remove duplicate " + strings.ReplaceAll(t.plan.copies, "\x00", ", "))
+				add("    Original stays in " + t.root)
+			}
+			if t.plan.generated != "" {
+				add("    Discard generated " + strings.ReplaceAll(t.plan.generated, "\x00", ", "))
+			}
+		}
+		if i < len(d.targets)-1 {
+			add("")
+		}
 	}
 	page := max(1, h-5)
 	end := max(0, len(rows)-page)
 	start := min(d.index, end)
-	what := "worktrees · keep branches"
-	if d.targets[0].branchOnly {
-		what = "local branches"
+	last := min(start+page, len(rows))
+	title := fmt.Sprintf("Remove %d worktrees? · Keep branches", len(d.targets))
+	if branches > 0 && branches < len(d.targets) {
+		title = fmt.Sprintf("%d trees (keep refs) · %d archive · %d delete", len(d.targets)-branches, archives, branches-archives)
+	} else if branches > 0 {
+		title = fmt.Sprintf("Branches · archive %d · delete %d?", archives, len(d.targets)-archives)
 	}
-	lines := []string{fmt.Sprintf("Remove %d %s?", len(d.targets), what), first(d.size, "Estimating disk use…")}
-	lines = append(lines, rows[start:min(start+page, len(rows))]...)
-	hint := "PgDn to review all · Esc cancel"
-	if start == end && d.size != "" {
-		hint = "y Confirm all · Esc cancel"
+	size := strings.Replace(first(d.size, "Measuring…"), "Estimated disk use  ", "≈ ", 1)
+	summary := fmt.Sprintf("%d–%d of %d    %s", owners[start], owners[last-1], len(d.targets), size)
+	lines := []string{title, summary}
+	lines = append(lines, rows[start:last]...)
+	hint := "PgDn review more · Esc cancel"
+	if start == end {
+		hint = "Measuring disk use… · Esc cancel"
+		if d.size != "" {
+			hint = "y Confirm all · Esc cancel"
+		}
 	}
 	return append(lines, hint), end
 }
@@ -166,33 +226,78 @@ func (m *model) bulkKey(d *dialog, k string) tea.Cmd {
 	w, h := min(96, m.innerWidth()-2), m.bodyHeight()
 	_, end := d.bulkLines(w, h)
 	switch k {
-	case "pgdown", "down":
+	case "down":
+		d.index = min(end, d.index+1)
+	case "up":
+		d.index = max(0, d.index-1)
+	case "pgdown":
 		d.index = min(end, d.index+max(1, h-5))
-	case "pgup", "up":
+	case "pgup":
 		d.index = max(0, d.index-max(1, h-5))
 	case "y":
-		if w < 44 || h < 6 || d.index < end || d.size == "" || m.err != nil || m.trees.loading {
+		if w < 44 || h < 6 || (len(d.targets) > 1 && w < 54 && m.trees.unified) || d.index < end || d.size == "" || m.err != nil || m.trees.loading {
 			return nil
 		}
-		m.overlay = nil
-		m.busy = true
-		m.epoch++
-		run := bulkRun{targets: d.targets}
-		m.trees.progress = run.progress()
-		return run.step()
+		return m.startCleanup(bulkRun{targets: d.targets})
 	}
 	return nil
 }
 
 // Return to the event loop between targets. Never queue multiple removals.
 type bulkRun struct {
-	targets       []worktree
-	next, removed int
-	do            graphQuery
+	targets                         []worktree
+	next, removed, failed, archived int
+	do                              graphQuery
+	deleteBranch                    bool
+	outcome                         result
 }
 
-func (b bulkRun) progress() string {
-	return fmt.Sprintf("Checking %d/%d · %d removed · %d skipped", b.next+1, len(b.targets), b.removed, b.next-b.removed)
+func (m *model) startCleanup(run bulkRun) tea.Cmd {
+	if m.trees.run != nil || m.trees.loading || m.busy || len(run.targets) == 0 {
+		return nil
+	}
+	m.overlay = nil
+	m.trees.marks = nil
+	m.trees.run = &run
+	return run.step()
+}
+
+func (m *model) quitWhenIdle() tea.Cmd {
+	if m.trees.run == nil {
+		return tea.Quit
+	}
+	m.jump = ""
+	m.returning = false
+	return nil
+}
+
+func (b bulkRun) footer(w int, stopping bool) string {
+	status := fmt.Sprintf(" Cleanup %d/%d ", b.next+1, len(b.targets))
+	hint := " · Ctrl-C stop after current"
+	if stopping {
+		hint = " · Stopping after current"
+	}
+	if w < 56 {
+		hint = " · ^C stop"
+		if stopping {
+			hint = " · Stopping"
+		}
+	}
+	line := paint(status, sapphire, mantle, true)
+	if w >= 70 {
+		n := min(16, w-58)
+		done := b.next * n / len(b.targets)
+		line += paint(strings.Repeat("━", done), green, mantle, false) + paint(strings.Repeat("─", n-done), edge, mantle, false)
+	}
+	counts := fmt.Sprintf("  %d removed · %d skipped · %d failed", b.removed, b.next-b.removed-b.failed, b.failed)
+	if ansi.StringWidth(line+counts+hint) <= w {
+		line += paint(counts, text, mantle, false)
+	}
+	line += paint(hint, peach, mantle, false)
+	if room := w - ansi.StringWidth(line) - 3; room > 6 {
+		line += paint("   "+ansi.Truncate(safe(b.targets[b.next].branch), room, "…"), muted, mantle, false)
+	}
+	return line
 }
 func (b bulkRun) step() tea.Cmd {
 	return func() tea.Msg {
@@ -201,9 +306,15 @@ func (b bulkRun) step() tea.Cmd {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		outcome := cleanTree(ctx, b.targets[b.next], false, b.do, treeInUse)
-		if strings.HasPrefix(string(outcome), "Removed ") {
+		outcome := cleanTree(ctx, b.targets[b.next], b.deleteBranch, b.do, treeInUse)
+		b.outcome = outcome
+		if strings.HasPrefix(string(outcome), "Archived ") {
+			b.archived++
 			b.removed++
+		} else if strings.HasPrefix(string(outcome), "Removed ") {
+			b.removed++
+		} else if strings.HasPrefix(string(outcome), "Git ") {
+			b.failed++
 		}
 		b.next++
 		return b

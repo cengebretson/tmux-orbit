@@ -145,7 +145,7 @@ func (m *model) choices() []choice {
 		return m.treeChoices()
 	}
 	if m.tab == pulls {
-		return m.pullChoices()
+		return append(m.pullChoices(), choice{"tree-unified", "Open Cleanup"})
 	}
 	opts := m.targetChoices()
 	if backTarget(m.ps, m.previous) != "" {
@@ -259,6 +259,9 @@ func (m *model) openAction(key string) {
 func (d *dialog) title() string {
 	switch d.key {
 	case "tree-branch":
+		if d.target.tree != nil && d.target.tree.archiveOnly() {
+			return "Archive branch and keep commits?"
+		}
 		return "Delete local branch?"
 	case "tree-remove":
 		return "Remove worktree and keep branch?"
@@ -312,6 +315,9 @@ func (m *model) dialogKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if k == "esc" || k == "ctrl+k" {
 		m.overlay = nil
 		return m, nil
+	}
+	if d.key == "tree-audit" {
+		return m, m.auditKey(d, k)
 	}
 	if d.key == "tree-bulk" {
 		return m, m.bulkKey(d, k)
@@ -411,9 +417,7 @@ func (m *model) dialogKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		target := *d.target.tree
-		m.busy = true
-		m.epoch++
-		return m, func() tea.Msg { return removeTree(target, d.key == "tree-delete") }
+		return m, m.startCleanup(bulkRun{targets: []worktree{target}, deleteBranch: d.key == "tree-delete"})
 	}
 	m.busy = true
 	m.epoch++

@@ -302,7 +302,11 @@ func (m *model) searchField(w int) searchField {
 		if m.treeView() {
 			results = m.trees.warning
 			if m.trees.loading {
-				results = "Scanning…"
+				if m.showCleanupSummary() {
+					results = "Scanning…"
+				} else {
+					results = m.trees.scanStatus
+				}
 			}
 		}
 		results = ansi.Truncate(results, max(6, w-32), "…")
@@ -339,7 +343,10 @@ func (m *model) searchField(w int) searchField {
 		if w >= 130 && len(value) == 0 {
 			hints = "#reviews   #changed   #failing  "
 			if m.treeView() {
-				hints = "#safe  #dirty  #ignored  #merged  "
+				hints = "#safe  #files  #media  #dirty  "
+				if m.trees.branchMode {
+					hints = "#delete  #archive  #unpushed  "
+				}
 			}
 		}
 	}

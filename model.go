@@ -236,6 +236,10 @@ func newModel(inbox bool) *model {
 	for i := range m.trees.folded {
 		m.trees.folded[i][protectedGroup] = true
 	}
+	m.trees.cleanupCursor = newCursor()
+	for _, g := range []overviewSection{activeGroup, keepGroup, protectedGroup} {
+		m.trees.folded[2][g] = true
+	}
 	m.trees.cursor = newCursor()
 	m.trees.branchCursor = newCursor()
 	m.trees.sizes = map[string]string{}
@@ -247,6 +251,9 @@ func newModel(inbox bool) *model {
 
 func (m *model) cur() *cursor {
 	if m.treeView() {
+		if m.trees.unified {
+			return &m.trees.cleanupCursor
+		}
 		if m.trees.branchMode {
 			return &m.trees.branchCursor
 		}
@@ -418,7 +425,7 @@ func (m *model) previewSelection() tea.Cmd {
 	m.capturing = false
 	if m.treeView() {
 		m.stopPullDetail()
-		return tea.Batch(m.requestTrees(false), m.treeSizeCmd())
+		return tea.Batch(m.requestTrees(false), m.treeSizeCmd(), m.measureOverview())
 	}
 	if m.tab == overview && m.selected().overviewItem() {
 		return m.requestPullDetail()
@@ -455,6 +462,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.trees.overviewSizePending = ""
 		if !m.trees.loading {
 			m.trees.overviewSize = v
+			if m.trees.sizes == nil {
+				m.trees.sizes = map[string]string{}
+			}
+			for path, size := range v.sizes {
+				m.trees.sizes[path] = size
+			}
 		}
 		return m, m.measureOverview()
 	case treeSize:
@@ -476,13 +489,17 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case treeUpdate:
-		if m.treeView() && m.trees.loading && v.next == nil && m.cur().index == 0 && m.trees.reveal == "" && m.overlay == nil && m.selected().summary == "Checking…" {
+		if m.treeView() && m.trees.loading && m.cur().index == 0 && m.trees.reveal == "" && m.overlay == nil && m.selected().section == checkingGroup && !m.selected().folded && m.cur().input.Value() == "" {
 			m.cur().key = ""
 		}
 		m.trees.branches = v.branches
 		m.trees.loading = v.next != nil
 		m.trees.items = v.items
 		m.trees.warning = v.warning
+		m.trees.scanStatus = v.scanStatus
+		if v.next != nil && !m.treeView() {
+			return m, v.next
+		}
 		m.trees.next = time.Now().Add(m.pr.interval)
 		if m.treeView() {
 			m.resolveReveal(v.next == nil)
@@ -498,25 +515,35 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if m.treeView() {
-			return m, tea.Batch(v.next, m.treeSizeCmd())
+			return m, tea.Batch(v.next, m.treeSizeCmd(), m.measureOverview())
 		}
 		if m.tab == overview {
 			return m, tea.Batch(v.next, m.previewCmd())
 		}
 		return m, v.next
 	case bulkRun:
-		if v.next < len(v.targets) {
-			m.trees.progress = v.progress()
+		if v.next < len(v.targets) && !m.trees.stopping {
+			m.trees.run = &v
 			return m, v.step()
 		}
-		m.trees.progress = ""
-		return m.Update(treeCleaned(fmt.Sprintf("Removed %d · skipped %d", v.removed, v.next-v.removed)))
-	case treeCleaned:
+		m.trees.run = nil
+		m.trees.stopping = false
+		m.notice = fmt.Sprintf("Removed %d · skipped %d · failed %d", v.removed, v.next-v.removed-v.failed, v.failed)
+		if v.archived > 0 {
+			m.notice = fmt.Sprintf("Archived %d · deleted %d · skipped %d · failed %d", v.archived, v.removed-v.archived, v.next-v.removed-v.failed, v.failed)
+		}
+		if len(v.targets) == 1 {
+			m.notice = string(v.outcome)
+		}
+		if v.next < len(v.targets) {
+			m.notice += fmt.Sprintf(" · stopped with %d left", len(v.targets)-v.next)
+		}
+		m.expires = time.Now().Add(8 * time.Second)
 		m.trees.marks = nil
 		m.trees.sizes = map[string]string{}
 		m.trees.next = time.Time{}
 		m.pr.detail.cache = nil
-		return m.Update(result(v))
+		return m, m.requestTrees(true)
 	case pullDetailResult:
 		if m.pr.detail.pending == v.job {
 			m.stopPullDetail()
@@ -534,7 +561,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.jump = v.target
-			return m, tea.Quit
+			return m, m.quitWhenIdle()
 		}
 		return m, nil
 	case pullUpdate:
@@ -607,6 +634,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.FocusMsg:
 		m.blurred = false
 	case tea.WindowSizeMsg:
+		if m.overlay != nil && m.overlay.key == "tree-bulk" && (v.Width != m.w || v.Height != m.h) {
+			m.overlay.index = 0
+		}
 		m.glide = nil
 		m.widgets.hover = false
 		m.w, m.h = v.Width, v.Height
@@ -722,8 +752,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.widgets.hover = false
 		m.hoverKey, m.hoverTab, m.hoverPane = "", 0, ""
 		k := v.String()
+		if k == "ctrl+c" && m.trees.run != nil {
+			m.trees.stopping = true
+			return m, nil
+		}
 		if k == "ctrl+c" {
-			return m, tea.Quit
+			return m, m.quitWhenIdle()
 		}
 		m.notice = ""
 		m.expires = time.Time{}
@@ -781,6 +815,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		if m.tab == pulls {
+			if k == "f10" {
+				return m, m.toggleCleanup()
+			}
+			if k == "A" && m.treeView() && m.trees.unified && (m.cur().input.Value() == "" || m.trees.marks != nil) {
+				return m, m.auditPreview()
+			}
 			if k == "f4" {
 				return m, m.cyclePullView(1)
 			}
@@ -789,6 +829,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.previewCmd()
 			}
 			if m.treeView() {
+				if m.trees.marks == nil && (k == "ctrl+a" || (k == "space" || k == " ") && m.cleanupSpace() && m.markable(m.selected())) {
+					m.selectReady(k == "ctrl+a")
+					return m, nil
+				}
 				if m.trees.marks != nil {
 					switch k {
 					case "ctrl+a":
@@ -801,6 +845,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.trees.marks = nil
 						return m, nil
 					case "enter":
+						if m.trees.audit && len(m.trees.marks) > 0 {
+							return m, m.auditPreview()
+						}
 						return m, m.previewBulk()
 					}
 				}
@@ -862,11 +909,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.restorePanel()
 				return m, m.previewCmd()
 			}
-			return m, tea.Quit
+			return m, m.quitWhenIdle()
 		case "f5":
 			if m.err == nil && backTarget(m.ps, m.previous) != "" {
 				m.returning = true
-				return m, tea.Quit
+				return m, m.quitWhenIdle()
 			}
 			m.notice = "No previous pane available"
 			return m, nil
@@ -921,7 +968,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+g":
 			return m, m.acknowledge()
 		case "pgdown", "pgup":
-			step := max(1, m.bodyHeight()-3)
+			step := max(1, m.panelHeight()-3)
 			if k == "pgup" {
 				step = -step
 			}
@@ -958,7 +1005,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.toggleSection(c.index, false)
 			} else if m.err == nil && old != "" {
 				m.jump = m.selected().destination()
-				return m, tea.Quit
+				return m, m.quitWhenIdle()
 			}
 		case "space", " ":
 			m.expand(false)

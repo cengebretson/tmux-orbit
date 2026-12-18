@@ -114,12 +114,28 @@ func (m *model) pullListEntry(r row, w int, on bool, c pullColumns) []string {
 	if t := r.tree; t != nil {
 		ref = safe(first(t.branch, filepath.Base(t.path)))
 		title = treeTitle(ref)
+		if m.trees.unified {
+			if t.branchOnly {
+				ref = "Branch · " + ref
+			} else {
+				ref = "Worktree · " + ref
+			}
+		}
+		if t.branchOnly && r.section == readyGroup {
+			ref = fmt.Sprintf("Merged #%d · %s", t.merged, ref)
+		}
+		if size := m.trees.sizes[t.path]; size != "" {
+			ref = size + " · " + ref
+		}
+		if r.running {
+			ref = "Working · " + ref
+		}
 		repo = safe(filepath.Base(first(t.repo, t.root)))
 		status, color = safe(r.summary), treeGroups[r.section].color
 		if t.committed > 0 {
 			age = m.elapsed(t.committed)
 		}
-		if m.trees.marks != nil && r.section == readyGroup {
+		if m.trees.run == nil && !m.trees.loading && m.markable(r) {
 			mark := "[ ] "
 			if _, ok := m.trees.marks[r.key]; ok {
 				mark = "[x] "

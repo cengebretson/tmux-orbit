@@ -117,7 +117,10 @@ func TestWorktreeCleanup(t *testing.T) {
 	m := pullFixture()
 	m.pr.provider = "custom"
 	m.ps = []pane{{path: root}, {path: path}}
-	scan := m.requestTrees(true)().(treeUpdate).next().(treeUpdate)
+	scan := m.requestTrees(true)().(treeUpdate)
+	for scan.next != nil {
+		scan = scan.next().(treeUpdate)
+	}
 	if len(scan.items) != 1 {
 		t.Fatal(scan)
 	}
@@ -134,7 +137,7 @@ func TestWorktreeCleanup(t *testing.T) {
 		t.Fatal("wrong fork")
 	}
 	merged := treeResponse(item.head, "MERGED")
-	verifyBranches(ctx, scan.branches, merged)
+	verifyBranches(ctx, scan.branches, merged, nil)
 	attachBranches(scan.items, scan.branches)
 	item = scan.items[0]
 	if !item.eligible() {

@@ -13,14 +13,24 @@ import (
 
 func (m *model) treeChoices() []choice {
 	r := m.selected()
-	opts := []choice{{"tree-refresh", "Refresh " + m.treeName()}}
+	var opts []choice
+	if m.trees.run == nil {
+		opts = []choice{{"tree-refresh", "Refresh " + m.treeName()}}
+	}
+	if m.trees.unified {
+		if m.trees.run == nil && !m.trees.loading {
+			opts = append(opts, choice{"tree-audit", "Preview audit prompt for Codex / Claude"})
+		}
+	} else {
+		opts = append(opts, choice{"tree-unified", "Open Cleanup"})
+	}
 	if m.trees.marks != nil {
-		if len(m.trees.marks) > 0 {
+		if len(m.trees.marks) > 0 && !(m.trees.unified && m.trees.audit) {
 			opts = append([]choice{{"tree-bulk", fmt.Sprintf("Clean up selected (%d)", len(m.trees.marks))}}, opts...)
 		}
 		return append(opts, choice{"tree-mode", "Cancel cleanup mode"})
 	}
-	if !m.trees.loading {
+	if m.trees.run == nil && !m.trees.loading {
 		opts = append(opts, choice{"tree-mode", "Select for cleanup"})
 	}
 	if r.tree == nil {
@@ -42,20 +52,32 @@ func (m *model) treeChoices() []choice {
 	if !r.tree.branchOnly {
 		opts = append(opts, choice{"tree-path", "Copy worktree path"})
 	}
-	if r.section == readyGroup && !m.trees.loading {
+	if r.section == readyGroup && m.trees.run == nil && !m.trees.loading {
 		if r.tree.branchOnly {
+			if r.tree.archiveOnly() {
+				return append(opts, choice{"tree-branch", "Archive local branch · keep commits"})
+			}
 			return append(opts, choice{"tree-branch", "Delete local branch"})
 		}
-		opts = append(opts, choice{"tree-remove", "Remove worktree · keep branch"}, choice{"tree-delete", "Remove worktree and local branch"})
+		opts = append(opts, choice{"tree-remove", "Remove worktree · keep branch"})
+		if !r.tree.checkoutOnly() {
+			opts = append(opts, choice{"tree-delete", "Remove worktree and local branch"})
+		}
 	}
 	return opts
 }
 
 func (m *model) treeAction(key string) tea.Cmd {
+	if key == "tree-unified" {
+		return m.toggleCleanup()
+	}
+	if key == "tree-audit" {
+		return m.auditPreview()
+	}
 	if key == "tree-mode" {
 		if m.trees.marks != nil {
 			m.trees.marks = nil
-		} else if !m.trees.loading {
+		} else if m.trees.run == nil && !m.trees.loading {
 			m.trees.marks = map[string]worktree{}
 		}
 		return nil
@@ -81,7 +103,7 @@ func (m *model) treeAction(key string) tea.Cmd {
 			return copyResult("Copied worktree path")
 		}
 	case "tree-remove", "tree-delete", "tree-branch":
-		if r.section == readyGroup && !m.trees.loading {
+		if r.section == readyGroup && m.trees.run == nil && !m.trees.loading && !(key == "tree-delete" && target.checkoutOnly()) {
 			m.openAction(key)
 		}
 	case "enter":

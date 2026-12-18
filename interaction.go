@@ -67,7 +67,7 @@ func (m *model) scroll(delta int) {
 	if !m.preview || m.w < 32 || m.h < 8 {
 		return
 	}
-	h := m.bodyHeight() - 2
+	h := m.panelHeight() - 2
 	limit := len(m.details(m.panelWidth(), h)) - h
 	if m.terminal && !m.selected().overviewItem() {
 		delta = -delta
@@ -137,6 +137,19 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 		x -= 3
 	}
 	if d := m.overlay; d != nil {
+		if d.key == "tree-audit" {
+			box := d.bounds(m.innerWidth(), m.bodyHeight())
+			if delta != 0 {
+				return m.auditKey(d, map[int]string{-1: "up", 1: "down"}[delta])
+			}
+			if click && box.height >= 5 && y == bodyY+box.y+box.height-2 && x >= box.x+1 && x < box.x+box.width-1 {
+				return m.auditKey(d, "enter")
+			}
+			return nil
+		}
+		if d.key == "tree-bulk" && delta != 0 {
+			return m.bulkKey(d, map[int]string{-1: "up", 1: "down"}[delta])
+		}
 		if len(d.options) > 0 {
 			box := d.bounds(m.innerWidth(), m.bodyHeight())
 			d.hover = 0
@@ -225,13 +238,25 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return m.resetPreview()
 		}
 	}
+	if m.tab == pulls && y >= bodyY-m.panelLift() && y < bodyY && x >= m.pullNavWidth() {
+		if delta != 0 && x >= m.leftWidth()+m.gap() {
+			m.scroll(delta * 2)
+		}
+		return nil
+	}
+	if click && m.showCleanupSummary() && y == m.bodyY()-1 {
+		return m.cleanupClick(x)
+	}
 	if m.tab == pulls && y == m.pullNavY() {
 		if delta != 0 {
 			return m.cyclePullView(delta)
 		}
-		_, hits := m.pullNavigation(m.innerWidth())
+		_, hits := m.pullNavigation(m.pullNavWidth())
 		for _, hit := range hits {
 			if x >= hit.start && x < hit.end {
+				if hit.tab == cleanupList {
+					return m.toggleCleanup()
+				}
 				return m.selectPullView(hit.tab)
 			}
 		}
@@ -261,7 +286,7 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 			if click {
 				if target := m.mapTarget(x, y); target != "" {
 					m.jump = target
-					return tea.Quit
+					return m.quitWhenIdle()
 				}
 			}
 			if delta != 0 && x >= m.leftWidth()+m.gap() {
@@ -294,6 +319,20 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 			}
 			if i := m.hitRow(y); i >= 0 {
 				glideCmd = m.navigate(i)
+				if m.treeView() && m.markable(m.list[i]) {
+					for _, s := range m.slots() {
+						if s.index == i && y == s.y {
+							start := 1
+							if s.height == 2 {
+								start = 2
+							}
+							if x >= start && x < start+3 {
+								m.selectReady(false)
+								return m.resetPreview()
+							}
+						}
+					}
+				}
 			}
 		}
 	}

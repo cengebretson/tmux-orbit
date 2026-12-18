@@ -9,10 +9,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 type assessment struct {
+	pendingCheck                                       string
+	mergeOID                                           string
+	matchedChanges                                     bool
 	remoteHead                                         string
 	localOnly                                          bool
 	upstream, checkedPath, ignored, base, verification string
@@ -105,11 +109,13 @@ type treePRs struct {
 		Number                                      int
 		State, HeadRefName, HeadRefOid, BaseRefName string
 		HeadRepository                              ghName
+		MergeCommit                                 struct{ Oid string }
 	}
 }
 
 func (t *worktree) applyPRs(defaultBranch string, prs treePRs) {
 	t.merged, t.open, t.base, t.verified, t.verification = 0, 0, "", false, ""
+	t.mergeOID, t.matchedChanges = "", false
 	t.protected = t.protected || defaultBranch == t.branch
 	if defaultBranch == "" || prs.PageInfo.HasNextPage || prs.Nodes == nil {
 		t.verification = "Incomplete GitHub history"
@@ -129,11 +135,12 @@ func (t *worktree) applyPRs(defaultBranch string, prs treePRs) {
 		if pr.State == "MERGED" && pr.HeadRefOid == t.head && t.merged == 0 {
 			t.merged = pr.Number
 			t.base = pr.BaseRefName
+			t.mergeOID = pr.MergeCommit.Oid
 		}
 	}
 }
 
-const treeFields = "(states:[OPEN,MERGED],first:30,orderBy:{field:UPDATED_AT,direction:DESC},headRefName:$%s){pageInfo{hasNextPage} nodes{number state headRefName headRefOid baseRefName headRepository{nameWithOwner}}}"
+const treeFields = "(states:[OPEN,MERGED],first:30,orderBy:{field:UPDATED_AT,direction:DESC},headRefName:$%s){pageInfo{hasNextPage} nodes{number state headRefName headRefOid baseRefName mergeCommit{oid} headRepository{nameWithOwner}}}"
 
 // Use variables for branch names. Only fixed aliases go into the query.
 func verifyBatch(ctx context.Context, do graphQuery, batch []*worktree) {
@@ -172,52 +179,133 @@ func verifyBatch(ctx context.Context, do graphQuery, batch []*worktree) {
 		t.applyPRs(def.Name, prs)
 		var ref struct{ Target struct{ Oid string } }
 		if raw := data.Repository[fmt.Sprintf("r%d", i)]; raw != nil && json.Unmarshal(raw, &ref) == nil {
-			t.remoteHead = first(ref.Target.Oid, "gone")
+			if string(raw) == "null" {
+				t.remoteHead = "gone"
+			} else {
+				t.remoteHead = ref.Target.Oid
+			}
 		}
 	}
 }
 
 // A squash or rebase merge can match the PR but leave the local tip outside
-// the target's history. Treat this as review, never as automatic eligibility.
-func checkAncestry(ctx context.Context, items []worktree) {
+// the target's history. File matches never authorize branch deletion.
+func ancestryChecker(ctx context.Context) func(*worktree) {
 	type target struct{ root, base string }
-	seen := map[target]map[string]bool{}
-	for i := range items {
-		t := &items[i]
-		t.integrated = false
+	// Each base is read once per scan, even across concurrent GitHub batches.
+	var seen sync.Map
+	return func(t *worktree) {
+		t.integrated, t.matchedChanges = false, false
 		if t.merged == 0 || t.base == "" {
-			continue
+			return
 		}
 		k := target{t.root, t.base}
-		if _, ok := seen[k]; !ok {
-			seen[k] = map[string]bool{}
-			refs, err := treeGit(ctx, t.root, "for-each-ref", "--merged=refs/remotes/origin/"+t.base, "--format=%(objectname)", "refs/heads/")
-			if err == nil {
-				for _, oid := range strings.Fields(refs) {
-					seen[k][oid] = true
-				}
+		lookup, _ := seen.LoadOrStore(k, sync.OnceValue(func() map[string]bool {
+			refs, err := treeGit(ctx, k.root, "for-each-ref", "--merged=refs/remotes/origin/"+k.base, "--format=%(objectname)", "refs/heads/")
+			if err != nil {
+				return nil
 			}
-		}
-		t.integrated = seen[k][t.head]
+			tips := map[string]bool{}
+			for _, oid := range strings.Fields(refs) {
+				tips[oid] = true
+			}
+			return tips
+		}))
+		t.integrated = lookup.(func() map[string]bool)()[t.head]
+		t.matchedChanges = !t.integrated && t.sameMergedFiles(ctx)
 	}
 }
 
-func verifyBranches(ctx context.Context, items []worktree, do graphQuery) {
-	grouped := map[string][]*worktree{}
-	for i := range items {
-		t := &items[i]
-		if t.repo != "" && !t.protected && t.branch != "" {
-			grouped[t.repo] = append(grouped[t.repo], t)
+// Compare the resulting blobs and modes of every path changed by this PR.
+// A match can support checkout-only cleanup. Rewritten history may contain
+// unique intermediate commits, even when every resulting file is identical.
+func (t worktree) sameMergedFiles(ctx context.Context) bool {
+	if !t.verified || t.merged == 0 || t.mergeOID == "" || t.base == "" {
+		return false
+	}
+	git := func(args ...string) (string, error) { return treeGit(ctx, t.root, args...) }
+	if _, err := git("merge-base", "--is-ancestor", t.mergeOID, "refs/remotes/origin/"+t.base); err != nil {
+		return false
+	}
+	fork, err := git("merge-base", t.head, t.mergeOID+"^")
+	if err != nil {
+		return false
+	}
+	changes := func(a, b string) (string, error) {
+		return git("diff-tree", "--no-commit-id", "-r", "--no-renames", "--name-only", "-z", a, b, "--")
+	}
+	paths, err := changes(fork, t.head)
+	if err != nil || paths == "" {
+		return false
+	}
+	diff, err := changes(t.head, t.mergeOID)
+	if err != nil {
+		return false
+	}
+	different := map[string]bool{}
+	for _, p := range strings.Split(diff, "\x00") {
+		different[p] = true
+	}
+	for _, p := range strings.Split(strings.TrimSuffix(paths, "\x00"), "\x00") {
+		if different[p] {
+			return false
 		}
 	}
-	var batches [][]*worktree
+	return true
+}
+
+func (t worktree) needsVerification() bool { return t.repo != "" && !t.protected && t.branch != "" }
+
+func verifyBranches(ctx context.Context, items []worktree, do graphQuery, report func(int, worktree)) {
+	grouped := map[string][]int{}
+	for i := range items {
+		t := &items[i]
+		if t.needsVerification() {
+			grouped[t.repo] = append(grouped[t.repo], i)
+		}
+	}
+	var batches [][]int
 	for _, group := range grouped {
 		for batch := range slices.Chunk(group, 15) {
 			batches = append(batches, batch)
 		}
 	}
-	parallel(len(batches), func(i int) { verifyBatch(ctx, do, batches[i]) })
-	checkAncestry(ctx, items)
+	// Hand off merged branches immediately. A slow API request must not
+	// hold up Git checks for repositories that have already responded.
+	merged := make(chan int, len(items))
+	check := ancestryChecker(ctx)
+	var workers sync.WaitGroup
+	for range min(4, len(items)) {
+		workers.Go(func() {
+			for k := range merged {
+				check(&items[k])
+				if report != nil {
+					report(k, items[k])
+				}
+			}
+		})
+	}
+	parallel(len(batches), func(i int) {
+		batch := make([]*worktree, len(batches[i]))
+		for j, k := range batches[i] {
+			batch[j] = &items[k]
+		}
+		verifyBatch(ctx, do, batch)
+		for _, k := range batches[i] {
+			branch := items[k]
+			if branch.merged > 0 {
+				branch.pendingCheck = "Ancestry…"
+			}
+			if report != nil {
+				report(k, branch)
+			}
+			if branch.merged > 0 {
+				merged <- k
+			}
+		}
+	})
+	close(merged)
+	workers.Wait()
 }
 
 func attachBranches(items, branches []worktree) {
@@ -244,13 +332,19 @@ func attachBranches(items, branches []worktree) {
 }
 
 func (t worktree) eligible() bool {
-	if !t.verified || t.merged == 0 || !t.integrated || t.protected || t.open != 0 || t.head == "" {
+	if t.pendingCheck != "" || !t.verified || t.merged == 0 || t.protected || t.open != 0 || t.head == "" {
 		return false
 	}
 	if t.remoteHead != "gone" && t.remoteHead != t.head {
 		return false
 	}
-	if t.localOnly || t.ahead > 0 || t.blocked != "" || t.dirty || t.ignored != "" {
+	if t.dirty || t.ahead > 0 {
+		return false
+	}
+	if t.checkoutOnly() || t.archiveOnly() {
+		return true
+	}
+	if !t.integrated || t.localOnly || t.blocked != "" || t.ignored != "" {
 		return false
 	}
 	return !t.branchOnly || t.checkedPath == ""

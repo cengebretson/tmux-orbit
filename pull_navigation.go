@@ -15,9 +15,20 @@ const (
 	pullViewCount
 )
 
+const cleanupList = pullViewCount
+
+func (m *model) toggleCleanup() tea.Cmd {
+	if m.treeView() && m.trees.unified {
+		return m.selectPullView(m.trees.previousPull)
+	}
+	return m.selectPullView(cleanupList)
+}
 func (m *model) pullViewIndex() int {
 	if !m.treeView() {
 		return pullList
+	}
+	if m.trees.unified {
+		return cleanupList
 	}
 	if m.trees.branchMode {
 		return branchList
@@ -26,6 +37,9 @@ func (m *model) pullViewIndex() int {
 }
 
 func (m *model) cyclePullView(delta int) tea.Cmd {
+	if m.pullViewIndex() == cleanupList {
+		return m.selectPullView(pullList)
+	}
 	return m.selectPullView((m.pullViewIndex() + delta + pullViewCount) % pullViewCount)
 }
 
@@ -37,6 +51,11 @@ func (m *model) selectPullView(next int) tea.Cmd {
 	m.restorePanel()
 	m.trees.reveal = ""
 	m.trees.marks = nil
+	m.trees.audit = false
+	m.trees.unified = next == cleanupList
+	if m.trees.unified {
+		m.trees.previousPull = prev
+	}
 	m.trees.active = next != pullList
 	m.trees.branchMode = next == branchList
 	m.rebuild()
@@ -75,7 +94,7 @@ func (m *model) pullNavigation(w int) (string, []tabHit) {
 	names := [pullViewCount]string{"PRs", "Worktrees", "Branches"}
 	icons := [pullViewCount]string{"󰈈", "󰉋", ""}
 	counts := [pullViewCount]int{len(m.pr.items), len(m.trees.items), len(m.trees.branches)}
-	hint := paint("F4  cycle  ", muted, mantle, false)
+	hint := paint("   F4 cycle", muted, mantle, false)
 	// Drop icons, then counts, to keep all three names visible at 32 columns.
 	for detail := 3; ; detail-- {
 		var row string
@@ -98,12 +117,27 @@ func (m *model) pullNavigation(w int) (string, []tabHit) {
 			row += m.pullTab(i, label)
 			hits = append(hits, tabHit{i, start, l.Width(row)})
 		}
+		if w >= 48 {
+			if detail > 1 && l.Width(row)+18 > w {
+				continue
+			}
+			if l.Width(row)+l.Width(hint)+14 > w {
+				hint = paint(" F4 ", muted, mantle, false)
+			}
+			row += hint + paint(" ", muted, mantle, false)
+			start := l.Width(row)
+			row += m.pullTab(cleanupList, "F10 Cleanup")
+			hits = append(hits, tabHit{cleanupList, start, l.Width(row)})
+			return fill(row, w, mantle), hits
+		} else if m.pullViewIndex() == cleanupList {
+			return fill(m.pullTab(cleanupList, "Cleanup")+paint(" F10 Back", muted, mantle, false), w, mantle), []tabHit{{cleanupList, 0, w}}
+		}
 		if detail > 1 && l.Width(row)+4 > w {
 			continue
 		}
 		if l.Width(row)+l.Width(hint)+1 > w {
 			hint = paint(" F4 ", muted, mantle, false)
 		}
-		return pair(row, hint, w, mantle), hits
+		return fill(row+hint, w, mantle), hits
 	}
 }

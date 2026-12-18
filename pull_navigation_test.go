@@ -15,7 +15,7 @@ func TestPullNavigationLayout(t *testing.T) {
 		m := pullFixture()
 		m.softCaps, m.static, m.plain = true, true, false
 		m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
-		w := m.innerWidth()
+		w := m.pullNavWidth()
 		nav, hits := m.pullNavigation(w)
 		lines := strings.Split(m.render(), "\n")
 		gap := 0
@@ -23,7 +23,7 @@ func TestPullNavigationLayout(t *testing.T) {
 			gap = 1
 		}
 		y := m.searchY() + 1 + gap
-		if gap > 0 && lines[y-1] != lines[y+1] {
+		if gap > 0 && m.panelLift() == 0 && lines[y-1] != lines[y+1] {
 			t.Fatalf("%v uneven navigation spacing", size)
 		}
 		if len(lines) != m.h || l.Width(nav) != w || m.bodyY() != y+1+gap || !strings.Contains(ansi.Strip(lines[y]), ansi.Strip(nav)) || strings.Contains(ansi.Strip(lines[y-1]), "F4") {

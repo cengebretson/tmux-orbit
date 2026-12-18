@@ -512,6 +512,9 @@ func (m *model) render() string {
 		for _, slot := range slots {
 			i := slot.index
 			if m.tab == pulls {
+				if slot.gap {
+					body = append(body, fill("", left, mantle))
+				}
 				if slot.heading || m.list[i].folded {
 					body = append(body, m.pullHeading(i, left, prCols))
 					if m.list[i].folded {
@@ -570,6 +573,9 @@ func (m *model) render() string {
 		}
 		if len(body) == 0 {
 			msg := "No matching items · Ctrl-U clears search"
+			if m.treeView() && m.trees.loading {
+				msg = "Checking for matches…"
+			}
 			if !m.ready {
 				msg = "Loading workspace…"
 			} else if m.cur().input.Value() == "" {
@@ -608,6 +614,17 @@ func (m *model) render() string {
 	}
 	for len(body) < h {
 		body = append(body, fill("", left, mantle))
+	}
+	lift := m.panelLift()
+	if lift > 0 {
+		start := len(lines) - lift
+		prefix := make([]string, lift)
+		for i, line := range lines[start:] {
+			prefix[i] = fill(line, left, mantle)
+		}
+		lines = lines[:start]
+		body = append(prefix, body...)
+		h += lift
 	}
 	if showPanel {
 		panelWidth := m.panelWidth()
@@ -680,7 +697,7 @@ func (m *model) render() string {
 	}
 	if m.overlay != nil {
 		m = foreground
-		m.overlay.render(body, w, m)
+		m.overlay.render(body[lift:], w, m)
 	}
 	lines = append(lines, body...)
 	hints := " Enter Jump   Tab View   ^L Compact   ^K Actions   ^P Preview   ^Y Terminal   ? Help"
@@ -728,6 +745,9 @@ func (m *model) render() string {
 			next = "PRs"
 		}
 		hints = " F4 " + next + "   Enter " + action + "   ^K Actions   F8 Refresh   ^P Details   ? Help"
+		if m.trees.run == nil && !m.trees.loading && m.selected().tree != nil && m.selected().section == readyGroup && m.cleanupSpace() {
+			hints = " Space Select   ^A All safe   ^K Actions   " + hints
+		}
 	} else if m.tab == pulls {
 		hints = " F4 Worktrees  " + hints
 	}
@@ -758,8 +778,20 @@ func (m *model) render() string {
 	if m.treeView() && m.trees.marks != nil {
 		hints = fmt.Sprintf(" %d selected   Space Toggle   ^A All safe   Enter Review   Esc Cancel", len(m.trees.marks))
 	}
+	if m.tab == pulls && m.pullNavWidth() < 48 && !m.trees.unified {
+		hints = " F10 Cleanup  " + hints
+	}
+	if m.treeView() && m.trees.unified {
+		hints = " Space Select   ^A Safe   A Audit prompt   F10 Back   F8 Refresh   ^K Actions"
+		if len(m.trees.marks) > 0 {
+			hints = fmt.Sprintf(" %d selected   Enter Review   A Audit prompt   Esc Clear", len(m.trees.marks))
+		}
+	}
 	if m.overlay != nil {
 		hints = " y Confirm   n / Esc Cancel"
+		if m.overlay.key == "tree-audit" {
+			hints = " Enter Copy to clipboard   PgUp PgDn Scroll   Esc Back"
+		}
 		if m.overlay.key == "tree-bulk" {
 			hints = " PgUp PgDn Review   Esc Cancel"
 		}
@@ -786,7 +818,7 @@ func (m *model) render() string {
 		hints = undo + "  " + hints
 	}
 	if m.busy {
-		hints = " " + first(m.trees.progress, "Updating…")
+		hints = " Updating…"
 	}
 	if m.err != nil {
 		hints = " Refresh failed · jump disabled · retrying"
@@ -802,7 +834,14 @@ type dialogBounds struct{ x, y, width, height, first, start int }
 func (d *dialog) treeLines(w int) []string {
 	t := d.target.tree
 	lines := []string{d.title()}
-	for _, s := range []string{t.branch, first(t.path, t.root), fmt.Sprintf("Merged #%d  ·  %.12s", t.merged, t.head), "Local only  ·  y Confirm  /  Esc Cancel"} {
+	fields := []string{t.branch, first(t.path, t.root), fmt.Sprintf("Merged #%d  ·  %.12s", t.merged, t.head)}
+	if t.archiveOnly() {
+		fields = append(fields, "Recover from "+t.archiveRef())
+	}
+	if notice := t.copyNotice(); notice != "" {
+		fields = append(fields, notice)
+	}
+	for _, s := range append(fields, "Local only  ·  y Confirm  /  Esc Cancel") {
 		lines = append(lines, strings.Split(ansi.Hardwrap(safe(s), max(1, w-4), true), "\n")...)
 	}
 	return lines
@@ -814,7 +853,7 @@ func (d *dialog) treeFits(w, h int) bool {
 func (d *dialog) bounds(w, h int) dialogBounds {
 	width := min(68, w-2)
 	n, start := min(h, 6), 3
-	if d.key == "tree-bulk" {
+	if d.key == "tree-bulk" || d.key == "tree-audit" {
 		width = min(96, w-2)
 		n = h
 	} else if treeRemoval(d.key) {
@@ -841,7 +880,7 @@ func (d *dialog) render(body []string, w int, m *model) {
 	var cleanup []string
 	if d.key == "tree-bulk" {
 		cleanup, _ = d.bulkLines(width, n)
-		if width < 44 || n < 6 {
+		if width < 44 || n < 6 || (m.trees.unified && len(d.targets) > 1 && width < 54) {
 			cleanup = []string{"Enlarge to confirm · Esc back"}
 		}
 	} else if treeRemoval(d.key) {
@@ -853,6 +892,11 @@ func (d *dialog) render(body []string, w int, m *model) {
 	if treeRemoval(d.key) || d.key == "ctrl+x" || d.key == "ctrl+d" {
 		color = red
 	}
+	var audit []string
+	if d.key == "tree-audit" {
+		audit, _ = d.auditLines(width, n)
+		color = sapphire
+	}
 	panel := make([]string, n)
 	line := func(i int, s string) { panel[i] = s }
 	line(0, paint("╭"+strings.Repeat("─", width-2)+"╮", color, crust, false))
@@ -862,6 +906,27 @@ func (d *dialog) render(body []string, w int, m *model) {
 		line(0, rail+d.paletteLine(0, box, m)+rail)
 	}
 	for i := 1; i < n-1; i++ {
+		if d.key == "tree-audit" {
+			s, fg := d.size, sapphire
+			if n < 5 {
+				s = "Enlarge · Esc back"
+			} else if i == n-2 {
+				label := " Copy to clipboard "
+				if width >= 44 {
+					label += " [Enter] "
+				}
+				line(i, rail+m.roundedRow(fill(paint(label, crust, sapphire, true), width-4, sapphire), sapphire, crust)+rail)
+				continue
+			} else if i > 1 {
+				s = ""
+				fg = text
+				if i-2 < len(audit) {
+					s = audit[i-2]
+				}
+			}
+			line(i, rail+fill(paint(" "+s, fg, crust, i == 1), width-2, crust)+rail)
+			continue
+		}
 		if d.key == "ctrl+k" {
 			line(i, rail+d.paletteLine(i, box, m)+rail)
 			continue
@@ -875,6 +940,21 @@ func (d *dialog) render(body []string, w int, m *model) {
 			}
 			if i == 1 {
 				fg = red
+			} else if d.key == "tree-bulk" {
+				switch {
+				case i == 2:
+					fg = sapphire
+				case i == len(cleanup):
+					fg = peach
+				case strings.HasPrefix(s, "    PR #"):
+					fg = green
+				case strings.HasPrefix(s, "    Remove duplicate"), strings.HasPrefix(s, "    Discard generated"):
+					fg = peach
+				case strings.HasPrefix(s, "    "):
+					fg = muted
+				default:
+					fg = text
+				}
 			}
 		case i == 1:
 			s = d.title()

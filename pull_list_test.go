@@ -85,8 +85,72 @@ func TestTwoLineCleanup(t *testing.T) {
 		m.rebuild()
 		m.markTrees(false)
 		lines := m.pullListEntry(m.selected(), 80, true, pullColumns{shared: item.repo})
-		if !strings.Contains(ansi.Strip(lines[0]), "[x] Fix login") || !strings.Contains(ansi.Strip(lines[1]), item.branch) || !strings.Contains(ansi.Strip(lines[0]), "Merged #13") {
+		if branch && !strings.Contains(ansi.Strip(lines[0]), "Delete") {
+			t.Fatal("branch action missing")
+		}
+		if !strings.Contains(ansi.Strip(lines[0]), "[x] Fix login") || !strings.Contains(ansi.Strip(lines[1]), item.branch) || !strings.Contains(ansi.Strip(strings.Join(lines, " ")), "Merged #13") {
 			t.Fatal(lines)
+		}
+	}
+}
+
+func TestPullLabelConsistency(t *testing.T) {
+	m := pullFixture()
+	r := m.selected()
+	p := r.pr
+	p.Labels = []string{"frontend"}
+	for _, hex := range []string{"c8efda", "000000", "invalid", ""} {
+		p.LabelColors = map[string]string{"frontend": hex}
+		fg, bg := p.labelTone("frontend")
+		if hex == "c8efda" && fg != "#c8efda" || hex == "000000" && fg == "#000000" || len(hex) != 6 && fg != green {
+			t.Fatalf("tone for %q: %s", hex, fg)
+		}
+		chip := paint("frontend", fg, bg, true)
+		list := m.pullListEntry(r, 90, true, m.pullColumns(90))[1]
+		preview := strings.Join(m.pullDetails(r, 60, 12), "\n")
+		if !strings.Contains(list, chip) || !strings.Contains(preview, chip) {
+			t.Fatal("label colors differ", hex)
+		}
+	}
+}
+
+func TestPullSplitGeometry(t *testing.T) {
+	m := pullFixture()
+	for _, height := range []int{16, 22, 25, 26, 34} {
+		m.Update(tea.WindowSizeMsg{Width: 166, Height: height})
+		lines := strings.Split(ansi.Strip(m.render()), "\n")
+		if len(lines) != height || !strings.Contains(lines[m.standardBodyY()], "╭─") {
+			t.Fatal("preview misaligned", height)
+		}
+		for _, line := range lines {
+			if l.Width(line) != m.w {
+				t.Fatalf("width %d: %q", l.Width(line), line)
+			}
+		}
+		nav := lines[m.pullNavY()]
+		if !strings.Contains(nav, "F4 cycle") || strings.Index(nav, "F4 cycle") > strings.Index(nav, "Branches")+20 {
+			t.Fatal(nav)
+		}
+	}
+	slots := m.slots()
+	if len(slots) != 3 || !slots[1].gap || !slots[2].gap || slots[1].y != slots[0].y+slots[0].height+2 {
+		t.Fatal(slots)
+	}
+	if m.hitRow(slots[1].y-2) != -1 {
+		t.Fatal("spacer clickable")
+	}
+	m.Update(tea.MouseClickMsg{Button: tea.MouseLeft, X: 8, Y: m.bodyY() + slots[1].y - 1})
+	if !m.pr.folded[2] {
+		t.Fatal("missed heading")
+	}
+	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown, X: m.w - 10, Y: m.pullNavY()})
+	if m.treeView() {
+		t.Fatal("preview wheel switched tabs")
+	}
+	m.Update(ctrl('l'))
+	for _, s := range m.slots() {
+		if s.gap {
+			t.Fatal("compact spacing")
 		}
 	}
 }

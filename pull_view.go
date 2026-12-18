@@ -186,6 +186,17 @@ func (m *model) pullHeading(i, w int, c pullColumns) string {
 	var g struct{ name, color string }
 	if m.treeView() {
 		g = treeGroups[section]
+		if m.trees.unified {
+			if section == readyGroup {
+				g.name = "Ready"
+			}
+			if section == reviewGroup {
+				g.name = "Agent review"
+			}
+		}
+		if section == readyGroup && m.trees.branchMode {
+			g.name = "Ready for cleanup"
+		}
 	} else {
 		g = pullGroups[section]
 	}
@@ -200,6 +211,33 @@ func (m *model) pullHeading(i, w int, c pullColumns) string {
 	repo := ""
 	if i == m.cur().top && c.shared != "" && room >= 14 {
 		repo = paint(" "+ansi.Truncate(safe(c.shared), room-6, "…")+" ", muted, mantle, false)
+	}
+	if m.treeView() && m.trees.unified && section == readyGroup && m.cur().input.Value() == "" {
+		s := m.trees.summary
+		info := fmt.Sprintf(" %d trees · %d delete · %d archive ", s.removals, s.counts[readyGroup]-s.removals-s.archives, s.archives)
+		if room >= l.Width(info) {
+			repo = paint(info, muted, mantle, false)
+		}
+	}
+	if m.treeView() && m.trees.branchMode && section == readyGroup && m.cur().input.Value() == "" && !m.trees.loading {
+		s := m.trees.summary
+		info := fmt.Sprintf(" #delete %d · #archive %d ", s.counts[readyGroup]-s.archives, s.archives)
+		if room >= l.Width(info) {
+			repo = paint(info, muted, mantle, false)
+		}
+	}
+	if m.treeView() && (section == keepGroup || section == reviewGroup) && m.cur().input.Value() == "" && !m.trees.loading && !m.trees.branchMode {
+		s := m.trees.summary
+		info := fmt.Sprintf(" #dirty %d · other %d ", s.dirty, s.counts[keepGroup]-s.dirty)
+		if section == reviewGroup {
+			info = fmt.Sprintf(" #files %d · inspect ignored files ", s.files)
+			if s.files == 0 {
+				info = ""
+			}
+		}
+		if info != "" && room >= l.Width(info) {
+			repo = paint(info, muted, mantle, false)
+		}
 	}
 	rule := strings.Repeat("─", max(0, room-l.Width(repo)))
 	return fill(title+paint("  "+rule, edge, mantle, false)+repo, w, mantle)

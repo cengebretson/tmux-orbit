@@ -16,20 +16,27 @@ const (
 	activeGroup
 	keepGroup
 	protectedGroup
+	checkingGroup
 )
 
 var treeGroups = [...]struct{ name, color string }{
-	{"Ready to remove", green}, {"Review", peach}, {"Active", sapphire}, {"Keep", red}, {"Protected", muted},
+	{"Ready to remove", green}, {"Review", peach}, {"Active", sapphire}, {"Keep", red}, {"Protected", muted}, {"Checking", muted},
 }
 
 func (m *model) treeView() bool { return m.tab == pulls && m.trees.active }
 func (m *model) treeMode() int {
+	if m.trees.unified {
+		return 2
+	}
 	if m.trees.branchMode {
 		return 1
 	}
 	return 0
 }
 func (m *model) treeName() string {
+	if m.trees.unified {
+		return "Cleanup"
+	}
 	if m.trees.branchMode {
 		return "Branches"
 	}
@@ -39,15 +46,17 @@ func (r row) assessmentGroup() (overviewSection, string) {
 	t := r.tree
 	switch {
 	case t.blocked == "Checking…":
-		return reviewGroup, t.blocked
+		return checkingGroup, "Files…"
 	case t.protected:
 		return protectedGroup, "Protected"
 	case t.dirty:
 		return keepGroup, "Local changes"
 	case t.ahead > 0:
 		return keepGroup, fmt.Sprintf("%d ahead", t.ahead)
-	case t.localOnly && t.merged == 0 && t.open == 0 && r.pr == nil:
+	case t.pendingCheck == "" && t.localOnly && t.merged == 0 && t.open == 0 && r.pr == nil:
 		return keepGroup, "Local tip"
+	case t.blocked == "In use or unavailable":
+		return activeGroup, "Check pane"
 	case t.blocked != "" && t.ignored == "":
 		return keepGroup, t.blocked
 	case r.id != "":
@@ -58,17 +67,41 @@ func (r row) assessmentGroup() (overviewSection, string) {
 		return activeGroup, fmt.Sprintf("PR #%d", r.pr.Number)
 	case t.open != 0:
 		return activeGroup, fmt.Sprintf("PR #%d", t.open)
+	case t.archiveOnly() && t.eligible():
+		return readyGroup, "Archive"
+	case t.checkoutOnly() && t.eligible():
+		return readyGroup, "Checkout only"
+	case t.plan.uniqueEnv:
+		return keepGroup, "Local config"
+	case r.inspectFiles():
+		if t.hasMedia() {
+			return reviewGroup, "Media"
+		}
+		return reviewGroup, "Check files"
+	case t.ignoredClass() == "config":
+		if t.merged > 0 {
+			return keepGroup, fmt.Sprintf("#%d · config", t.merged)
+		}
+		return keepGroup, "Local config"
+	case t.eligible() && t.branchOnly:
+		return readyGroup, "Delete"
 	case t.eligible():
 		return readyGroup, fmt.Sprintf("Merged #%d", t.merged)
+	case t.ignoredClass() == "generated?":
+		return reviewGroup, "Generated?"
 	case t.ignored != "":
 		if t.merged != 0 {
 			return reviewGroup, fmt.Sprintf("#%d · ignored", t.merged)
 		}
 		return reviewGroup, "Ignored files"
+	case t.pendingCheck != "":
+		return checkingGroup, t.pendingCheck
 	case t.merged > 0 && t.remoteHead == "":
 		return reviewGroup, "Remote unknown"
 	case t.merged > 0 && t.remoteHead != "gone" && t.remoteHead != t.head:
 		return reviewGroup, "Tip changed"
+	case t.matchedChanges:
+		return reviewGroup, "Files match"
 	case t.merged > 0:
 		return reviewGroup, "Check ancestry"
 	case t.orphan:
@@ -82,6 +115,32 @@ func (r row) assessmentGroup() (overviewSection, string) {
 	}
 }
 
+// Inspection is a read-only shortcut. Never infer eligibility from it.
+func (t worktree) hasMedia() bool {
+	for _, name := range strings.Split(t.ignored, "\x00") {
+		for _, part := range strings.Split(strings.ToLower(name), "/") {
+			if part == "media" || part == "uploads" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (r row) inspectFiles() bool {
+	return r.hasIgnoredMerge() && !r.tree.plan.uniqueEnv && !r.tree.ignoredOK && (r.tree.integrated || r.tree.matchedChanges)
+}
+
+func (r row) inspectMerged() bool {
+	return r.section != readyGroup && r.hasIgnoredMerge()
+}
+
+func (r row) hasIgnoredMerge() bool {
+	t := r.tree
+	return !t.branchOnly && t.verified && t.merged > 0 && !t.dirty && t.ignored != "" &&
+		t.blocked == "Ignored files" && !t.protected && t.open == 0 && r.pr == nil && r.id == "" && t.ahead == 0
+}
+
 func (r row) treeMatches(terms []string, now time.Time) bool {
 	t := r.tree
 	hay := ""
@@ -91,6 +150,32 @@ func (r row) treeMatches(terms []string, now time.Time) bool {
 		switch token {
 		case "#safe":
 			match = r.section == readyGroup
+		case "#delete":
+			match = r.section == readyGroup && t.branchOnly && !t.archiveOnly()
+		case "#media":
+			match = t.hasMedia()
+		case "#archive":
+			match = r.section == readyGroup && t.archiveOnly()
+		case "#checkout":
+			match = r.section == readyGroup && t.checkoutOnly()
+		case "#files":
+			match = r.inspectFiles()
+		case "#inspect":
+			match = r.inspectMerged()
+		case "#review":
+			match = r.section == reviewGroup
+		case "#inuse":
+			match = r.section == activeGroup
+		case "#keep":
+			match = r.section == keepGroup
+		case "#protected":
+			match = r.section == protectedGroup
+		case "#generated":
+			match = t.ignoredClass() == "generated?"
+		case "#config":
+			match = t.ignoredClass() == "config"
+		case "#rewritten":
+			match = t.matchedChanges
 		case "#merged":
 			match = t.merged > 0
 		case "#dirty":
@@ -133,26 +218,58 @@ func (m *model) assessedRow(t *worktree) row {
 	}
 	r.pr = m.checkoutPull(checkout{t.repo, t.branch})
 	r.section, r.summary = r.assessmentGroup()
-	if m.trees.loading && r.section == readyGroup {
-		r.section, r.summary = reviewGroup, "Checking…"
-	}
 	return r
 }
 
 func (m *model) treeRows(q string) []row {
 	items := m.trees.items
-	if m.trees.branchMode {
+	if m.trees.unified {
+		items = slices.Clone(items)
+		seen := map[string]bool{}
+		for _, item := range items {
+			seen[item.path] = true
+		}
+		for _, b := range m.trees.branches {
+			if b.checkedPath == "" || !seen[b.checkedPath] {
+				items = append(items, b)
+			}
+		}
+	} else if m.trees.branchMode {
 		items = m.trees.branches
 	}
 	terms := strings.Fields(strings.ToLower(q))
 	var groups [len(treeGroups)][]row
+	var summary cleanupSummary
+	var paths []string
 	for i := range items {
 		t := &items[i]
 		r := m.assessedRow(t)
+		if m.trees.unified && r.section == readyGroup && !t.branchOnly {
+			r.summary = "Remove tree"
+			summary.removals++
+		}
+		summary.counts[r.section]++
+		if r.section == readyGroup && t.archiveOnly() {
+			summary.archives++
+		}
+		if r.inspectFiles() {
+			summary.files++
+		}
+		if r.section == keepGroup && t.dirty {
+			summary.dirty++
+		}
+		if r.inspectMerged() {
+			summary.inspect++
+		}
+		if r.section == readyGroup && !t.branchOnly {
+			paths = append(paths, t.path)
+		}
 		if r.treeMatches(terms, m.now) {
 			groups[r.section] = append(groups[r.section], r)
 		}
 	}
+	summary.paths = strings.Join(paths, "\x00")
+	m.trees.summary = summary
 	var rows []row
 	for section, g := range groups {
 		if len(g) == 0 {
@@ -162,7 +279,39 @@ func (m *model) treeRows(q string) []row {
 			rows = append(rows, row{key: fmt.Sprintf("tree-group:%d", section), section: overviewSection(section), folded: true, count: len(g)})
 			continue
 		}
-		slices.SortStableFunc(g, func(a, b row) int { return strings.Compare(a.tree.branch, b.tree.branch) })
+		slices.SortStableFunc(g, func(a, b row) int {
+			if a.section == readyGroup && a.tree.archiveOnly() != b.tree.archiveOnly() {
+				if a.tree.archiveOnly() {
+					return 1
+				}
+				return -1
+			}
+			if a.section == readyGroup && a.tree.branchOnly != b.tree.branchOnly {
+				if a.tree.branchOnly {
+					return 1
+				}
+				return -1
+			}
+			if a.inspectFiles() && b.inspectFiles() && a.tree.hasMedia() != b.tree.hasMedia() {
+				if a.tree.hasMedia() {
+					return 1
+				}
+				return -1
+			}
+			if a.inspectFiles() != b.inspectFiles() {
+				if a.inspectFiles() {
+					return -1
+				}
+				return 1
+			}
+			if a.inspectMerged() != b.inspectMerged() {
+				if a.inspectMerged() {
+					return -1
+				}
+				return 1
+			}
+			return strings.Compare(a.tree.branch, b.tree.branch)
+		})
 		rows = append(rows, g...)
 	}
 	return rows
@@ -197,9 +346,9 @@ func (m *model) treeLine(r row, w int, on bool, shared string) string {
 		bg = tint(blue)
 	}
 	marker := " "
-	if m.trees.marks != nil {
+	if m.trees.run == nil && !m.trees.loading && (m.trees.marks != nil || m.markable(r)) {
 		marker = "   "
-		if r.section == readyGroup {
+		if m.markable(r) {
 			marker = "[ ]"
 			if _, ok := m.trees.marks[r.key]; ok {
 				marker = "[x]"
@@ -228,16 +377,36 @@ func (m *model) treeLine(r row, w int, on bool, shared string) string {
 }
 
 func ignoredKind(name string) string {
-	for _, part := range strings.Split(filepath.ToSlash(name), "/") {
+	generated := false
+	for _, part := range strings.Split(strings.ToLower(filepath.ToSlash(name)), "/") {
 		switch part {
-		case "node_modules", ".venv", "__pycache__", ".pytest_cache", ".cache", "dist", "build", "coverage", "target":
-			return "generated?"
+		case ".vite", "node_modules", ".venv", "__pycache__", ".pytest_cache", ".cache", "dist", "build", "coverage", "target":
+			generated = true
 		}
-		if strings.HasPrefix(part, ".env") || strings.HasSuffix(part, ".pem") || strings.HasSuffix(part, ".key") {
+		if strings.HasPrefix(part, ".env") || strings.HasSuffix(part, ".pem") || strings.HasSuffix(part, ".key") || strings.HasSuffix(part, ".p12") || strings.HasSuffix(part, ".crt") || part == ".npmrc" || part == ".ssh" || part == ".aws" {
 			return "config"
 		}
 	}
+	if generated || disposableMatch(name, defaultDisposable) {
+		return "generated?"
+	}
 	return "review"
+}
+
+func (t worktree) ignoredClass() string {
+	if t.ignored == "" {
+		return ""
+	}
+	kind := "generated?"
+	for _, name := range strings.Split(t.ignored, "\x00") {
+		switch ignoredKind(name) {
+		case "config":
+			return "config"
+		case "review":
+			kind = "review"
+		}
+	}
+	return kind
 }
 
 func (m *model) treeDetails(r row, w, h int) []string {
@@ -256,24 +425,14 @@ func (m *model) treeDetails(r row, w, h int) []string {
 	add(treeGroups[r.section].name+"  ·  "+r.summary, treeGroups[r.section].color, true)
 	add(first(t.branch, "Detached HEAD"), lavender, true)
 	add("", text, false)
-	merge := first(t.verification, "Unverified")
-	switch {
-	case r.pr != nil:
-		merge = fmt.Sprintf("Open #%d · %s", r.pr.Number, r.pr.Title)
-	case t.open != 0:
-		merge = fmt.Sprintf("Open #%d", t.open)
-	case t.merged != 0:
-		merge = fmt.Sprintf("Merged #%d · exact tip", t.merged)
-	case t.verified:
-		merge = "No matching merge"
+	m.safetyChecks(r, add)
+	if r.pr != nil {
+		field("Open PR", fmt.Sprintf("#%d · %s", r.pr.Number, r.pr.Title))
+	} else if t.open != 0 {
+		field("Open PR", fmt.Sprintf("#%d", t.open))
 	}
-	field("PR", merge)
-	if t.merged != 0 {
-		if t.integrated {
-			field("Ancestry", "In origin/"+t.base)
-		} else {
-			field("Ancestry", "Not confirmed in origin/"+t.base+" · check squash or refresh Git refs")
-		}
+	if t.merged > 0 && !t.integrated && !t.matchedChanges && t.pendingCheck == "" {
+		field("Verify", "Refresh origin/"+t.base+" and check for a squash or rebase merge")
 	}
 	up := first(t.upstream, "No tracking branch")
 	if t.orphan {
@@ -284,45 +443,18 @@ func (m *model) treeDetails(r row, w, h int) []string {
 		up += " · no commits ahead"
 	}
 	field("Upstream", up)
-	switch t.remoteHead {
-	case "gone":
-		field("Remote", "Branch absent on GitHub")
-	case "":
-	case t.head:
-		field("Remote", "Same tip · keep remote")
-	default:
-		field("Remote", "Different tip · keep remote")
-	}
-	if t.localOnly {
-		field("Local", "Tip absent from fetched remote history")
-	}
 	if t.branchOnly {
-		if r.section == readyGroup {
-			field("Branch", "Eligible for local deletion")
-		} else {
-			field("Branch", "Keep")
-		}
-	} else if r.section == readyGroup {
-		field("Worktree", "Eligible for removal")
-		field("Branch", "Optional after removal")
-	} else {
-		field("Worktree", "Keep")
-		field("Branch", "Checked out · keep")
-	}
-	if !t.branchOnly {
-		field("Files", first(t.blocked, "Clean"))
-		if r.id == "" {
-			field("Pane", "No visible pane")
-		}
-	} else {
-		field("Checkout", first(t.checkedPath, "Not checked out"))
+		field("Checkout", t.checkedPath)
 	}
 	if r.id != "" {
 		field("Pane", m.previewLocation(r.pane, 0))
 		field("Agent", m.agentLabel(r.pane))
+		if events := r.retainedEvents(); len(events) > 0 {
+			field("Pane event", m.elapsed(events[0].at)+" ago")
+		}
 	}
-	if !t.branchOnly {
-		field("Disk", m.trees.sizes[t.path])
+	if t.headMoved > 0 {
+		field("HEAD moved", m.elapsed(t.headMoved)+" ago")
 	}
 	field("Commit", ansi.Truncate(t.head, 12, ""))
 	if t.committed > 0 {
@@ -330,18 +462,17 @@ func (m *model) treeDetails(r row, w, h int) []string {
 	}
 	field("Path", first(t.path, t.root))
 	add("", text, false)
-	if r.section == readyGroup {
-		if t.branchOnly {
-			add("Ctrl-K  Delete local branch", green, true)
-		} else {
-			add("Ctrl-K  Remove worktree · optionally delete local branch", green, true)
-		}
-		add("Checks repeat before removal. Git may keep the branch.", muted, false)
-	} else {
-		add("Cleanup disabled until all checks pass.", muted, false)
-	}
 	if t.ignored != "" {
 		paths := strings.Split(t.ignored, "\x00")
+		slices.SortStableFunc(paths, func(a, b string) int {
+			if (ignoredKind(a) == "config") != (ignoredKind(b) == "config") {
+				if ignoredKind(a) == "config" {
+					return -1
+				}
+				return 1
+			}
+			return 0
+		})
 		add("", text, false)
 		add(fmt.Sprintf("IGNORED FILES  %d", len(paths)), peach, true)
 		for i, path := range paths {

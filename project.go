@@ -191,6 +191,7 @@ func (m *model) revealTree(path string) tea.Cmd {
 		m.notice = "Worktree unavailable"
 		return nil
 	}
+	m.trees.unified = false
 	m.trees.active = true
 	m.trees.branchMode = false
 	m.trees.marks = nil

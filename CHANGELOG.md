@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- Open combined Cleanup with F10 in PRs. Preview a read-only audit request for selected worktrees and branches and copy it to the clipboard.
+
+- Separate branch deletion from recoverable archives after squash merges. Filter with `#archive` or `#delete`, review the action per branch and restore commits from local recovery refs.
+- Recognize fully inspected clean checkouts after a verified squash merge. Group ignored media separately with `#media`.
+
+- Recognize disposable ignored artifacts in checkout-only cleanup. Configure per-repository patterns with `orbit.disposable` and review discarded paths separately from duplicates.
+
+- Browse Orbit during cleanup, track progress and stop after the current item. Review numbered targets with scrolling and group merged worktrees with unverified ignored files under Review with `#files`.
+
+- Select ready rows with checkboxes and review them together. Allow checkout-only removal for verified duplicate ignored files while preserving the local branch and primary copies.
+
+- Stream worktree and branch checks with live progress. Display local and GitHub results independently while keeping cleanup locked until the scan finishes.
+
+- Align PR previews with the other split views, move F4 beside the tabs and separate groups. Use GitHub label colors consistently in lists and details.
+
+- Show the visible range in Agents and clickable counts for cards above and below the list.
+
+- Filter Worktrees and Branches from a clickable safety summary. Inspect merge evidence, local files, pane activity and disk use before selecting removal candidates.
+- Flag matching files after a possible squash or rebase for manual review. Keep unique ignored files, hidden index entries and in-progress Git operations out of cleanup.
+- Select eligible rows directly, review the plan and see removed, skipped and failed counts.
+- Show requested GitHub reviews and recent PR changes in PRs and Smart Overview. Filter with `#reviews`, `#mine` and `#changed`.
+
 ## 0.10.0
 
 ### Pull requests and local projects
