@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+- Remove Snooze and Resume from Orbit. Keep acknowledgement, undo and the existing navigation shortcuts.
+
+- Show session names in multi-session completion rows, expire old completions and avoid repeating them in the away recap.
+
+- Use the same session puzzle piece and numbered window in agent card borders and previews.
+
+- Hide stray pill edges behind Actions and confirmation dialogs while keeping the dialog controls rounded.
+
+- Identify completed panes by numbered window and show specific outcomes or the current pane summary in Overview.
+
+- Show the session puzzle piece and numbered window in pane previews and linked PR, worktree and branch details.
+
+- Give PRs, Worktrees and Branches two-line rows with label chips, quieter status indicators and collapsible groups.
+
+- Separate cancelled checks from failures in PR badges and Smart Overview. Show pending counts and keep replaced cancellations in PR details.
+
+- Add a flush square-medium frame with blue corner highlights. Enable `@orbit-frame square-medium` with Orbit Symbols 3.011 and the `U+FDD0-U+FDD7` mapping.
+
+- Soften the popup frame with subtle corner accents that follow the selected tab.
+
+- Use Slate’s outlined and filled window numbers in the session preview grid with Orbit Symbols.
+
+- Add Smart Overview with actionable PRs, linked agent context and a summary of verified worktree and branch cleanup candidates.
+
+- Add a Branches view, grouped cleanup assessments, filters, ignored path and disk usage previews, and confirmed bulk cleanup with per-item rechecks.
+
+- Align agent cards with or without notes and replace runtime blocks with subtle timestamp colors.
+
+- Connect Workspace and Agents previews to matching PRs, Jira links and local worktrees. Show the related pane and agent in PR details.
+
+- Switch between PRs, linked worktrees and local branches below search with F4, clicks or the mouse wheel. Inspect local state and confirm cleanup of verified merged worktrees through Ctrl-K.
+
+- Simplify the PR preview and expand it with Ctrl-F to see full links and paths. Esc restores the previous layout.
+
+- Align PR numbers, ticket keys, titles and status badges. Show a shared repository in section headings and the time since each update on wider panes.
+
+- Preload GitHub PRs in the background. Preview branch comparisons, commits, changed files, labels and worktrees. F9 opens a Jira link configured through the local environment.
+
+- Add an optional PRs tab (Alt-7) with GitHub and custom JSON providers, scoped repository discovery, review and CI filters, and jumps to matching tmux panes. F8 refreshes the list.
+
 ## 0.9.0
 
 - Compare session activity in Workspace with 12-cell heatmaps in `rotate` mode or sparklines in `curve` mode. The selection highlight glides between rows. Plain and static modes skip the animation.

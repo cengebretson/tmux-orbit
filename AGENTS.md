@@ -10,7 +10,7 @@ proposal there as shipped.
   Symbols. Workspace works on a plain tmux server. Keep the standalone
   experience usable without tmux-attention, agent hooks or a custom font.
 - tmux-attention owns pane state, requests and history. Read these through
-  tmux formats. Use its CLI for acknowledgements, snoozes and reminders.
+  tmux formats. Use its CLI for acknowledgements.
   Preserve marker IDs, expected deadlines and ownership checks across refreshes.
 - Keep popup targeting and jump history scoped to the invoking client. Test
   grouped sessions, excluded mirrors and multiple clients. Preserve deliberate

@@ -17,9 +17,11 @@ Orbit opens a searchable popup over your current pane. It works with tmux alone.
   Press Ctrl-Y for live terminal output or Ctrl-F to fill the popup.
 - **Manage your workspace.** Open the action palette with Ctrl-K to create a
   session, split a window or rename a pane.
+- **Review [pull requests](#pull-requests).** Find conflicts, failing checks
+  and unresolved threads. Jump to the pane working on a branch or open the PR.
 - **Follow agent activity.** With tmux-attention, see which agents need input in
   Overview, pin an agent in Agents and revisit earlier events in History.
-  Acknowledge a request or snooze it until you're ready.
+  Acknowledge a request with Ctrl-G and undo with Ctrl-Z.
 
 ## Icon gallery
 
@@ -114,7 +116,7 @@ shortcuts. Even `--overview` and `--inbox` open Workspace in this mode.
 With tmux-attention, Orbit opens Overview by default. Use `--workspace` for the tree or
 `--overview` for an explicit dashboard launch. The legacy `--inbox`
 entry point opens a focused request queue, falling back to Agents when
-there are only tracked agents. Tab cycles through the four main views.
+there are only tracked agents. Tab cycles through the available views.
 The launcher uses
 the current tmux socket. For a custom tmux binding pass
 `--client "#{client_name}"` to identify the invoking client explicitly.
@@ -122,6 +124,7 @@ When multiple clients share one session they also share its selected window.
 
 | Key | Action |
 | --- | --- |
+| Alt-7 | Open PRs when a provider is configured |
 | F4 in History | Cycle 24h (default), 1h, 3h, 6h and 12h |
 | F6 / F7 | In rotating mode, switch widgets / pause or resume rotation |
 | Type, Backspace, Ctrl-U | Search, edit, clear |
@@ -137,28 +140,49 @@ When multiple clients share one session they also share its selected window.
 | F5 or Ctrl-K → Jump back | Return to the previous Orbit destination |
 | Alt-1 / Alt-2 / Alt-3 / Alt-5 / Alt-6 | Workspace, requests, Agents, History or Overview |
 | Space | Expand details when search is empty, otherwise type a space |
-| Ctrl-F | Expand terminal output to fill the popup. Esc restores the previous layout. |
+| Ctrl-F | Expand PR or cleanup details, or terminal output for a pane. Esc restores the previous layout. |
 | Ctrl-G | Queue acknowledgement and select the next request |
 | Ctrl-Z | Undo the most recent queued acknowledgement |
 | Ctrl-E | Toggle the full timeline, including repeated events |
-| Ctrl-K → Snooze | Defer a request for 5, 15, 30 or 60 minutes |
-| Ctrl-O | Resume a Snoozed request |
 | Ctrl-K | Open the action palette. Use arrows or Tab, then Enter. |
 | Ctrl-N | Create a session on a session row, a window on a window row, or a split on a pane row |
 | Ctrl-R | Rename the selected session, window or pane |
 | Ctrl-D | Confirm detaching all clients of the selected session |
 | Ctrl-X | Confirm killing the selected session, window or pane |
 | Ctrl-P or F2 | Toggle the preview |
-| Ctrl-Y | Switch between Details and live terminal output |
+| Ctrl-Y | Switch between Details and live terminal output outside the PRs tab |
 | Page Up / Page Down | Scroll details or terminal output |
-| Enter | Jump to the selected session, window or pane |
+| Enter | Jump to the selected session, window or pane, or open the selected Overview item |
 | ? / Esc | Show help / dismiss help or exit |
 
 **Overview** opens first with tmux-attention. Click a heading or press Left on a row to fold
 its section. Right or Enter expands it. Searching temporarily reveals matches
 inside folded sections. Alt-2 clears the Overview search and jumps to requests.
-Snoozed appears only while reminders exist. Search `#snoozed` in Overview
-to find them in wake order. Ctrl-O resumes the selected reminder.
+
+**Smart Overview** appears when PRs are enabled. **Needs you** combines live
+requests with non-draft PRs that have conflicts, failed checks, change requests
+or open threads. **In progress** shows working agents. **Completed & ready** includes
+completed work and approved PRs with passing checks, no pending checks or open
+threads, complete results and a clean merge state. A matching agent and PR in
+the same section share a row when the checkout identifies a single PR.
+Completed pane rows show the numbered window and the recorded outcome.
+When multiple sessions are visible, each row includes the session name.
+Routine shell completions leave Overview after one hour and other pane
+completions after 12 hours. History retains its own time range. The recap
+omits completions already shown in this section.
+For generic notifications Orbit uses the current pane summary when available.
+The notification history does not store a snapshot of that summary.
+
+**Enter** opens a PR in the browser or jumps to the agent on a shared row.
+**Ctrl-K** offers relevant actions. **Space** expands details with an empty
+search. With GitHub, **F8** refreshes PRs and cleanup assessments. Custom PR
+commands still run only from the PRs tab.
+
+**Housekeeping** summarizes verified cleanup candidates. The GitHub scan runs
+in the background after the first workspace refresh in Overview. Disk usage
+is shown only if all eligible worktrees could be measured. **Enter** opens
+the filtered `#safe` list. **Ctrl-K** lets you choose worktrees or branches.
+Removal still requires explicit review and confirmation.
 
 **Since you were away** starts on your second Overview visit. It shows the
 latest new input, review, blocked or completed event per pane, newest first,
@@ -241,10 +265,9 @@ the selected target, then filter with a command name such as `rename`.
 Press Esc to return without running an action.
 
 Use arrows or the mouse to select rows, Enter to jump and Right on a session
-to browse its windows in Workspace. Use Ctrl-G to acknowledge, Ctrl-Z to undo or
-Ctrl-K → Snooze to defer a request. The completion list shows pending Done markers and the latest
+to browse its windows in Workspace. Use Ctrl-G to acknowledge and Ctrl-Z to undo. The completion list shows pending Done markers and the latest
 cleared Done marker on panes without newer work. Pinned working and idle agents have a collapsible Pinned section.
-Requests, snoozes and live completions take precedence over pinning.
+Requests and live completions take precedence over pinning.
 Waiting ages turn peach after five minutes and red after fifteen.
 On wide lists, working time gains a bar at 10, 30 and 60 minutes.
 These bars indicate elapsed time, not estimated completion.
@@ -288,7 +311,7 @@ on the visit boundary. Reattaching starts a fresh history. Clients sharing
 a session still share tmux's active window and pane.
 
 Option-N via bind.sh runs --next without opening the picker. It skips
-the current pane, snoozed requests and Done, prioritizing Input, Blocked,
+the current pane, requests deferred by tmux-attention and Done, prioritizing Input, Blocked,
 then Review, newest first within each state. Jumping never acknowledges
 a marker directly. To keep Input and Blocked visible when visiting a pane,
 set these options before loading tmux-attention.
@@ -327,7 +350,7 @@ position.
 
 Click a tab or card to select it. Scroll over the list to move the selection
 or over the preview to read more. A range on the lower border indicates
-additional content. Waiting counts unsnoozed Input, Blocked and Review requests.
+additional content. Waiting counts active Input, Blocked and Review requests.
 Done has its own counter for uncleared completions. Use ↑/↓, the wheel or a
 click to select requests and working agents below them. Search filters both
 sections. Enter jumps to the selected pane. Ctrl-T includes idle agents too.
@@ -337,11 +360,209 @@ until unpinned or the pane closes. The palette can copy the directory,
 detected branch or ticket key into a tmux paste buffer. Clipboard forwarding
 depends on the client and terminal settings.
 
+## Pull requests
+
+Opt in by adding these options to tmux.conf. Orbit works without GitHub,
+tmux-attention or a custom font. The PR tab is hidden by default.
+
+```tmux
+set -g @orbit-pr-provider github
+set -g @orbit-pr-scope workspace
+set -g @orbit-pr-refresh 120
+set -g @orbit-pr-drafts on
+```
+
+Sign in with `gh auth login` for github.com or provide `GH_TOKEN` through
+your environment. The native Go provider uses GitHub CLI authentication.
+Leave tokens out of tmux.conf. When GitHub is enabled, Orbit preloads your
+open PRs in the background once the workspace is visible. You can keep
+navigating while it fetches. Custom commands wait until you visit **PRs**.
+Drafts are hidden unless enabled.
+
+| Scope | Repositories |
+| --- | --- |
+| `workspace` (default) | GitHub origins discovered from visible tmux pane directories, once per repository across worktrees |
+| `current` | The originating client's pane repository |
+| `all` | Your open PRs across GitHub, including repositories without a pane |
+
+Press **Alt-7** or click PRs. Type a repository, title, branch, reviewer,
+label or PR number. Combine terms with `#failing`, `#cancelled`, `#pending`, `#conflict`,
+`#threads`, `#attention`, `#waiting`, `#draft` or `#approved`. Prefix a term
+with `!` to exclude it. Approval describes the review decision alone.
+PRs with conflicts, failed checks, change requests or unresolved threads
+appear under Needs attention even if approved. Drafts have their own group.
+
+PRs, Worktrees and Branches show titles and status on the first line.
+The second line shows the PR number and issue key or the local branch,
+age and any linked PR labels. Extra labels collapse into a +N count.
+**Ctrl-L** switches to compact rows. Short panes use compact rows automatically.
+Drafts and protected branches start collapsed. Click a heading or use
+**Left/Right** to fold or expand a group with an empty search. Filtering
+shows matches even in collapsed groups.
+
+- **Enter** jumps to a matching origin and head branch when available.
+  Orbit checks the branch again before jumping. Otherwise Enter opens the URL.
+- **Ctrl-O** opens the PR in the system browser. **Ctrl-P** toggles details.
+- **Ctrl-F** expands the selected PR to show full links, paths and change
+  details even while filtering. **Space** also expands with an empty search.
+  **PgUp/PgDn** scroll, **↑/↓** switch PRs and **Esc** restores the previous layout.
+- **F9** opens the linked Jira issue. **Ctrl-K** also offers this action.
+- **Ctrl-K** copies a URL or a short report of the filtered list to tmux,
+  opens a linked issue when supplied, or refreshes the list.
+- **F8** refreshes immediately. Automatic GitHub refresh runs in Overview and PRs
+  every 120 seconds by default (10–86400 seconds).
+
+The search bar shows the scope and time of the oldest result. GitHub data
+is cached as user-only JSON under `tmux-orbit/pulls-v3` in the OS user
+cache directory, keyed by credential and repository. This includes private
+PR metadata. Tokens are never written to the cache. Entries older than 24
+hours are ignored. Failed requests are flagged and may show older results.
+GitHub search pages up to 1,000 PRs. CI counts use GitHub's aggregate
+totals. Orbit counts cancellations separately from failures. A later successful
+run of the same workflow, trigger and job on the same commit clears the
+cancellation from the badge and Smart Overview. Details retain the replaced
+count and GitHub’s original status. If Orbit cannot verify the replacement,
+the cancellation stays visible. Details flag partial results above 100 review threads, 50 labels
+or 50 review requests per PR.
+
+### Project context
+
+With PRs enabled, Workspace and Agents previews show a **Project** section
+when exactly one loaded PR matches the checkout's GitHub origin and branch.
+For split windows Orbit follows the focused pane. A session can span multiple
+projects, so its summary stays separate.
+
+The compact preview shows the branch, review decision, checks and local
+Git state. The heading includes the issue key and any provider-supplied Jira
+status. Press **Space** with an empty search for the title and full links.
+**Ctrl-K** offers Open PR, Open Jira and Reveal worktree when available.
+Revealing selects the linked checkout inside Worktrees and clears its filter
+only if the filter hides that checkout.
+
+In PRs, **Local Workspace** shows the matching pane, agent status and
+running time when available. **Enter** jumps to that pane. Press **Ctrl-F**
+for the task and full paths. **F8** refreshes the cached comparison and
+Git state. Clean describes Git status. Worktree removal also checks for
+ignored files and active panes.
+
+### Cleanup inside PRs
+
+Use **F4** to cycle through **PRs → Worktrees → Branches**, or click a label
+or scroll over the navigation row beneath search. The active view is highlighted. Each
+list keeps its own search and selection. **F8** refreshes the assessment.
+Orbit scans repositories found in visible tmux panes. The current scope
+limits discovery to the originating pane. Workspace and all use visible
+pane directories. Worktrees excludes the primary checkout. Branches includes
+every local branch, even those without a checkout.
+
+Start with `#safe` to find eligible items. Clear search with **Ctrl-U** and
+use **Left/Right** to fold or expand a group. **Ctrl-F** expands the
+assessment, **PgUp/PgDn** scroll and **Esc** returns. **Enter** jumps to
+a matching pane, opens a linked PR or expands its details.
+
+| Group | Meaning |
+| --- | --- |
+| Ready to remove | GitHub confirms the exact merged tip, local Git confirms ancestry and no blocking condition was found |
+| Review | Ignored files, missing or uncertain merge evidence, a changed remote tip or a possible squash or rebase merge |
+| Active | Open PR, visible pane or checked-out branch |
+| Keep | Local changes, commits ahead of upstream, local-only tip, locked or unreadable checkout |
+| Protected | Default, main, master, trunk, dev, develop, development, staging, production, release, `release/*`, `release-*` or a configured protected branch |
+
+Combine filters with search text, for example `#merged #ignored` or
+`#stale !#active`. Filters match independently of the displayed group.
+
+| Filter | Matches |
+| --- | --- |
+| `#safe` | Ready to remove |
+| `#merged` | Verified merged PR at the exact local tip |
+| `#dirty` / `#ignored` | Modified or untracked files / ignored entries |
+| `#unpushed` | Ahead of upstream or a local tip absent from fetched remote history |
+| `#orphan` | Configured tracking branch missing locally |
+| `#active` | In use, checked out (Branches), or open PR |
+| `#stale` | Last commit at least 30 days ago |
+
+The GitHub provider checks branch names against their GitHub origin in
+batches, including checkouts with ignored files. Custom providers can
+link PRs but cannot authorize cleanup. Orbit reads local remote-tracking
+refs without fetching. Refresh those refs separately if they are stale.
+A missing remote branch alone never authorizes deletion. Local-only tip
+detection examines up to 50,000 commits outside fetched remote history.
+Eligibility always requires positive ancestry evidence in the PR target's
+local `origin` ref. Configure additional protected names or slash-aware
+globs with `git config --add orbit.protectedBranch 'support/*'`.
+
+The preview shows the reason, PR, upstream, remote tip, last commit and
+local checkout. Disk usage is estimated on demand with `du`. Ignored entries
+include paths and hints for likely generated files and local configuration.
+The first 100 paths are listed and the first 20 are measured as time permits.
+These hints never permit deletion. Disk usage may differ from space freed.
+
+- **Single item** — use **Ctrl-K** on a ready row. Worktrees can keep the
+  local branch or request its deletion too. Branches removes only eligible
+  local branches that are not checked out.
+- **Bulk** — filter first, then choose **Ctrl-K → Select for cleanup**.
+  **Space** toggles a ready item. **Ctrl-A** replaces the selection with
+  all ready items in the filtered, expanded groups. Press **Enter** or
+  choose **Ctrl-K → Clean up selected** to review every target. Bulk
+  worktree removal keeps branches. Use Branches for separate deletion.
+- **Confirm** — check the paths, branches, PRs and commit IDs. Page through
+  longer lists with **PgDn**. Press **y** to confirm or **Esc** to cancel.
+  Orbit repeats checks before each operation, including a fresh pane check
+  on the current tmux server for worktree removal. Changed or unsafe targets
+  are skipped. Git may refuse local branch deletion even after removing its
+  worktree. Orbit never forces removal, deletes remote branches or closes panes.
+
+### Branch preview and Jira
+
+Use Page Up and Page Down to scroll. The preview compares the PR's base
+and head commits in a local checkout, shows the linked worktree when
+available, and lists up to 10 commits and 30 changed files. It uses the
+merge base for files. If Git lacks those commits, Orbit fetches the selected
+PR's changes from GitHub and omits local ahead/behind counts. Changing
+selection cancels the previous lookup.
+
+Orbit looks for a ticket key in the branch, then the PR title. For Jira
+links, export a template in your local shell environment before starting
+tmux. For example, in Fish
+
+```fish
+set -gx ORBIT_JIRA_URL_TEMPLATE 'https://example.atlassian.net/browse/{key}'
+```
+
+When the template is unset, `PR_REPORT_JIRA_SITE` supplies a hostname for
+the standard HTTPS browse link. An explicit provider URL takes precedence.
+Only HTTPS links open. Link generation needs no Jira credentials or API
+calls. Jira status appears only when a custom provider supplies it.
+
+### Custom JSON provider
+
+Set `@orbit-pr-provider custom` and `@orbit-pr-command` to the absolute path
+of a trusted executable. Orbit runs it directly without shell parsing or
+arguments in a representative pane directory per repository, with
+`ORBIT_PR_REPO` and `ORBIT_PR_SCOPE` in the environment. In `all` scope it
+runs once with an empty repository. Custom reports stay in memory.
+Write a JSON array to stdout, use `[]` for no results and exit nonzero on errors.
+
+```json
+[{
+  "repository": "example/app", "number": 42, "title": "Fix retries",
+  "url": "https://github.com/example/app/pull/42", "branch": "fix/retries",
+  "reviewDecision": "REVIEW_REQUIRED", "isDraft": false,
+  "checks": {"passed": 18, "failed": 0, "pending": 2},
+  "copilotUnresolved": 1, "reviewerThreads": 0, "hasMergeConflicts": false
+}]
+```
+
+Only number, title and HTTPS URL are required, plus repository in all scope.
+Optional fields include `headRepository`, `mergeStateStatus`, `labels`,
+`requestedReviewers`, RFC 3339 `updatedAt` and `jira` with key, status and URL.
+
 ## Orbit Symbols
 
 [Orbit Symbols 3.0](font/OrbitSymbols3-Regular.ttf) is the only Orbit font
 to install. Its 423 glyphs cover Classic, all Orby styles, number badges,
 header icons, statusline icons, corners, the floating underline and activity curves.
+Version 3.011 adds the optional square-medium popup frame.
 Version 3.010 smooths the activity curve without changing the font mapping.
 Version 3.009 adds meter segments and heatmap cells at `U+F5860` through `U+F586F`.
 Version 3.008 adds the curve segments and endpoints at `U+F5800` through `U+F585F`.
@@ -353,14 +574,22 @@ On the computer running your terminal, enable `@orbit-install-font on` in tmux
 or run `./scripts/install-font.sh --caps`
 from the extracted archive or plugin checkout. It installs one file for the
 current macOS or Linux user and upgrades unmodified Orbit Symbols 3.000
-through 3.009 files by checksum. It leaves custom fonts untouched and
+through 3.010 files by checksum. It leaves custom fonts untouched and
 prints a Ghostty setting without editing your configuration.
 
 Replace all earlier Orbit mappings with this line and reload Ghostty.
 
 ```ini
-font-codepoint-map = U+F5000-U+F502F,U+F5100-U+F51FC,U+F5700-U+F5705,U+F5800-U+F586F,U+E0B9,U+E0BB,U+E0BD,U+E0BF=Orbit Symbols 3.0
+font-codepoint-map = U+F5000-U+F502F,U+F5100-U+F51FC,U+F5700-U+F5705,U+F5800-U+F586F,U+FDD0-U+FDD7,U+E0B9,U+E0BB,U+E0BD,U+E0BF=Orbit Symbols 3.0
 ```
+
+For a flush square border with blue corner highlights, enable Orbit Symbols
+and set `set -g @orbit-frame square-medium` in tmux.conf after updating the
+font and reloading Ghostty. This style uses internal noncharacters
+`U+FDD0`–`U+FDD7` for edge strokes. It is tuned for Ghostty on macOS with
+19 × 59 pixel cells, a 41 pixel baseline and 32 pixel em. Other cell metrics
+may show gaps. Omit the option or use `set -gu @orbit-frame` to restore the
+rounded frame. Plain mode and small unframed popups are unchanged.
 
 With Orbit Symbols, Workspace uses outlined numbers 1–9 and a filled peach
 badge for the current tmux window. The row highlight follows your selection.
@@ -456,8 +685,10 @@ drawings because the picker addresses them by codepoint.
 
 ## Display
 
-Orbit uses rounded cards and colored tabs on larger terminals. Card spacing
-adapts to the number of results. The time beside a request measures its age.
+Orbit uses rounded cards and colored tabs on larger terminals. Spacious
+Agents cards reserve a second line for notes and leave one blank line between
+cards. Working timestamps turn sapphire at 10 minutes, lavender at 30 minutes
+and mauve at one hour. The time beside a request measures its age.
 Details shows the duration of a concurrent agent turn separately. The clock
 and animations run locally between tmux snapshots.
 
@@ -502,22 +733,14 @@ Details shows the three newest groups by default. Ctrl-E expands all retained
 events and shows individual occurrences. Orbit stores no history.
 
 Ctrl-G immediately removes a request from the queue and advances to the next
-matching request. Ctrl-Z restores the most recent queued request, including
-its original snooze deadline. Each acknowledgement waits five seconds before
+matching request. Ctrl-Z restores the most recent queued request. Each acknowledgement waits five seconds before
 being sent to tmux-attention. Closing Orbit or jumping to a pane sends any
 remaining acknowledgements immediately. If a refresh fails, Orbit pauses
 queued acknowledgements until a successful refresh revalidates them. Closing
 Orbit while refresh is failing leaves those requests unacknowledged.
-A changed marker or snooze deadline cancels a queued acknowledgement.
-tmux checks both values again when applying the clear, including on exit.
-
-Orbit checks the deadline before snoozing. With the concurrent snooze guard
-in tmux-attention, the first client to snooze a request keeps its deadline
-even if another client submits at the same time.
-
-Orbit submits the selected marker ID to tmux-attention for every action and
-includes the original deadline when acknowledging or resuming. A replacement marker survives
-an action on an older selection.
+Orbit sends the original marker ID and expected deadline to tmux-attention.
+If either changes before the acknowledgement takes effect, Orbit leaves
+the replacement request untouched.
 
 ## Managing the workspace
 
