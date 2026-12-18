@@ -40,7 +40,7 @@ func (m *model) expand(terminal bool) {
 // Tab still accepts search completions before this guard.
 func attentionShortcut(key string) bool {
 	switch key {
-	case "tab", "shift+tab", "ctrl+a", "ctrl+t", "ctrl+e", "ctrl+z", "ctrl+o", "ctrl+g",
+	case "tab", "shift+tab", "ctrl+a", "ctrl+t", "ctrl+e", "ctrl+z", "ctrl+g",
 		"alt+1", "alt+2", "alt+3", "alt+5", "alt+6", "f3", "f4", "f6", "f7":
 		return true
 	}
@@ -48,7 +48,14 @@ func attentionShortcut(key string) bool {
 }
 
 func (m *model) changeView(tab int) {
+	if tab != pulls {
+		m.trees.marks = nil
+		m.trees.reveal = ""
+	}
 	m.restorePanel()
+	if tab == pulls {
+		m.terminal = false
+	}
 	m.tab = tab
 	if tab != workspace {
 		m.lastInbox = tab
@@ -62,7 +69,7 @@ func (m *model) scroll(delta int) {
 	}
 	h := m.bodyHeight() - 2
 	limit := len(m.details(m.panelWidth(), h)) - h
-	if m.terminal {
+	if m.terminal && !m.selected().overviewItem() {
 		delta = -delta
 	}
 	m.offset = max(0, min(limit, min(m.offset, limit)+delta))
@@ -75,6 +82,7 @@ func (m *model) leftWidth() int {
 }
 func (m *model) counts() [tabCount]int {
 	var c [tabCount]int
+	c[pulls] = len(m.pr.items)
 	if m.standalone {
 		return c
 	}
@@ -105,7 +113,7 @@ func (m *model) counts() [tabCount]int {
 // Hit testing uses the same cell widths and collapse rules as the renderer.
 func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 	v := msg.Mouse()
-	if m.busy || m.prompt != nil || m.w < 32 || m.h < 8 {
+	if m.busy || m.w < 32 || m.h < 8 {
 		return nil
 	}
 	_, pressed := msg.(tea.MouseClickMsg)
@@ -217,6 +225,18 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return m.resetPreview()
 		}
 	}
+	if m.tab == pulls && y == m.pullNavY() {
+		if delta != 0 {
+			return m.cyclePullView(delta)
+		}
+		_, hits := m.pullNavigation(m.innerWidth())
+		for _, hit := range hits {
+			if x >= hit.start && x < hit.end {
+				return m.selectPullView(hit.tab)
+			}
+		}
+		return nil
+	}
 	if click && y == m.searchY() {
 		m.placeCaret(x)
 		return nil
@@ -252,10 +272,14 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 		if delta != 0 {
 			glideCmd = m.navigate(m.cur().index + delta)
 		} else if click {
-			if m.tab == overview {
+			if m.tab == overview || m.tab == pulls {
 				for _, slot := range m.slots() {
 					if (slot.heading && y == slot.y-1) || (m.list[slot.index].folded && y == slot.y) {
-						m.toggleSection(slot.index, !m.list[slot.index].folded)
+						if m.tab == pulls {
+							m.foldPullGroup(slot.index, !m.list[slot.index].folded)
+						} else {
+							m.toggleSection(slot.index, !m.list[slot.index].folded)
+						}
 						return m.resetPreview()
 					}
 				}
@@ -265,7 +289,7 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 			}
 		}
 	}
-	if old == m.selected().key {
+	if old == m.selected().key && m.tab != pulls {
 		return nil
 	}
 	m.offset = 0
@@ -333,7 +357,7 @@ func (m *model) workingRow(r row, w int, on bool, cols listColumns) string {
 	}
 	status, t, _ := m.badge(r.pane)
 	left := paint(prefix+padded(m.identity(r.pane), cols.agent+3)+"  "+first(projectName(r.project), r.task, r.wname), text, bg, on)
-	right := paint(" "+cols.timing(status, t, w)+" ", blue, bg, on)
+	right := m.timing(r.pane, cols.timing(status, t, w), t, blue, bg, on)
 	return m.roundedRow(pair(left, right, w-2, bg), bg, mantle)
 }
 
@@ -346,8 +370,14 @@ func (m *model) panelBorder(w, h, start, total int, tone string) string {
 		}
 	}
 	hint := ""
-	if !m.terminal {
+	if !m.terminal || m.selected().overviewItem() {
 		label := " Ctrl-Y View terminal "
+		if m.tab == pulls || m.selected().overviewItem() {
+			label = " Ctrl-F Expand "
+			if m.saved != nil {
+				label = " Esc Back "
+			}
+		}
 		if w-l.Width(note) >= l.Width(label)+4 {
 			hint = paint("╰─", tone, mantle, false) + paint(label, muted, mantle, false)
 		}
@@ -367,7 +397,7 @@ func (m *model) hitRow(y int) int {
 		if slot.height > 4 && line == slot.height-1 {
 			return -1
 		}
-		if line == 3 && (slot.height == 4 || slot.height == 5) {
+		if line == 3 && slot.height == 4 {
 			if _, note := m.cardText(m.list[slot.index].pane, m.leftWidth()-7); note == "" {
 				return -1
 			}

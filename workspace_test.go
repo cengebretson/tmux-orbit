@@ -174,3 +174,35 @@ func TestWorkspaceSessionArrow(t *testing.T) {
 		t.Fatal("session still marked collapsed")
 	}
 }
+
+func TestSessionPreviewWindowDigits(t *testing.T) {
+	m := newModel(false)
+	m.ps = []pane{
+		{session: "$1", window: "@1", index: "1", wname: "fish"},
+		{session: "$1", window: "@2", index: "2", wname: "orbit", current: true},
+		{session: "$1", window: "@3", index: "10", wname: "tools"},
+	}
+	for _, tc := range []struct {
+		symbols, plain bool
+		a, b           string
+	}{
+		{true, false, "\U000f51d2  fish", "\U000f51dc  orbit"},
+		{false, false, "1 fish", "2 orbit"}, {true, true, "1 fish", "2 orbit"},
+	} {
+		m.orbitSymbols, m.plain = tc.symbols, tc.plain
+		for _, w := range []int{28, 42, 64} {
+			lines := m.workspaceDetails(row{kind: session, pane: m.ps[0]}, w, 20)
+			grid := ansi.Strip(strings.Join(lines, "\n"))
+			for _, label := range []string{tc.a, tc.b, "10 tools"} {
+				if !strings.Contains(grid, label) {
+					t.Fatalf("%d missing %s in %s", w, label, grid)
+				}
+			}
+			for _, line := range lines {
+				if l.Width(line) != w {
+					t.Fatalf("grid width %d: %s", w, line)
+				}
+			}
+		}
+	}
+}

@@ -16,6 +16,11 @@ const (
 const softLeft, softRight = "\ue0b9", "\ue0bb"
 
 func (m *model) caps(bg, outer string) (string, string) {
+	// The dialog flattens background colors. Without the matching fill,
+	// cap glyphs would turn into bright brackets. Keep their cells instead.
+	if m.dimBackdrop {
+		return " ", " "
+	}
 	left, right := "", ""
 	if m.softCaps {
 		left, right = softLeft, softRight

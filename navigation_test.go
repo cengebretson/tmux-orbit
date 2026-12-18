@@ -28,20 +28,16 @@ func TestOrbitNavigation(t *testing.T) {
 	if m.selected().id != "%5" {
 		t.Fatal("Alt-4 changed selection")
 	}
-	for i, r := range m.list {
-		if r.section == reminders {
-			m.move(i)
-			break
+	for _, r := range m.list {
+		if r.id == "%7" && r.kind == leaf {
+			t.Fatal("external deadline ignored")
 		}
-	}
-	if m.selected().id != "%7" || !m.canManageMarker() || m.totals[reminders] != 2 {
-		t.Fatal("missing reminder")
 	}
 	actions := ""
 	for _, item := range m.choices() {
 		actions += item.title
 	}
-	if !strings.Contains(actions, "Resume") || strings.Contains(actions, "Snooze") {
+	if strings.Contains(actions, "Resume") || strings.Contains(actions, "Snooze") {
 		t.Fatal(actions)
 	}
 	press(m, tea.KeyPressMsg{Code: tea.KeyLeft})
@@ -50,7 +46,7 @@ func TestOrbitNavigation(t *testing.T) {
 	}
 	m.Update(snapshot{panes: queue()})
 	press(m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if m.selected().id != "%7" || m.jump != "" {
+	if m.selected().id != "%5" || m.jump != "" {
 		t.Fatal("Enter should expand")
 	}
 	press(m, tea.KeyPressMsg{Code: '2', Mod: tea.ModAlt})
@@ -130,19 +126,20 @@ func TestResponsiveActivityHeader(t *testing.T) {
 	}
 }
 
-func TestSnoozePaletteOnly(t *testing.T) {
+func TestNoReminderActions(t *testing.T) {
 	m := overviewFixture()
 	if strings.Contains(ansi.Strip(m.View().Content), "Snooze") {
 		t.Fatal("unexpected snooze hint or empty section")
 	}
-	press(m, ctrl('s'))
-	if m.prompt != nil || m.notice != "" {
-		t.Fatal("Ctrl-S opened snooze")
+	for _, key := range []rune{'s', 'o'} {
+		if cmd := press(m, ctrl(key)); cmd != nil || m.notice != "" || m.overlay != nil || m.busy || len(m.queued) > 0 {
+			t.Fatalf("Ctrl-%c triggered a request action", key)
+		}
 	}
 	press(m, ctrl('k'))
 	m.Update(tea.PasteMsg{Content: "snooze"})
-	if len(m.overlay.options) != 1 || m.overlay.options[0].key != "snooze" {
-		t.Fatal("missing palette action")
+	if len(m.overlay.options) != 0 {
+		t.Fatal("obsolete palette action")
 	}
 	if strings.Contains(ansi.Strip(m.View().Content), "Ctrl-S") {
 		t.Fatal("obsolete shortcut")

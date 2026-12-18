@@ -124,7 +124,7 @@ func TestInboxWorkingNavigation(t *testing.T) {
 		}
 	}
 	for _, k := range []tea.KeyPressMsg{ctrl('g'), ctrl('s'), ctrl('o')} {
-		if press(m, k) != nil || m.prompt != nil || m.notice != "" {
+		if press(m, k) != nil || m.notice != "" {
 			t.Fatal("worker marker action")
 		}
 	}
@@ -194,7 +194,11 @@ func TestFloatingPalette(t *testing.T) {
 	if !strings.Contains(ansi.Strip(m.View().Content), "Verify changes") {
 		t.Fatal("palette backdrop lost the selected task")
 	}
-	pointer := tea.MouseMotionMsg{X: 3 + box.x + 4, Y: m.bodyY() + box.y + box.start + 1}
+	second := box.start + 1
+	if d.headings(box) {
+		second++
+	}
+	pointer := tea.MouseMotionMsg{X: 3 + box.x + 4, Y: m.bodyY() + box.y + second}
 	m.Update(pointer)
 	if d.hover != 2 || d.index != 0 {
 		t.Fatal("hover changed the keyboard target")

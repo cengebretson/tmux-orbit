@@ -166,7 +166,7 @@ func TestSelectedCardOutline(t *testing.T) {
 		return lines
 	}
 	selected, normal := card(true), card(false)
-	if len(selected) != 4 || !strings.HasPrefix(selected[0], "╭─") || !strings.Contains(selected[0], "○ Idle") || !strings.HasPrefix(selected[1], "│ › one") || !strings.HasPrefix(normal[1], "│   one") || !strings.HasPrefix(selected[2], "╰─") || m.hitRow(3) != -1 || m.hitRow(4) != 1 {
+	if len(selected) != 5 || !strings.HasPrefix(selected[0], "╭─") || !strings.Contains(selected[0], "○ Idle") || !strings.HasPrefix(selected[1], "│ › one") || !strings.HasPrefix(normal[1], "│   one") || !strings.HasPrefix(selected[3], "╰─") || m.hitRow(3) != 0 || m.hitRow(4) != -1 || m.hitRow(5) != 1 {
 		t.Fatal(selected)
 	}
 	m.list[0].task = strings.Repeat("界", 60)
@@ -186,7 +186,7 @@ func TestWorkingSpinnerWidth(t *testing.T) {
 			t.Fatal(label)
 		}
 	}
-	m.icons = parseIcons("?\t!\tR\tD\tI\tS\tW\ton\t#{A/2:a,b}\t")
+	m.icons = parseIcons("?\t!\tR\tD\tI\tW\ton\t#{A/2:a,b}\t")
 	if m.workingGlyph() != "b" {
 		t.Fatal(m.icons)
 	}
@@ -201,4 +201,163 @@ func TestWorkingSpinnerWidth(t *testing.T) {
 		}
 	}
 
+}
+
+func TestAgentRuntimeTones(t *testing.T) {
+	m := newModel(false)
+	m.Update(tea.WindowSizeMsg{Width: 160, Height: 32})
+	m.Update(snapshot{panes: fixture()})
+	m.changeView(active)
+	m.now = time.Unix(10000, 0)
+	for _, tc := range []struct {
+		minute      int
+		stamp, tone string
+	}{
+		{9, "9m", muted}, {10, "10m", sapphire}, {29, "29m", sapphire}, {30, "30m", lavender}, {59, "59m", lavender}, {60, "1h", mauve},
+	} {
+		m.list[0].started = m.now.Unix() - int64(tc.minute*60)
+		p := m.selected().pane
+		_, stamp, _ := m.badge(p)
+		if stamp != tc.stamp || m.ageTone(p, muted) != tc.tone {
+			t.Fatal(tc, stamp)
+		}
+		rendered := m.render()
+		if strings.ContainsAny(ansi.Strip(rendered), "▂▄▆") {
+			t.Fatal("runtime blocks still visible")
+		}
+		pillTone := tc.tone
+		if tc.minute < 10 {
+			pillTone = blue
+		}
+		if !strings.Contains(rendered, paint(stamp+" ", pillTone, tint(blue), true)) || !strings.Contains(rendered, paint(" "+stamp+" ", tc.tone, mantle, false)) {
+			t.Fatal("missing runtime tint", tc)
+		}
+	}
+}
+
+func TestAgentCardGaps(t *testing.T) {
+	m := newModel(false)
+	m.changeView(active)
+	m.list = []row{
+		{kind: leaf, key: "a", pane: pane{task: "Short", agent: "Codex", claimed: true}},
+		{kind: leaf, key: "b", pane: pane{project: "Project", task: "Second line", running: true, agent: "Claude"}},
+		{kind: leaf, key: "c", pane: pane{task: "Short", agent: "Codex", claimed: true}},
+	}
+	for _, height := range []int{14, 22, 40} {
+		m.Update(tea.WindowSizeMsg{Width: 96, Height: height})
+		m.move(len(m.list) - 1)
+		slots := m.slots()
+		if len(slots) == 0 || slots[len(slots)-1].index != 2 {
+			t.Fatal("selection offscreen", height)
+		}
+		for _, s := range slots {
+			lines := m.card(m.list[s.index], m.leftWidth(), false, m.columns(m.leftWidth()))
+			if len(lines) != 5 || !strings.HasPrefix(ansi.Strip(lines[3]), "╰─") || strings.TrimSpace(ansi.Strip(lines[4])) != "" || m.hitRow(s.y+4) != -1 {
+				t.Fatal("card spacing", s)
+			}
+			for y := 0; y < 4; y++ {
+				if m.hitRow(s.y+y) != s.index {
+					t.Fatal("missed card", s, y)
+				}
+			}
+		}
+	}
+}
+
+func TestPopupFrame(t *testing.T) {
+	m := newModel(false)
+	m.w, m.h, m.plain = 100, 24, false
+	frame := func(tab int) []string {
+		m.tab = tab
+		body := make([]string, m.h-2)
+		for i := range body {
+			body[i] = strings.Repeat(" ", m.innerWidth())
+		}
+		return m.frameLines(body)
+	}
+	a, b := frame(workspace), frame(pulls)
+	for i, line := range a {
+		if lipgloss.Width(line) != m.w || ansi.Strip(line) != ansi.Strip(b[i]) {
+			t.Fatal("frame geometry", i)
+		}
+	}
+	if a[0] == b[0] || a[4] != b[4] {
+		t.Fatal("only the corners should follow the active tab")
+	}
+	m.plain = true
+	if frame(workspace)[0] != frame(pulls)[0] {
+		t.Fatal("plain frame should stay neutral")
+	}
+}
+
+func TestSquareMediumFrame(t *testing.T) {
+	m := newModel(false)
+	m.w, m.h = 100, 24
+	for _, tc := range []struct{ enabled, symbols, plain, square bool }{
+		{true, true, false, true},
+		{false, true, false, false},
+		{true, false, false, false},
+		{true, true, true, false},
+	} {
+		m.squareFrameEnabled, m.orbitSymbols, m.plain = tc.enabled, tc.symbols, tc.plain
+		body := make([]string, m.h-2)
+		for i := range body {
+			body[i] = strings.Repeat(" ", m.innerWidth())
+		}
+		lines := m.frameLines(body)
+		if len(lines) != m.h {
+			t.Fatal("frame height")
+		}
+		for i, line := range lines {
+			if lipgloss.Width(line) != m.w {
+				t.Fatalf("width at row %d", i)
+			}
+			raw := ansi.Strip(line)
+			if !tc.square {
+				if i == 0 && !strings.HasPrefix(raw, "╭─") {
+					t.Fatal("missing fallback")
+				}
+				continue
+			}
+			want := "\ufdd6" + strings.Repeat(" ", m.w-2) + "\ufdd7"
+			if i == 0 {
+				want = "\ufdd0" + strings.Repeat("\ufdd4", m.w-2) + "\ufdd1"
+			}
+			if i == m.h-1 {
+				want = "\ufdd2" + strings.Repeat("\ufdd5", m.w-2) + "\ufdd3"
+			}
+			if raw != want {
+				t.Fatalf("wrong frame glyphs on row %d", i)
+			}
+		}
+	}
+}
+
+func TestCardWindowNumber(t *testing.T) {
+	m := dashboard()
+	m.tab = active
+	m.orbitSymbols = true
+	r := row{pane: pane{agent: "Codex", index: "2", number: "7", wname: "orbit", sname: "tools", running: true, started: 900}, kind: leaf}
+	for _, tc := range []struct {
+		plain, current bool
+		index, want    string
+	}{
+		{false, true, "2", "\U000f51dc  orbit"},
+		{false, false, "2", "\U000f51d3  orbit"},
+		{true, false, "2", "2 orbit"},
+		{false, false, "12", "12 orbit"},
+	} {
+		m.plain, r.current, r.index = tc.plain, tc.current, tc.index
+		for _, session := range []string{"tools", strings.Repeat("界", 40)} {
+			r.sname = session
+			lines := m.card(r, 48, true, listColumns{})
+			footer := ansi.Strip(lines[3])
+			if strings.Contains(footer, m.symbol(sessionIcon)) == m.plain || strings.Contains(footer, m.symbol("󰉋")) {
+				t.Fatal("unexpected session icon", footer)
+			}
+			if lipgloss.Width(footer) != 48 || !strings.Contains(footer, tc.want) || !strings.Contains(footer, "1m") {
+				t.Fatal(footer)
+			}
+		}
+	}
 }

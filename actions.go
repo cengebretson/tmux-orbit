@@ -13,7 +13,10 @@ import (
 
 type choice struct{ key, title string }
 type dialog struct {
+	targets      []worktree
+	size         string
 	target       row
+	project      *pullRequest
 	members      map[string]ownershipID
 	key, input   string
 	all, options []choice
@@ -39,6 +42,12 @@ func (r row) actionTarget(key string) row {
 }
 
 func (r row) displayName() string {
+	if r.tree != nil {
+		return safe(first(r.tree.branch, r.tree.path))
+	}
+	if r.pr != nil {
+		return safe(r.key)
+	}
 	if r.key == "" {
 		return "Workspace"
 	}
@@ -74,6 +83,15 @@ func (d *dialog) current(r row, ps []pane) bool {
 
 // A refresh may move the cursor to a neighbor. A dialog never follows it.
 func (r row) sameTarget(other row) bool {
+	if r.cleanup != nil && (other.cleanup == nil || *r.cleanup != *other.cleanup) {
+		return false
+	}
+	if r.pr != nil && (other.pr == nil || r.pr.URL != other.pr.URL || r.pr.Jira.URL != other.pr.Jira.URL || r.pr.HeadOID != other.pr.HeadOID) {
+		return false
+	}
+	if r.tree != nil && (other.tree == nil || *r.tree != *other.tree || r.section != other.section) {
+		return false
+	}
 	if r.key != other.key || r.kind != other.kind || r.destination() != other.destination() || r.displayName() != other.displayName() {
 		return false
 	}
@@ -120,6 +138,15 @@ func (r row) createAction() string {
 }
 
 func (m *model) choices() []choice {
+	if m.tab == overview && m.selected().overviewItem() {
+		return m.overviewChoices(m.selected())
+	}
+	if m.treeView() {
+		return m.treeChoices()
+	}
+	if m.tab == pulls {
+		return m.pullChoices()
+	}
 	opts := m.targetChoices()
 	if backTarget(m.ps, m.previous) != "" {
 		opts = slices.Insert(opts, min(1, len(opts)), choice{"back", "Jump back"})
@@ -153,13 +180,10 @@ func (m *model) targetChoices() []choice {
 	if m.tab == overview && r.section == away {
 		return opts
 	}
+	opts = append(opts, m.projectActions(r)...)
 	if m.canManageMarker() && r.mark.id != "" {
 		opts = append(opts, choice{"ctrl+g", "Acknowledge"})
-		if r.mark.until == 0 {
-			opts = append(opts, choice{"snooze", "Snooze"})
-		} else {
-			opts = append(opts, choice{"ctrl+o", "Resume"})
-		}
+
 	}
 	opts = append(opts, choice{"new-session", "New session"}, choice{"new-window", "New window"})
 	if r.kind == leaf || r.single {
@@ -197,7 +221,7 @@ func (m *model) openAction(key string) {
 		return
 	}
 	r := m.selected()
-	if m.tab == overview && r.section == away && key != "ctrl+k" {
+	if m.tab == overview && (r.section == away || r.overviewItem()) && key != "ctrl+k" {
 		m.notice = "Select a live row to manage it"
 		return
 	}
@@ -211,6 +235,7 @@ func (m *model) openAction(key string) {
 	}
 	switch key {
 	case "ctrl+k":
+		d.project = m.panePull(r)
 		d.all = m.choices()
 		d.options = d.all
 		d.filter = textinput.New()
@@ -233,6 +258,12 @@ func (m *model) openAction(key string) {
 }
 func (d *dialog) title() string {
 	switch d.key {
+	case "tree-branch":
+		return "Delete local branch?"
+	case "tree-remove":
+		return "Remove worktree and keep branch?"
+	case "tree-delete":
+		return "Remove worktree AND local branch?"
 	case "ctrl+k":
 		return "Actions"
 	case "ctrl+r", "rename-pane":
@@ -282,6 +313,9 @@ func (m *model) dialogKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.overlay = nil
 		return m, nil
 	}
+	if d.key == "tree-bulk" {
+		return m, m.bulkKey(d, k)
+	}
 	if d.key == "ctrl+k" {
 		n := len(d.options)
 		if n == 0 && (k == "enter" || k == "up" || k == "down" || k == "tab" || k == "shift+tab") {
@@ -295,7 +329,22 @@ func (m *model) dialogKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		case "enter":
 			m.overlay = nil
 			key := d.options[d.index].key
+			if strings.HasPrefix(key, "tree-") {
+				return m, m.treeAction(key)
+			}
+			if strings.HasPrefix(key, "pr-") {
+				if m.tab != pulls && d.project != nil {
+					p := m.panePull(m.selected())
+					if p == nil || p.Number != d.project.Number || p.Repository != d.project.Repository || p.headCheckout() != d.project.headCheckout() || p.URL != d.project.URL || p.Jira.URL != d.project.Jira.URL {
+						m.notice = "Project changed · reopen actions"
+						return m, nil
+					}
+				}
+				return m, m.pullAction(key)
+			}
 			switch key {
+			case "review-trees", "review-branches":
+				return m, m.openCandidates(key == "review-branches")
 			case "back":
 				return m.Update(tea.KeyPressMsg{Code: tea.KeyF5})
 			case "favorite", "copy-path", "copy-branch", "copy-ticket":
@@ -306,8 +355,8 @@ func (m *model) dialogKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m.Update(tea.KeyPressMsg{Code: 'p', Mod: tea.ModCtrl})
 			case "ctrl+y":
 				return m.Update(tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl})
-			case "ctrl+o", "ctrl+g", "snooze":
-				return m, m.act(key)
+			case "ctrl+g":
+				return m, m.acknowledge()
 			default:
 				m.openAction(key)
 			}
@@ -356,6 +405,16 @@ func (m *model) dialogKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.overlay = nil
+	if treeRemoval(d.key) {
+		if !m.treeView() || m.err != nil || m.trees.loading || !d.current(m.selected(), m.ps) || d.target.tree == nil || d.target.section != readyGroup || !d.treeFits(m.innerWidth(), m.bodyHeight()) {
+			m.notice = "Cleanup cancelled · check target or enlarge panel"
+			return m, nil
+		}
+		target := *d.target.tree
+		m.busy = true
+		m.epoch++
+		return m, func() tea.Msg { return removeTree(target, d.key == "tree-delete") }
+	}
 	m.busy = true
 	m.epoch++
 	tab, query := m.tab, m.cur().input.Value()

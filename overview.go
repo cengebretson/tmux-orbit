@@ -16,15 +16,15 @@ const (
 	pinnedAgents
 	inProgress
 	away
-	reminders
 	completed
+	housekeeping
 	idlePanes
 	sessions
 	sectionCount
 )
 
 var sections = []struct{ name, accent string }{
-	{"Needs attention", peach}, {"Pinned", lavender}, {"Working now", sapphire}, {"Since you were away", sapphire}, {"Snoozed", mauve}, {"Recently completed", green}, {"Idle panes", muted}, {"Sessions & projects", lavender},
+	{"Needs attention", peach}, {"Pinned", lavender}, {"Working now", sapphire}, {"Since you were away", sapphire}, {"Recently completed", green}, {"Housekeeping", accents[pulls]}, {"Idle panes", muted}, {"Sessions & projects", lavender},
 }
 
 func completionTime(p pane) int64 {
@@ -32,6 +32,36 @@ func completionTime(p pane) int64 {
 		return p.mark.updated
 	}
 	return p.clear.at
+}
+
+// Clearing a marker later must not restart its lifetime in Overview.
+func (p pane) completionEvent() event {
+	at, reason := completionTime(p), p.completionReason()
+	for _, e := range p.events {
+		if e.kind != "done" || e.change == "" {
+			continue
+		}
+		if e.reason == reason && (e.at == at || p.state == "" && e.at <= at) {
+			return e
+		}
+		break
+	}
+	return event{at: at, kind: "done", reason: reason}
+}
+
+func completionExpired(now, at int64, reason string) bool {
+	lifetime := 12 * time.Hour
+	if reason == "command_finished" {
+		lifetime = time.Hour
+	}
+	return at > 0 && now-at >= int64(lifetime/time.Second)
+}
+
+func (p pane) completionReason() string {
+	if p.state == "done" {
+		return p.mark.reason
+	}
+	return p.clear.reason
 }
 
 // Keep each pane in one section. Filter before deduplicating so a search
@@ -90,10 +120,6 @@ func overviewRows(ps []pane, matches func(pane) bool, paneSearch bool) []row {
 			out = append(out, r)
 		}
 	}
-	for _, r := range inboxRows(filtered, snoozed) {
-		r.section = reminders
-		out = append(out, r)
-	}
 	for _, r := range inboxRows(filtered, recent) {
 		if !pinned[r.id] && !paneSearch && r.clear.state == "done" && r.state == "" && !r.running && r.mark.until == 0 {
 			r.section = completed
@@ -118,13 +144,63 @@ func overviewRows(ps []pane, matches func(pane) bool, paneSearch bool) []row {
 func (m *model) overviewHeading(i, w int) string {
 	s := sections[m.list[i].section]
 	r := m.list[i]
+	if m.pr.provider != "" {
+		switch r.section {
+		case attention:
+			s.name = "Needs you"
+		case inProgress:
+			s.name = "In progress"
+		case completed:
+			s.name = "Completed & ready"
+		}
+	}
 	arrow := m.disclosure(r.folded)
 	if r.folded && i == m.cur().index {
 		label := fmt.Sprintf(" %s %s  %d   ·   Enter to expand", arrow, s.name, m.totals[r.section])
 		return m.roundedRow(fill(paint(label, s.accent, surface, true), w-2, surface), surface, mantle)
 	}
+	if m.pr.provider != "" && w >= 36 {
+		label := paint(" "+arrow+" "+s.name+"  ", s.accent, mantle, true)
+		if r.section != housekeeping {
+			label += m.pill(fmt.Sprint(m.totals[r.section]), s.accent, surface, mantle)
+		}
+		return fill(label+paint("  "+strings.Repeat("─", max(0, w-l.Width(label)-4)), edge, mantle, false), w, mantle)
+	}
 	label := fmt.Sprintf(" %s %s  %d  ", arrow, s.name, m.totals[r.section])
 	return fill(paint(label, s.accent, mantle, true)+paint(strings.Repeat("─", max(0, w-l.Width(label)-2)), edge, mantle, false), w, mantle)
+}
+
+// A clear receipt stores the reason but no historical task snapshot.
+// Keep specific outcomes. For generic events show the pane's current context.
+func completionContext(p pane) string {
+	reason := p.completionReason()
+	project := projectName(p.project)
+	title := strings.TrimSpace(readable(reason))
+	if p.state == "" && p.started > p.clear.at {
+		// A later turn may have replaced the task and project.
+		return first(title, "Done")
+	}
+	switch strings.ToLower(title) {
+	case "", "done", "task completed", "response ready", "command finished":
+		title = first(p.task, project, p.label, title, "Done")
+	}
+	if key := ticketKey.FindString(project); key != "" && !strings.Contains(title, key) {
+		title = key + " · " + title
+	}
+	return title
+}
+
+func (m *model) completionWindow(p pane, multi bool, width int) string {
+	if multi {
+		return m.previewLocation(p, width)
+	}
+	prefix := p.index + " "
+	if p.index == "" {
+		prefix = ""
+	} else if digit := m.windowDigit(p.index, p.current); digit != "" {
+		prefix = digit + "  "
+	}
+	return prefix + first(p.wname, p.sname, p.agent)
 }
 
 func (m *model) overviewLine(r row, w int, on bool, cols listColumns) string {
@@ -137,6 +213,9 @@ func (m *model) overviewLine(r row, w int, on bool, cols listColumns) string {
 	} else if r.key == m.hoverKey {
 		bg = tint(blue)
 	}
+	if r.overviewItem() {
+		return m.overviewItemLine(r, w, on, bg)
+	}
 	tone := sections[r.section].accent
 	name := m.identity(r.pane)
 	context := first(r.task, projectName(r.project), r.activity)
@@ -144,35 +223,53 @@ func (m *model) overviewLine(r row, w int, on bool, cols listColumns) string {
 	switch r.section {
 	case pinnedAgents:
 		tone = hue(r.pane)
-	case reminders:
-		context = first(r.requestReason(), context)
 	case attention:
 		tone = hue(r.pane)
 		context = first(r.requestReason(), context)
 	case completed:
 		status, _, _ = m.badge(pane{state: "done"})
 		age = m.elapsed(completionTime(r.pane))
-		if r.state == "" {
-			context = first(readable(r.clear.reason), r.wname)
-		}
+		name = m.completionWindow(r.pane, cols.multiSession, cols.completion)
+		context = completionContext(r.pane)
 	case sessions:
 		name = m.identityTitle(r)
 		context = r.summary
 		status, age = quantity(r.count, "window"), ""
 	}
-	if r.kind == leaf {
+	if r.kind == leaf && r.section != completed {
 		if context == r.wname {
 			context = ""
 		}
-		if !m.compact && context != "" {
+		if m.pr.provider != "" && !m.compact && w >= 48 {
+			if key, slug, ok := strings.Cut(projectName(r.project), " · "); ok && ticketKey.MatchString(key) {
+				name = m.icon("󰚩") + key
+				if r.agent == "Claude" {
+					name = m.icon("✳") + key
+				}
+				if r.section == inProgress {
+					status = first(r.agent, status)
+				}
+				if context == projectName(r.project) {
+					context = slug
+				}
+			}
+			context = first(context, r.location())
+		} else if !m.compact && context != "" {
 			context = padded(r.location(), cols.location) + "  " + context
 		} else {
 			context = r.location()
 		}
 	}
+	if r.kind == leaf && r.summary != "" {
+		context = r.summary + "  ·  " + context
+	}
 	timing := status
 	if r.kind == leaf {
-		name = padded(name, cols.agent)
+		if r.section == completed {
+			name = padded(name, cols.completion)
+		} else {
+			name = padded(name, cols.agent)
+		}
 		timing = cols.timing(status, age, w)
 	}
 	right := m.timing(r.pane, timing, age, tone, bg, true)
@@ -181,15 +278,22 @@ func (m *model) overviewLine(r row, w int, on bool, cols listColumns) string {
 	}
 	query := m.rowSearch(r.pane)
 	nameField := byte('@')
-	if r.kind == session {
+	if r.kind == session || r.section == completed {
 		nameField = '/'
+	}
+	if r.section == completed && w >= 52 {
+		context = m.agentIcon(r.pane) + context
 	}
 	left := query.highlight(" "+name, text, bg, on, nameField)
 	if m.compact && r.kind == session {
 		context = ""
 	}
 	if context != "" {
-		left += query.highlight("   "+context, muted, bg, false, '/')
+		if r.section == completed {
+			left += query.highlight("  "+context, text, bg, on)
+		} else {
+			left += query.highlight("   "+context, muted, bg, false, '/')
+		}
 	}
 	return m.roundedRow(pair(left, right, w-2, bg), bg, mantle)
 }

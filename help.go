@@ -58,8 +58,6 @@ var helpGroups = []helpGroup{
 	{"Requests", peach, [][2]string{
 		{"Ctrl-G", "Acknowledge request"},
 		{"Ctrl-Z", "Undo recent acknowledgement"},
-		{"Ctrl-K", "Choose Snooze on a pending request"},
-		{"Ctrl-O", "Resume a reminder"},
 		{"Esc", "Go back or close Orbit"},
 		{"Ctrl-C", "Quit Orbit"},
 	}},
@@ -115,6 +113,31 @@ func (m *model) helpLines(w int) []string {
 			{"Esc", "Go back or close Orbit"},
 			{"Ctrl-C", "Quit Orbit"},
 			{"Optional", "Install tmux-attention for agent views and history."},
+		}})
+	}
+	if m.tab == overview && m.pr.provider != "" {
+		groups = append(groups, helpGroup{"Smart Overview", accents[pulls], [][2]string{
+			{"Enter", "Open PR or review cleanup candidates"},
+			{"Ctrl-K", "Actions for the selected item"},
+			{"Space", "Expand details with empty search"},
+		}})
+	}
+	if m.pr.provider != "" {
+		groups = append(groups, helpGroup{"Pull requests", accents[pulls], [][2]string{
+			{"Alt-7", "My open pull requests"},
+			{"F4", "PRs / Worktrees / Branches"},
+			{"Ctrl-K", "Select for cleanup · Space marks"},
+			{"Ctrl-A", "Mark all safe in cleanup mode"},
+			{"Left / Right", "Fold / expand list groups"},
+			{"Filter", "#safe #merged #dirty #ignored"},
+			{"Filter", "#unpushed #orphan #active #stale"},
+			{"Enter", "Jump to matching pane or open PR"},
+			{"Ctrl-O / F8", "Open PR / refresh list"},
+			{"F9", "Open linked Jira issue"},
+			{"Ctrl-F / Esc", "Expand PR details / return"},
+			{"Ctrl-K", "Copy link or filtered report"},
+			{"Search", "#conflict #threads #failing #pending #cancelled"},
+			{"Exclude", "!#draft or !word"},
 		}})
 	}
 	if m.widgets.enabled && !m.standalone {

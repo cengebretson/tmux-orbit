@@ -84,16 +84,13 @@ func TestPaletteLayout(t *testing.T) {
 }
 
 func TestSmartRename(t *testing.T) {
-	for _, tab := range []int{overview, pending, active, recent, snoozed, workspace} {
+	for _, tab := range []int{overview, pending, active, recent, workspace} {
 		m := newModel(false)
 		m.tab = tab
 		p := fixture()[1]
 		p.panes = 1
 		p.mark = marker{id: "req", updated: 1}
 		p.state = "input"
-		if tab == snoozed {
-			p.mark.until = 10000
-		}
 		if tab == recent {
 			p.state = ""
 			p.mark = marker{}

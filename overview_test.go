@@ -29,8 +29,8 @@ func overviewFixture() *model {
 	done.clear = receipt{9670, "done", "response_ready"}
 	done.events = nil
 	done.window = "@3"
-	m.Update(snapshot{panes: append(ps, done)})
 	m.now = time.Unix(10000, 0)
+	m.Update(snapshot{panes: append(ps, done)})
 	return m
 }
 
@@ -118,5 +118,45 @@ func TestOverviewManyRequests(t *testing.T) {
 		if slots[0].index > i || slots[len(slots)-1].index < i {
 			t.Fatal("scroll", i)
 		}
+	}
+}
+
+func TestCompletedPaneContext(t *testing.T) {
+	p := pane{agent: "Codex", index: "2", wname: "editor", project: "APP-23 · fix-search", task: "Verify search filters", clear: receipt{100, "done", "response_ready"}}
+	m := smartFixture()
+	r := row{pane: p, kind: leaf, section: completed, key: "sample"}
+	m.list = []row{r}
+	for _, plain := range []bool{false, true} {
+		m.plain, m.orbitSymbols = plain, true
+		for _, width := range []int{32, 46, 84} {
+			line := m.overviewLine(r, width, true, m.columns(width))
+			if l.Width(line) != width {
+				t.Fatal(width, l.Width(line))
+			}
+			if width == 84 {
+				s := ansi.Strip(line)
+				if !strings.Contains(s, "editor") || !strings.Contains(s, "APP-23 · Verify search filters") || strings.Contains(s, "Response ready") {
+					t.Fatal(s)
+				}
+				t.Log(s)
+			}
+		}
+	}
+	p.clear.reason = "Fixed three regressions"
+	if got := completionContext(p); got != "APP-23 · Fixed three regressions" {
+		t.Fatal(got)
+	}
+	p.clear.reason = "response_ready"
+	p.started = 101
+	if got := completionContext(p); got != "Response ready" {
+		t.Fatal("newer task leaked", got)
+	}
+	p.state = "done"
+	p.mark.reason = "task_complete"
+	if got := completionContext(p); got != "APP-23 · Verify search filters" {
+		t.Fatal(got)
+	}
+	if got := completionContext(pane{clear: receipt{100, "done", "command_finished"}}); got != "Command finished" {
+		t.Fatal(got)
 	}
 }

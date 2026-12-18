@@ -49,10 +49,26 @@ func (m *model) addRecap() {
 	if len(m.recap) == 0 || m.cur().input.Value() != "" {
 		return
 	}
+	// Prefer the actionable pane row over a second copy of the same event.
+	completedEvents := map[string]string{}
+	for _, r := range m.list {
+		if r.section == completed && r.kind == leaf && r.pr == nil {
+			completedEvents[r.id] = r.completionEvent().change
+		}
+	}
 	var visible []row
 	for _, r := range m.recap {
 		for _, p := range m.ps {
 			if p.target() == r.target() && p.ownership == r.ownership {
+				if r.history.kind == "done" {
+					if completionExpired(m.now.Unix(), r.history.at, r.history.reason) {
+						break
+					}
+					// A later completion in the same pane has a different fingerprint.
+					if r.history.change != "" && completedEvents[p.id] == r.history.change {
+						break
+					}
+				}
 				r.pane = p
 				visible = append(visible, r)
 				break

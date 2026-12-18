@@ -9,7 +9,7 @@ import (
 
 func stageSelected(m *model) {
 	r := m.selected()
-	m.stageAck(action{r.id, r.mark.id, "ack", r.mark.until})
+	m.stageAck(action{r.id, r.mark.id, r.mark.until})
 }
 
 func TestQueueAdvanceUndo(t *testing.T) {
@@ -47,12 +47,13 @@ func TestQueueAdvanceUndo(t *testing.T) {
 	if m.selected().id != "%5" {
 		t.Fatal("skipped remaining requests")
 	}
-	m.changeView(snoozed)
+	m.changeView(overview)
+	m.move(0)
 	stageSelected(m)
 	m.changeView(active)
 	press(m, ctrl('z'))
-	if m.tab != snoozed || m.selected().id != "%7" {
-		t.Fatal("lost snoozed target")
+	if m.tab != overview || m.selected().id != "%5" {
+		t.Fatal("lost overview target")
 	}
 }
 

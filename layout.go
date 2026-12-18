@@ -11,8 +11,8 @@ import (
 	l "charm.land/lipgloss/v2"
 )
 
-var accents = [tabCount]string{"#b4befe", peach, blue, mauve, green, sapphire}
-var symbols = [tabCount]string{"󰆍", "󱐋", "󰚩", "󰒲", "󰋚", "󰕮"}
+var accents = [tabCount]string{"#b4befe", peach, blue, green, sapphire, "#94e2d5"}
+var symbols = [tabCount]string{"󰆍", "󱐋", "󰚩", "󰋚", "󰕮", ""}
 
 type pulse time.Time
 
@@ -41,7 +41,19 @@ func (m *model) tabsY() int {
 	return 2
 }
 
+func (m *model) pullNavGap() int {
+	if m.tab == pulls && m.h >= 22 {
+		return 1
+	}
+	return 0
+}
+
+func (m *model) pullNavY() int { return m.searchY() + 1 + m.pullNavGap() }
+
 func (m *model) bodyY() int {
+	if m.tab == pulls {
+		return m.pullNavY() + 1 + m.pullNavGap()
+	}
 	if !m.framed() || m.h >= 26 {
 		return m.searchY() + 2
 	}
@@ -85,14 +97,14 @@ type listLayout struct {
 
 func (m *model) listLayout() listLayout {
 	l := listLayout{cards: m.cardCount(), height: m.rowHeight(), limit: m.bodyHeight()}
-	if m.tab == overview {
+	if m.tab == overview || m.tab == pulls {
 		l.grouped = m.list
 	}
 	return l
 }
 
 func (l listLayout) span(i int) int {
-	if i >= l.cards {
+	if i >= l.cards || len(l.grouped) > 0 && l.grouped[i].folded {
 		return 1
 	}
 	return l.height
@@ -145,8 +157,15 @@ func (m *model) slots() []listSlot {
 }
 
 func (m *model) rowHeight() int {
-	if m.tab == recent || m.tab == overview || m.compact || m.tab == workspace || m.w < 80 || m.h < 14 {
+	if m.tab == pulls && !m.compact && m.bodyHeight() >= 5 {
+		return 2
+	}
+	if m.tab == pulls || m.tab == recent || m.tab == overview || m.compact || m.tab == workspace || m.w < 80 || m.h < 14 {
 		return 1
+	}
+	// Keep agent titles, notes and borders aligned as items come and go.
+	if m.tab == active {
+		return 5
 	}
 	h := m.bodyHeight()
 	if m.framed() && h >= 6*max(1, m.cardCount()) {
@@ -165,14 +184,18 @@ func (m *model) icon(glyph string) string {
 	return m.symbol(glyph) + "  "
 }
 
-func (m *model) identity(p pane) string {
+func (m *model) agentIcon(p pane) string {
 	switch p.agent {
 	case "Codex":
-		return m.icon("󰚩") + p.agent
+		return m.icon("󰚩")
 	case "Claude":
-		return m.symbol("✳") + "  " + p.agent
+		return m.icon("✳")
 	}
-	return m.icon("󰆍") + p.agent
+	return m.icon("󰆍")
+}
+
+func (m *model) identity(p pane) string {
+	return m.agentIcon(p) + p.agent
 }
 
 func (m *model) pulsing(p pane) bool {
@@ -212,25 +235,9 @@ func (m *model) badge(p pane) (string, string, string) {
 		if m.plain {
 			glyph = "◉"
 		}
-	case "Snoozed":
-		glyph = m.icons.snoozed
-		if m.plain {
-			glyph = "◷"
-		}
-		return m.symbol(glyph) + " Snoozed", "Until " + wakeTime(p.mark.until), mauve
+
 	}
 	stamp := m.elapsed(at)
-	if p.status() == "Working" && at > 0 && m.leftWidth() >= 64 && !m.plain {
-		mins := (m.now.Unix() - at) / 60
-		switch {
-		case mins >= 60:
-			stamp = "▂▄▆ " + stamp
-		case mins >= 30:
-			stamp = "▂▄  " + stamp
-		case mins >= 10:
-			stamp = "▂   " + stamp
-		}
-	}
 	tone := hue(p)
 	if p.state == "input" && m.pulsing(p) {
 		tone = "#ffe3c9"
@@ -272,11 +279,22 @@ func (m *model) banner(w int, counts [tabCount]int, working, idle int) []string 
 	logo := paint(m.symbol("◉")+" ORBIT", mauve, mantle, true)
 	nav, _ := m.navigation(w, counts)
 	search := m.searchBar(w)
-	if !m.framed() {
-		bottom := paint(strings.Repeat("─", w), edge, mantle, false)
-		return []string{fill(logo+paint("  ", text, mantle, false)+nav, w, mantle), search, bottom}
-	}
 	blank := fill("", w, mantle)
+	bottom := blank
+	if m.tab == pulls {
+		bottom, _ = m.pullNavigation(w)
+	} else if !m.framed() {
+		bottom = paint(strings.Repeat("─", w), edge, mantle, false)
+	}
+	var below []string
+	if m.pullNavGap() > 0 {
+		below = []string{blank, bottom, blank}
+	} else if m.bodyY() > m.searchY()+1 {
+		below = []string{bottom}
+	}
+	if !m.framed() {
+		return append([]string{fill(logo+paint("  ", text, mantle, false)+nav, w, mantle), search}, below...)
+	}
 	stats, _ := m.counters(w, working, counts[pending], idle)
 	var lines []string
 	if m.tabsY() != 1 {
@@ -292,10 +310,7 @@ func (m *model) banner(w int, counts [tabCount]int, working, idle int) []string 
 	}
 	nav = pair(nav, stats, w, mantle)
 	lines = append(lines, fill(nav, w, mantle), blank, search)
-	if m.bodyY() > m.searchY()+1 {
-		lines = append(lines, blank)
-	}
-	return lines
+	return append(lines, below...)
 }
 
 func (m *model) finish(lines []string, hints string) string {
@@ -303,7 +318,7 @@ func (m *model) finish(lines []string, hints string) string {
 	footer := ""
 	for _, item := range strings.Split(strings.TrimSpace(hints), "  ") {
 		key, name, ok := strings.Cut(strings.TrimSpace(item), " ")
-		if !ok || m.notice != "" || m.busy || m.err != nil || m.prompt != nil || m.help {
+		if !ok || m.notice != "" || m.busy || m.err != nil || m.help {
 			footer = paint(hints, green, mantle, false)
 			break
 		}
@@ -318,19 +333,78 @@ func (m *model) finish(lines []string, hints string) string {
 	}
 	lines = append(lines, paint(strings.Repeat("─", w), edge, mantle, false), fill(footer, w, mantle))
 	if m.framed() {
-		left, right := paint("│  ", edge, mantle, false), paint("  │", edge, mantle, false)
-		for i := range lines {
-			lines[i] = left + lines[i] + right
-		}
-		rule := strings.Repeat("─", m.w-2)
-		lines = append([]string{paint("╭"+rule+"╮", edge, mantle, false)}, lines...)
-		lines = append(lines, paint("╰"+rule+"╯", edge, mantle, false))
+		lines = m.frameLines(lines)
 	}
 	return strings.Join(lines, "\n")
 }
 
+func (m *model) frameLines(lines []string) []string {
+	if m.squareFrameEnabled && m.orbitSymbols && !m.plain {
+		return m.squareFrame(lines)
+	}
+	// Use terminal-drawn strokes so tall cells still meet at every join.
+	// The corner tint spans twice as many columns as rows.
+	rail := widgetBlend(mantle, edge, 0.72)
+	corner := widgetBlend(edge, accents[m.tab], 0.32)
+	if m.plain {
+		rail, corner = edge, edge
+	}
+	shades := [4]string{corner, widgetBlend(corner, rail, .24), widgetBlend(corner, rail, .55), widgetBlend(corner, rail, .83)}
+	var left, right [3]string
+	for i, tone := range []string{shades[1], shades[3], rail} {
+		left[i], right[i] = paint("│  ", tone, mantle, false), paint("  │", tone, mantle, false)
+	}
+	for i := range lines {
+		j := min(i, len(lines)-1-i, 2)
+		lines[i] = left[j] + lines[i] + right[j]
+	}
+	rule := paint(strings.Repeat("─", m.w-2*len(shades)), rail, mantle, false)
+	for i := len(shades) - 1; i > 0; i-- {
+		segment := paint("─", shades[i], mantle, false)
+		rule = segment + rule + segment
+	}
+	frame := func(a, b string) string {
+		return paint(a, corner, mantle, false) + rule + paint(b, corner, mantle, false)
+	}
+	lines = append([]string{frame("╭", "╮")}, lines...)
+	lines = append(lines, frame("╰", "╯"))
+	return lines
+}
+
+// Fade the corner highlight over nine columns or three tall rows.
+// The optional font supplies edge-aligned strokes, including the corners.
+func (m *model) squareFrame(lines []string) []string {
+	const rail = "#474e6c"
+	const reach = 9
+	tint := func(d float64) string {
+		u := max(0, min(1, (d-1)/(reach-1)))
+		return widgetBlend("#83bafa", rail, u*u*(3-2*u))
+	}
+	var left, right [4]string
+	for i := range left {
+		tone := tint(2.5 + 3*float64(i))
+		left[i] = paint("\ufdd6  ", tone, mantle, false)
+		right[i] = paint("  \ufdd7", tone, mantle, false)
+	}
+	for i, line := range lines {
+		j := min(i, len(lines)-1-i, len(left)-1)
+		lines[i] = left[j] + line + right[j]
+	}
+	rule := func(a, stroke, b string) string {
+		row := paint(strings.Repeat(stroke, m.w-2*reach), rail, mantle, false)
+		for i := reach - 1; i > 0; i-- {
+			segment := paint(stroke, tint(float64(i)), mantle, false)
+			row = segment + row + segment
+		}
+		return paint(a, tint(0), mantle, false) + row + paint(b, tint(0), mantle, false)
+	}
+	lines = append([]string{rule("\ufdd0", "\ufdd4", "\ufdd1")}, lines...)
+	return append(lines, rule("\ufdd2", "\ufdd5", "\ufdd3"))
+}
+
 func (m *model) navigation(w int, counts [tabCount]int) (string, []tabHit) {
-	if m.standalone {
+	order := m.navTabs()
+	if m.standalone && m.pr.provider == "" {
 		title := paint("Workspace", lavender, mantle, true)
 		if m.tabsY() == 1 {
 			title = m.wordmark(0, 0) + paint("  │  ", edge, mantle, false) + title
@@ -343,10 +417,10 @@ func (m *model) navigation(w int, counts [tabCount]int) (string, []tabHit) {
 	}
 	var pills []string
 	selected := m.tab
-	if selected == pending || selected == snoozed {
+	if selected == pending {
 		selected = overview
 	}
-	for _, i := range navigationTabs {
+	for _, i := range order {
 		name, count := tabs[i], ""
 		if i != workspace && i != overview && counts[i] > 0 {
 			count = fmt.Sprintf(" %d", counts[i])
@@ -407,7 +481,7 @@ func (m *model) navigation(w int, counts [tabCount]int) (string, []tabHit) {
 		x = l.Width("◉ ORBIT  ")
 	}
 	if !m.framed() && l.Width(nav)+x > w {
-		for i, t := range navigationTabs {
+		for i, t := range order {
 			if t == selected {
 				return pills[i] + paint("   Tab ›", muted, mantle, false), nil
 			}
@@ -416,7 +490,7 @@ func (m *model) navigation(w int, counts [tabCount]int) (string, []tabHit) {
 	var hits []tabHit
 	for i, p := range pills {
 		end := x + l.Width(p)
-		hits = append(hits, tabHit{navigationTabs[i], x, end})
+		hits = append(hits, tabHit{order[i], x, end})
 		x = end + gap
 	}
 	return nav, hits

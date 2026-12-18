@@ -28,7 +28,7 @@ func TestContextualChoices(t *testing.T) {
 			}
 		}
 	}
-	check([]string{"Acknowledge", "Snooze", "View terminal", "Copy branch", "Hide preview"}, []string{"Resume", "Detach all clients"})
+	check([]string{"Acknowledge", "View terminal", "Copy branch", "Hide preview"}, []string{"Snooze", "Resume", "Detach all clients"})
 	m.list[0].mark.id = ""
 	check(nil, []string{"Acknowledge", "Snooze"})
 	m.changeView(workspace)
@@ -117,6 +117,47 @@ func TestPaletteCompactSelection(t *testing.T) {
 					t.Fatal("selection hidden", width, height, item)
 				}
 			}
+		}
+	}
+}
+
+func TestDialogBackdropCaps(t *testing.T) {
+	for _, soft := range []bool{false, true} {
+		m := smartFixture()
+		m.plain, m.softCaps = false, soft
+		m.Update(tea.WindowSizeMsg{Width: 180, Height: 42})
+		left, right := m.caps(surface, mantle)
+		left, right = ansi.Strip(left), ansi.Strip(right)
+		body := func() []string {
+			lines := strings.Split(ansi.Strip(m.render()), "\n")
+			return lines[m.bodyY() : m.bodyY()+m.bodyHeight()]
+		}
+		before := body()
+		if !strings.Contains(strings.Join(before, ""), left) {
+			t.Fatal("fixture has no pills")
+		}
+		press(m, ctrl('k'))
+		box := m.overlay.bounds(m.innerWidth(), m.bodyHeight())
+		var foreground bool
+		for i, s := range body() {
+			if l.Width(s) != l.Width(before[i]) {
+				t.Fatal("backdrop shifted", i)
+			}
+			if i >= box.y && i < box.y+box.height {
+				start := box.x + 3
+				foreground = foreground || strings.Contains(ansi.Cut(s, start, start+box.width), left)
+				s = ansi.Cut(s, 0, start) + ansi.Cut(s, start+box.width, m.w)
+			}
+			if strings.ContainsAny(s, left+right) {
+				t.Fatalf("stray caps %q", s)
+			}
+		}
+		if !foreground {
+			t.Fatal("palette lost its caps")
+		}
+		press(m, tea.KeyPressMsg{Code: tea.KeyEsc})
+		if !strings.Contains(strings.Join(body(), ""), left) {
+			t.Fatal("caps not restored")
 		}
 	}
 }

@@ -16,9 +16,9 @@ var placeholders = [tabCount]string{
 	"Search sessions, windows and panes…",
 	"Search requests and tasks…",
 	"Search agents and projects…",
-	"Search reminders…",
 	"Search history…",
 	"Search everything…",
+	"Search PRs, branches, labels…",
 }
 
 type qualifier struct {
@@ -125,7 +125,7 @@ func (q searchQuery) matches(p pane, past *event) bool {
 }
 
 func (m *model) searchFocused() bool {
-	return !m.blurred && !m.busy && !m.help && m.overlay == nil && m.prompt == nil
+	return !m.blurred && !m.busy && !m.help && m.overlay == nil
 }
 func (m *model) searchY() int {
 	if m.framed() {
@@ -176,6 +176,9 @@ func filterColor(prefix byte) string {
 
 // Offer only complete, searchable tokens.
 func (m *model) filterSuggestions() []string {
+	if m.tab == pulls {
+		return nil
+	}
 	in := m.cur().input
 	q := in.Value()
 	start := strings.LastIndexByte(q, ' ') + 1
@@ -206,7 +209,7 @@ func (m *model) filterSuggestions() []string {
 		if !prior.matches(p, nil) || prefix != '/' && !p.hasAgentState() {
 			continue
 		}
-		if m.tab == active || m.tab == pending || m.tab == snoozed {
+		if m.tab == active || m.tab == pending {
 			if len(rows([]pane{p}, m.tab, "", nil)) == 0 {
 				continue
 			}
@@ -265,6 +268,18 @@ func (m *model) searchField(w int) searchField {
 		}
 	}
 	results := quantity(total, "result")
+	if m.tab == overview && m.pr.provider != "" && w >= 78 {
+		switch {
+		case m.pr.warning != "":
+			results = "PR data unavailable · " + results
+		case m.trees.warning != "":
+			results = "Cleanup incomplete · " + results
+		case m.pr.loading:
+			results = "Loading PRs… · " + results
+		case m.trees.loading:
+			results = "Scanning… · " + results
+		}
+	}
 	if m.tab == recent {
 		results = fmt.Sprintf("F4 %dh · %d", historyHours[m.historyRange], total)
 	} else if m.tab == pending && w >= 64 {
@@ -282,12 +297,31 @@ func (m *model) searchField(w int) searchField {
 	} else if w < 48 {
 		results = fmt.Sprint(len(m.list))
 	}
+	if m.tab == pulls {
+		results = m.pullStatus()
+		if m.treeView() {
+			results = m.trees.warning
+			if m.trees.loading {
+				results = "Scanning…"
+			}
+		}
+		results = ansi.Truncate(results, max(6, w-32), "…")
+	}
 	f.tail = paint("  "+results+"  ", muted, surface, false)
 	hints := ""
 	if len(value) == 0 && w >= 96 && m.searchFocused() {
 		hints = "/session   >actions  "
 		if !m.standalone {
 			hints = "@agent   #state   " + hints
+		}
+	}
+	if m.tab == pulls {
+		hints = ""
+		if w >= 130 && len(value) == 0 {
+			hints = "#failing   #threads   #approved  "
+			if m.treeView() {
+				hints = "#safe  #dirty  #ignored  #merged  "
+			}
 		}
 	}
 	if len(options) > 0 {
@@ -359,7 +393,11 @@ func (m *model) searchBar(w int) string {
 	}
 	body += paint(f.suffix, muted, surface, false)
 	if f.query == "" {
-		body = paint(placeholders[m.tab], muted, surface, false)
+		placeholder := placeholders[m.tab]
+		if m.treeView() {
+			placeholder = "Search " + strings.ToLower(m.treeName()) + "…"
+		}
+		body = paint(placeholder, muted, surface, false)
 	}
 	inner := paint(f.prefix, accent, surface, true) + fill(body, f.width, surface) + f.tail
 	return m.roundedRow(inner, surface, mantle)

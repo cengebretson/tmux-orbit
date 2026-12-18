@@ -47,7 +47,7 @@ func (p symbolPreview) View() tea.View {
 	frame := int(orbyLoop[p.frame] - 'a')
 	names := []string{"Classic", "Visor", "Scout", "Mini"}
 	faces := strings.Fields("Think Blink Left Right Curious Focus Smile Grin Excited Wink Sleep Dream Surprise Love Loading Spark")
-	icons := strings.Fields("Orbit Overview Terminal Agents History Search Input Blocked Review Done Idle Snooze Pin Folder Branch Session Window Split Preview Rename Ticket Jump Resume Close Detach Claude Expand Collapse Help Copy Waiting Working")
+	icons := strings.Fields("Orbit Overview Terminal Agents History Search Input Blocked Review Done Idle Sleep Pin Folder Branch Session Window Split Preview Rename Ticket Jump Play Close Detach Claude Expand Collapse Help Copy Waiting Working")
 	tones := []string{muted, blue, mauve, green}
 	lines := []string{paint("  "+string(rune(orbyBase+16))+"  ORBIT SYMBOLS    /    3.0", lavender, mantle, true) + paint("         Orby    "+fmt.Sprintf("%02d / %02d", p.frame+1, len(orbyLoop)), muted, mantle, false), ""}
 	var head, live string
@@ -103,7 +103,7 @@ func (p symbolPreview) View() tea.View {
 				tone = red
 			case "Done":
 				tone = green
-			case "Review", "Snooze":
+			case "Review", "Sleep":
 				tone = mauve
 			case "Working":
 				tone = blue

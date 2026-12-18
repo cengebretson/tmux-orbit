@@ -32,7 +32,7 @@ func (m *model) switchWidget(delta int) {
 func (m *model) rotateWidgets() {
 	w := &m.widgets
 	if !w.enabled || w.paused || w.hover || m.static || m.blurred || m.standalone ||
-		!m.framed() || m.help || m.overlay != nil || m.prompt != nil || m.busy {
+		!m.framed() || m.help || m.overlay != nil || m.busy {
 		return
 	}
 	w.ticks++

@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	l "charm.land/lipgloss/v2"
@@ -58,8 +57,6 @@ func hue(p pane) string {
 		return peach
 	case "Blocked":
 		return red
-	case "Snoozed":
-		return mauve
 	case "Review":
 		return mauve
 	case "Done":
@@ -71,6 +68,17 @@ func hue(p pane) string {
 }
 
 func (m *model) ageTone(p pane, base string) string {
+	if p.status() == "Working" && p.started > 0 {
+		minutes := (m.now.Unix() - p.started) / 60
+		switch {
+		case minutes >= 60:
+			return mauve
+		case minutes >= 30:
+			return lavender
+		case minutes >= 10:
+			return sapphire
+		}
+	}
 	if p.waiting() && p.mark.updated > 0 {
 		age := m.now.Unix() - p.mark.updated
 		if age >= 900 {
@@ -107,10 +115,6 @@ func (m *model) elapsed(at int64) string {
 	return fmt.Sprintf("%dd", d/86400)
 }
 
-func wakeTime(at int64) string {
-	return time.Unix(at, 0).Format("15:04")
-}
-
 func (p pane) requestReason() string {
 	reason := strings.TrimSpace(readable(p.mark.reason))
 	if p.state == "input" || p.state == "review" || p.state == "blocked" {
@@ -132,7 +136,7 @@ func (p pane) requestReason() string {
 func (m *model) cardText(p pane, width int) (string, string) {
 	title := first(projectName(p.project), p.task, p.wname)
 	note := first(p.task, p.activity)
-	if m.tab == pending || m.tab == snoozed {
+	if m.tab == pending {
 		note = first(p.requestReason(), note)
 	}
 	if note == title {
@@ -224,10 +228,15 @@ func (m *model) card(r row, w int, on bool, cols listColumns) []string {
 	if m.tab == pending && note != "" && note == p.requestReason() && p.state != "done" {
 		noteColor = accent
 	}
-	if note != "" || height == 6 {
+	if note != "" || height >= 5 {
 		lines = append(lines, mid(query.highlight(note, noteColor, bg, false), false))
 	}
-	lines = append(lines, cap("╰", "╯", m.icon("󰉋")+p.location(), stamp, muted))
+	room := w - 6
+	if stamp != "" {
+		room -= l.Width(stamp) + 2
+	}
+	location := m.previewLocation(p, room)
+	lines = append(lines, cap("╰", "╯", location, stamp, muted))
 	for len(lines) < height {
 		lines = append(lines, fill("", w, mantle))
 	}
@@ -236,6 +245,15 @@ func (m *model) card(r row, w int, on bool, cols listColumns) []string {
 
 func (m *model) details(w, h int) []string {
 	r := m.selected()
+	if r.cleanup != nil {
+		return r.cleanup.details(w, h)
+	}
+	if r.tree != nil {
+		return m.treeDetails(r, w, h)
+	}
+	if r.pr != nil {
+		return m.pullDetails(r, w, h)
+	}
 	var lines []string
 	query := m.rowSearch(r.pane)
 	add := func(s, c string, b bool) {
@@ -252,11 +270,18 @@ func (m *model) details(w, h int) []string {
 		switch s {
 		case "Directory":
 			color, icon = peach, "󰉋"
+		case "Project":
+			color, icon = accents[pulls], ""
 		case "Git":
 			color, icon = green, "󰊢"
 		}
 		if h >= 19 {
 			add("", text, false)
+		}
+		if s == "Project" && m.saved == nil {
+			if p := m.panePull(r); p != nil && p.Jira.Key != "" {
+				s += "  ·  " + safe(strings.TrimSpace(p.Jira.Key+"  "+p.Jira.Status))
+			}
 		}
 		label := "  " + m.icon(icon) + s + "  "
 		rule := strings.Repeat("─", max(0, w-l.Width(label)-2))
@@ -281,15 +306,24 @@ func (m *model) details(w, h int) []string {
 	}
 	if r.key == "" {
 		add("", text, false)
-		add("No selection", muted, false)
+		if m.tab == pulls && len(m.list) > 0 && m.list[m.cur().index].folded {
+			add("Group collapsed", muted, true)
+			add("Enter to expand", sapphire, false)
+		} else {
+			add("No selection", muted, false)
+		}
 	} else if m.terminal {
 		for _, line := range strings.Split(first(m.capture, "Reading pane…"), "\n") {
 			terminalLine(line, text)
 		}
 	} else if r.hasChildren() {
 		lines = append(lines, m.workspaceDetails(r, w, h)...)
+		if p := m.panePull(r); p != nil {
+			heading("Project")
+			lines = append(lines, m.projectLines(r, p, w)...)
+		}
 	} else {
-		add(r.location(), muted, false)
+		add(m.previewLocation(r.pane, w-4), muted, false)
 		if m.tab == workspace && r.kind == leaf {
 			lines = append(lines, m.windowMap(r, w, h)...)
 		}
@@ -328,11 +362,16 @@ func (m *model) details(w, h int) []string {
 		if !prominent && reason != r.task && reason != r.activity {
 			wrap(reason, false)
 		}
-		if r.path != "" {
+		linked := m.panePull(r)
+		if linked != nil {
+			heading("Project")
+			lines = append(lines, m.projectLines(r, linked, w)...)
+		}
+		if r.path != "" && (linked == nil || m.saved != nil) {
 			heading("Directory")
 			wrap(shortPath(r.path), false)
 		}
-		if m.repo.root != "" {
+		if linked == nil && m.repo.root != "" {
 			heading("Git")
 			metadata("Worktree", m.repo.root)
 			metadata("Branch", m.repo.branch)
@@ -436,6 +475,12 @@ func (m *model) render() string {
 	working, idle := m.stats()
 	counts := m.counts()
 	lines := m.banner(w, counts, working, idle)
+	foreground := m
+	if m.overlay != nil {
+		backdrop := *m
+		backdrop.dimBackdrop = true
+		m = &backdrop
+	}
 	left := m.leftWidth()
 	showPanel := m.preview && len(m.list) > 0
 	if !showPanel {
@@ -444,9 +489,43 @@ func (m *model) render() string {
 	var body []string
 	if left > 0 {
 		cards := m.cardCount()
-		cols := m.columns(left)
+		var cols listColumns
+		var prCols pullColumns
+		if m.treeView() {
+			for i, r := range m.list {
+				prCols.counts[r.section] += max(1, r.count)
+				if r.tree != nil {
+					repo := first(r.tree.repo, r.tree.root)
+					if i == 0 {
+						prCols.shared = repo
+					} else if prCols.shared != repo {
+						prCols.shared = ""
+					}
+				}
+			}
+		} else if m.tab == pulls {
+			prCols = m.pullColumns(left)
+		} else {
+			cols = m.columns(left)
+		}
 		for _, slot := range m.slots() {
 			i := slot.index
+			if m.tab == pulls {
+				if slot.heading || m.list[i].folded {
+					body = append(body, m.pullHeading(i, left, prCols))
+					if m.list[i].folded {
+						continue
+					}
+				}
+				if slot.height == 2 {
+					body = append(body, m.pullListEntry(m.list[i], left, i == m.cur().index, prCols)...)
+				} else if m.treeView() {
+					body = append(body, m.treeLine(m.list[i], left, i == m.cur().index, prCols.shared))
+				} else {
+					body = append(body, m.pullLine(m.list[i], left, i == m.cur().index, prCols))
+				}
+				continue
+			}
 			if m.tab == overview {
 				if slot.heading {
 					body = append(body, m.overviewHeading(i, left))
@@ -484,18 +563,30 @@ func (m *model) render() string {
 			} else if m.cur().input.Value() == "" {
 				msg = "No visible sessions"
 				switch m.tab {
+				case pulls:
+					if m.treeView() {
+						msg = first(m.trees.warning, "No linked worktrees")
+						if m.trees.branchMode {
+							msg = first(m.trees.warning, "No local branches")
+						}
+						if m.trees.loading {
+							msg = "Scanning worktrees…"
+						}
+						break
+					}
+					msg = "No open pull requests"
+					if m.pr.loading {
+						msg = "Loading pull requests…"
+					} else if m.pr.warning != "" {
+						msg = m.pr.warning
+					}
 				case pending:
 					msg = fmt.Sprintf("All caught up · %d working", working)
-					if n := counts[snoozed]; n > 0 {
-						msg += fmt.Sprintf(" · %d snoozed", n)
-					}
 					if left >= 61 {
 						msg += " · Ctrl-T Agents"
 					}
 				case recent:
 					msg = "No events in this range · F4 changes range"
-				case snoozed:
-					msg = "No reminders"
 				case active:
 					msg = "No tracked agents · Ctrl-A opens Workspace"
 				}
@@ -512,10 +603,23 @@ func (m *model) render() string {
 			body[i] += fill("", m.gap(), mantle)
 		}
 		title := "Details"
+		var runtimeStamp string
 		color := mauve
 		r := m.selected()
-		if r.hasChildren() && !m.terminal {
-			title = m.identityTitle(r)
+		if r.cleanup != nil {
+			title, color = "Housekeeping", accents[pulls]
+		} else if r.tree != nil {
+			title = safe(first(r.tree.repo, "Worktree"))
+			color = accents[pulls]
+		} else if r.pr != nil {
+			title = safe(r.key)
+			color = accents[pulls]
+		} else if r.hasChildren() && !m.terminal {
+			if r.kind == window {
+				title = m.previewLocation(r.pane, panelWidth-6)
+			} else {
+				title = m.identityTitle(r)
+			}
 		} else if m.terminal {
 			color = hue(r.pane)
 			title = "Terminal · Live · Ctrl-F"
@@ -530,17 +634,27 @@ func (m *model) render() string {
 			} else if r.claimed || r.running || r.state != "" {
 				label, stamp, c := m.badge(r.pane)
 				title += "   " + strings.TrimSpace(label+"  "+stamp)
+				if r.status() == "Working" {
+					runtimeStamp = stamp
+				}
 				color = c
 			}
 		}
 		title = " " + ansi.Truncate(title, panelWidth-6, "…") + " "
 		tone := panelTone(color)
-		body[0] += paint("╭─", tone, mantle, false) + m.roundedRow(paint(title, color, tint(color), true), tint(color), mantle) + paint(strings.Repeat("─", panelWidth-3-l.Width(title))+"╮", tone, mantle, false)
+		bg := tint(color)
+		var caption string
+		if prefix, ok := strings.CutSuffix(title, runtimeStamp+" "); runtimeStamp != "" && ok {
+			caption = paint(prefix, color, bg, true) + paint(runtimeStamp+" ", m.ageTone(r.pane, color), bg, true)
+		} else {
+			caption = paint(title, color, bg, true)
+		}
+		body[0] += paint("╭─", tone, mantle, false) + m.roundedRow(caption, bg, mantle) + paint(strings.Repeat("─", panelWidth-3-l.Width(title))+"╮", tone, mantle, false)
 		rail := paint("│", tone, mantle, false)
 		details := m.details(panelWidth, h-2)
 		limit := len(details) - (h - 2)
 		start := min(m.offset, limit)
-		if m.terminal {
+		if m.terminal && !r.overviewItem() {
 			start = limit - start
 		}
 		for i, line := range details[start : start+h-2] {
@@ -553,6 +667,7 @@ func (m *model) render() string {
 		body[h-1] += m.panelBorder(panelWidth, h-2, start, len(details), tone)
 	}
 	if m.overlay != nil {
+		m = foreground
 		m.overlay.render(body, w, m)
 	}
 	lines = append(lines, body...)
@@ -570,8 +685,6 @@ func (m *model) render() string {
 	case overview:
 		if len(m.list) > 0 && m.list[m.cur().index].folded {
 			hints = " Enter Expand   Tab View   ? Help"
-		} else if m.canManageMarker() && m.selected().mark.until > 0 {
-			hints = " Enter Jump   ^O Resume   ^G Ack   ^P Panel   ^K Actions   ? Help"
 		} else if m.canManageMarker() {
 			hints = " Enter Jump   ^G Ack   ^P Panel   ^K Actions   ? Help"
 		} else if m.selected().kind == session && m.selected().key != "" {
@@ -584,17 +697,60 @@ func (m *model) render() string {
 		} else if m.selected().key != "" {
 			hints = " Enter Jump   ↑↓ Move   ^T Agents   ^P Panel   ^K Actions   ? Help"
 		}
-	case snoozed:
-		hints = " Enter Jump   ^O Resume   ^G Ack   ^P Panel   ^K Actions   ? Help"
+	}
+	if m.tab == pulls {
+		hints = " Enter Open   F8 Refresh   ^P Details   ^K Actions   Tab View   ? Help"
+		if m.selected().id != "" {
+			hints = " Enter Jump   ^O Open   F8 Refresh   ^P Details   ^K Actions   Tab View   ? Help"
+		}
+	}
+	if m.treeView() {
+		action := "Expand"
+		if m.selected().id != "" {
+			action = "Jump"
+		} else if m.selected().pr != nil {
+			action = "Open"
+		}
+		next := "Branches"
+		if m.trees.branchMode {
+			next = "PRs"
+		}
+		hints = " F4 " + next + "   Enter " + action + "   ^K Actions   F8 Refresh   ^P Details   ? Help"
+	} else if m.tab == pulls {
+		hints = " F4 Worktrees  " + hints
+	}
+	if m.tab == pulls && m.selected().pr != nil && m.selected().pr.Jira.URL != "" {
+		hints = strings.Replace(hints, "F8 Refresh", "F9 Jira   F8 Refresh", 1)
 	}
 	if m.compact {
 		hints = strings.Replace(hints, "^L Compact", "^L Spacious", 1)
 	}
-	if m.saved != nil {
+	if m.tab == pulls {
+		if m.saved != nil {
+			hints = " Esc Back   PgUp PgDn Scroll   ↑↓ Select   " + strings.TrimSpace(strings.Replace(hints, "^P Details   ", "", 1))
+		} else {
+			hints = strings.Replace(hints, "F8 Refresh", "^F Expand   F8 Refresh", 1)
+		}
+	} else if m.saved != nil {
 		hints = " Esc Back   ^Y Mode   PgUp Scroll   Enter Jump"
+	}
+	if m.tab == overview && m.selected().overviewItem() {
+		hints = " Enter Open   ^K Actions   ^F Expand   Tab View   ? Help"
+		if m.saved != nil {
+			hints = " Esc Back   PgUp PgDn Scroll   Enter Open   ^K Actions"
+		}
+	}
+	if m.tab == pulls && len(m.list) > 0 && m.list[m.cur().index].folded {
+		hints = " Enter Expand   F4 Cycle   F8 Refresh   ? Help"
+	}
+	if m.treeView() && m.trees.marks != nil {
+		hints = fmt.Sprintf(" %d selected   Space Toggle   ^A All safe   Enter Review   Esc Cancel", len(m.trees.marks))
 	}
 	if m.overlay != nil {
 		hints = " y Confirm   n / Esc Cancel"
+		if m.overlay.key == "tree-bulk" {
+			hints = " PgUp PgDn Review   Esc Cancel"
+		}
 		if m.overlay.editing() {
 			hints = " Enter Save   ^U Clear   Esc Cancel"
 		}
@@ -618,10 +774,7 @@ func (m *model) render() string {
 		hints = undo + "  " + hints
 	}
 	if m.busy {
-		hints = " Updating…"
-	}
-	if m.prompt != nil {
-		hints = " Snooze  1:5m  2:15m  3:30m  4:1h  Esc Cancel"
+		hints = " " + first(m.trees.progress, "Updating…")
 	}
 	if m.err != nil {
 		hints = " Refresh failed · jump disabled · retrying"
@@ -634,9 +787,28 @@ func (m *model) render() string {
 
 type dialogBounds struct{ x, y, width, height, first, start int }
 
+func (d *dialog) treeLines(w int) []string {
+	t := d.target.tree
+	lines := []string{d.title()}
+	for _, s := range []string{t.branch, first(t.path, t.root), fmt.Sprintf("Merged #%d  ·  %.12s", t.merged, t.head), "Local only  ·  y Confirm  /  Esc Cancel"} {
+		lines = append(lines, strings.Split(ansi.Hardwrap(safe(s), max(1, w-4), true), "\n")...)
+	}
+	return lines
+}
+func (d *dialog) treeFits(w, h int) bool {
+	return w >= 42 && h >= len(d.treeLines(min(96, w-2)))+2
+}
+
 func (d *dialog) bounds(w, h int) dialogBounds {
 	width := min(68, w-2)
 	n, start := min(h, 6), 3
+	if d.key == "tree-bulk" {
+		width = min(96, w-2)
+		n = h
+	} else if treeRemoval(d.key) {
+		width = min(96, w-2)
+		n = min(h, len(d.treeLines(width))+2)
+	}
 	if d.key == "ctrl+k" {
 		if h < 5 {
 			start = 1
@@ -654,7 +826,19 @@ func (d *dialog) render(body []string, w int, m *model) {
 	box := d.bounds(w, len(body))
 	width, n := box.width, box.height
 	color := mauve
-	if d.key == "ctrl+x" || d.key == "ctrl+d" {
+	var cleanup []string
+	if d.key == "tree-bulk" {
+		cleanup, _ = d.bulkLines(width, n)
+		if width < 44 || n < 6 {
+			cleanup = []string{"Enlarge to confirm · Esc back"}
+		}
+	} else if treeRemoval(d.key) {
+		cleanup = d.treeLines(width)
+		if !d.treeFits(w, len(body)) {
+			cleanup = []string{"Enlarge to confirm · Esc back"}
+		}
+	}
+	if treeRemoval(d.key) || d.key == "ctrl+x" || d.key == "ctrl+d" {
 		color = red
 	}
 	panel := make([]string, n)
@@ -672,11 +856,18 @@ func (d *dialog) render(body []string, w int, m *model) {
 		}
 		fg, bg := text, crust
 		s := ""
-		switch i {
-		case 1:
+		switch {
+		case cleanup != nil:
+			if i <= len(cleanup) {
+				s = cleanup[i-1]
+			}
+			if i == 1 {
+				fg = red
+			}
+		case i == 1:
 			s = d.title()
 			fg = color
-		case 2:
+		case i == 2:
 			s = d.target.actionTarget(d.key).displayName()
 			fg = muted
 		default:

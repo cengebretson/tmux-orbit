@@ -158,14 +158,10 @@ func TestCompoundSearchPrefersNamedSession(t *testing.T) {
 }
 
 func TestSearchResultsAndHighlightsAcrossViews(t *testing.T) {
-	for _, tab := range []int{workspace, overview, active, pending, snoozed, recent} {
+	for _, tab := range []int{workspace, overview, active, pending, recent} {
 		t.Run(tabs[tab], func(t *testing.T) {
 			p := pane{id: "%1", session: "$1", window: "@1", sname: "Tools", wname: "Login", task: "Check Login", claimed: true, agent: "Codex", state: "blocked", events: []event{{kind: "done", label: "Task completed", at: 990, count: 1}}}
 			state := "Blocked"
-			if tab == snoozed {
-				p.mark.until = 2000
-				state = "Snoozed"
-			}
 			if tab == recent {
 				state = "done"
 			}
@@ -271,7 +267,7 @@ func TestSuggestionsRespectTabAndHistoryLinks(t *testing.T) {
 		q, want string
 	}{
 		{recent, "#input /", "/tools /work"}, {recent, "/work #", "#input"}, {active, "/", "/tools /work"},
-		{pending, "#", "#blocked"}, {snoozed, "#", ""}, {workspace, "/", "/shell /tools /work"},
+		{pending, "#", "#blocked"}, {workspace, "/", "/shell /tools /work"},
 	} {
 		m.changeView(tc.tab)
 		m.cur().input.SetValue(tc.q)

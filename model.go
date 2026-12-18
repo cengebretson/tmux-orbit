@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"slices"
 	"sort"
@@ -18,6 +19,9 @@ const (
 )
 
 type row struct {
+	cleanup *cleanupCounts
+	tree    *worktree
+	pr      *pullRequest
 	history event
 	pane
 	key, parent              string
@@ -167,12 +171,15 @@ func rows(ps []pane, tab int, q string, closed map[string]bool) []row {
 }
 
 type model struct {
+	trees                        treeState
+	pr                           pullState
 	standalone                   bool
 	previous, visit, visitRecord string
 	returning                    bool
 	recap                        []row
 	orbitSymbols                 bool
-	softCaps                     bool
+	softCaps, squareFrameEnabled bool
+	dimBackdrop                  bool
 	orby                         int
 	icons                        statusIcons
 	blurred                      bool
@@ -200,7 +207,6 @@ type model struct {
 	auto, busy                             bool
 	lastInbox, epoch                       int
 	notice                                 string
-	prompt                                 *action
 	queued                                 []queuedAck
 	expandedHistory                        bool
 	ps                                     []pane
@@ -216,20 +222,38 @@ type model struct {
 
 func newModel(inbox bool) *model {
 	m := &model{icons: defaultIcons(), now: time.Now(), plain: os.Getenv("ORBIT_PLAIN") == "1", static: os.Getenv("ORBIT_STATIC") == "1", closed: map[string]bool{}, auto: inbox, lastInbox: workspace}
-	for i := range m.views {
+	newCursor := func() cursor {
 		input := textinput.New()
 		input.Prompt = ""
 		input.SetVirtualCursor(false)
 		input.Focus()
-		m.views[i].input = input
+		return cursor{input: input}
 	}
+	for i := range m.views {
+		m.views[i] = newCursor()
+	}
+	m.pr.folded[3] = true
+	for i := range m.trees.folded {
+		m.trees.folded[i][protectedGroup] = true
+	}
+	m.trees.cursor = newCursor()
+	m.trees.branchCursor = newCursor()
+	m.trees.sizes = map[string]string{}
 	if inbox {
 		m.tab = pending
 	}
 	return m
 }
 
-func (m *model) cur() *cursor { return &m.views[m.tab] }
+func (m *model) cur() *cursor {
+	if m.treeView() {
+		if m.trees.branchMode {
+			return &m.trees.branchCursor
+		}
+		return &m.trees.cursor
+	}
+	return &m.views[m.tab]
+}
 
 func (m *model) selected() row {
 	if len(m.list) == 0 || m.list[m.cur().index].folded {
@@ -247,7 +271,7 @@ func (m *model) cardCount() int {
 
 func (m *model) canManageMarker() bool {
 	r := m.selected()
-	return r.state != "" && (m.tab == pending || m.tab == snoozed || m.tab == overview && r.kind == leaf && r.section != away)
+	return r.pr == nil && r.mark.until == 0 && r.state != "" && (m.tab == pending || m.tab == overview && r.kind == leaf && r.section != away)
 }
 
 func (m *model) move(i int) {
@@ -264,7 +288,14 @@ func (m *model) move(i int) {
 func (m *model) rebuild() {
 	m.glide = nil
 	c := m.cur()
-	if m.tab == recent {
+	if m.treeView() {
+		m.list = m.treeRows(c.input.Value())
+	} else if m.tab == pulls {
+		m.list = m.pullRows(c.input.Value())
+		if c.input.Value() == "" {
+			m.list = m.foldedPullRows(m.list)
+		}
+	} else if m.tab == recent {
 		m.list = historyRows(m.ps, c.input.Value(), m.historyCutoff())
 	} else {
 		m.list = rows(m.queuePanes(m.tab), m.tab, c.input.Value(), m.closed)
@@ -275,6 +306,15 @@ func (m *model) rebuild() {
 		})
 	}
 	if m.tab == overview {
+		// Expire pane rows before merging PRs so a ready PR remains visible.
+		m.list = slices.DeleteFunc(m.list, func(r row) bool {
+			if r.section != completed {
+				return false
+			}
+			e := r.completionEvent()
+			return completionExpired(m.now.Unix(), e.at, e.reason)
+		})
+		m.addOverviewItems(c.input.Value())
 		m.addRecap()
 		m.groupSections()
 	}
@@ -285,7 +325,7 @@ func (m *model) rebuild() {
 		}
 	}
 	i := c.index
-	if m.tab != recent && c.key == "" && c.input.Value() != "" {
+	if m.tab != recent && m.tab != pulls && c.key == "" && c.input.Value() != "" {
 		// Keep the tree ordered while focusing the strongest destination.
 		best, bestSession := -1, 0
 		q := strings.ToLower(parseSearch(c.input.Value()).term)
@@ -367,8 +407,26 @@ type captured struct {
 }
 
 func (m *model) previewCmd() tea.Cmd {
+	if m.tab == overview {
+		return tea.Batch(m.measureOverview(), m.previewSelection())
+	}
+	return m.previewSelection()
+}
+
+func (m *model) previewSelection() tea.Cmd {
 	m.generation++
 	m.capturing = false
+	if m.treeView() {
+		m.stopPullDetail()
+		return tea.Batch(m.requestTrees(false), m.treeSizeCmd())
+	}
+	if m.tab == overview && m.selected().overviewItem() {
+		return m.requestPullDetail()
+	}
+	if m.tab == pulls {
+		return tea.Batch(m.requestPulls(false), m.requestPullDetail())
+	}
+	m.stopPullDetail()
 	r := m.selected()
 	if !m.preview || r.key == "" {
 		return nil
@@ -376,10 +434,11 @@ func (m *model) previewCmd() tea.Cmd {
 	g := m.generation
 	if !m.terminal {
 		m.capture = ""
-		if r.hasChildren() || r.path == "" {
+		dir := r.previewSource(m.ps).directory()
+		if r.kind == session || dir == "" || r.hasChildren() && m.pr.provider == "" {
 			return nil
 		}
-		return inspect(g, r.directory())
+		return inspectProject(g, dir, m.pr.provider != "")
 	}
 	if m.offset > 0 && m.capture != "" {
 		return nil
@@ -392,6 +451,117 @@ func (m *model) Init() tea.Cmd { return tea.Batch(tick(), func() tea.Msg { retur
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
+	case overviewSize:
+		m.trees.overviewSizePending = ""
+		if !m.trees.loading {
+			m.trees.overviewSize = v
+		}
+		return m, m.measureOverview()
+	case treeSize:
+		m.trees.sizes[v.path] = v.size
+		if m.trees.ignoredSizes == nil {
+			m.trees.ignoredSizes = map[string]map[string]string{}
+		}
+		m.trees.ignoredSizes[v.path] = v.ignored
+		if m.trees.measuring == v.path {
+			m.trees.measuring = ""
+		}
+		if m.treeView() {
+			return m, m.treeSizeCmd()
+		}
+		return m, nil
+	case bulkPrepared:
+		if m.overlay == v.d {
+			v.d.size = v.size
+		}
+		return m, nil
+	case treeUpdate:
+		if m.treeView() && m.trees.loading && v.next == nil && m.cur().index == 0 && m.trees.reveal == "" && m.overlay == nil && m.selected().summary == "Checking…" {
+			m.cur().key = ""
+		}
+		m.trees.branches = v.branches
+		m.trees.loading = v.next != nil
+		m.trees.items = v.items
+		m.trees.warning = v.warning
+		m.trees.next = time.Now().Add(m.pr.interval)
+		if m.treeView() {
+			m.resolveReveal(v.next == nil)
+		}
+		if m.treeView() || m.tab == overview {
+			old := m.selected().key
+			m.rebuild()
+			if old != m.selected().key {
+				m.offset = 0
+			}
+			if m.overlay != nil && !m.overlay.current(m.selected(), m.ps) {
+				m.overlay = nil
+			}
+		}
+		if m.treeView() {
+			return m, tea.Batch(v.next, m.treeSizeCmd())
+		}
+		if m.tab == overview {
+			return m, tea.Batch(v.next, m.previewCmd())
+		}
+		return m, v.next
+	case bulkRun:
+		if v.next < len(v.targets) {
+			m.trees.progress = v.progress()
+			return m, v.step()
+		}
+		m.trees.progress = ""
+		return m.Update(treeCleaned(fmt.Sprintf("Removed %d · skipped %d", v.removed, v.next-v.removed)))
+	case treeCleaned:
+		m.trees.marks = nil
+		m.trees.sizes = map[string]string{}
+		m.trees.next = time.Time{}
+		m.pr.detail.cache = nil
+		return m.Update(result(v))
+	case pullDetailResult:
+		if m.pr.detail.pending == v.job {
+			m.stopPullDetail()
+			if m.pr.detail.cache == nil {
+				m.pr.detail.cache = make(map[string]pullDetail)
+			}
+			m.pr.detail.cache[v.job.key] = v.detail
+		}
+		return m, nil
+	case pullJump:
+		r := m.selected()
+		if m.tab == pulls && m.overlay == nil && !m.help && r.key == v.key && r.destination() == v.target && m.err == nil {
+			if !v.valid {
+				m.notice = "Branch changed · F8 to refresh"
+				return m, nil
+			}
+			m.jump = v.target
+			return m, tea.Quit
+		}
+		return m, nil
+	case pullUpdate:
+		m.pr.loading = v.next != nil
+		if !m.pr.loading {
+			m.pr.next = time.Now().Add(m.pr.interval)
+			if v.data.warning == "" && !v.data.stamp.IsZero() {
+				m.pr.next = v.data.stamp.Add(m.pr.interval)
+			}
+		}
+		if !v.data.stamp.IsZero() || v.data.warning != "" || m.pr.stamp.IsZero() {
+			m.pr.pullData = v.data
+		}
+		if m.tab == pulls || m.tab == overview {
+			old := m.selected().key
+			m.rebuild()
+			if old != m.selected().key {
+				m.offset = 0
+			}
+			if m.overlay != nil && !m.overlay.current(m.selected(), m.ps) {
+				m.overlay = nil
+			}
+		}
+		if m.tab == overview {
+			return m, tea.Batch(v.next, m.previewCmd())
+		}
+		return m, tea.Batch(v.next, m.requestPullDetail())
 	case glideStep:
 		if m.glide == nil || v.glide != m.glide {
 			return m, nil
@@ -425,9 +595,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.queued = m.queued[1:]
 			m.epoch++
 			m.busy = true
-			return m, tea.Batch(tick(), a.run(""))
+			return m, tea.Batch(tick(), a.run())
 		}
-		if m.frame%framesPerSecond == 0 && m.terminal && m.preview && !m.capturing && m.offset == 0 && m.selected().key != "" && m.err == nil {
+		if m.frame%framesPerSecond == 0 && !m.selected().overviewItem() && m.terminal && m.preview && !m.capturing && m.offset == 0 && m.selected().key != "" && m.err == nil {
 			m.capturing = true
 			return m, tea.Batch(tick(), capturePane(m.generation, m.selected().destination()))
 		}
@@ -452,7 +622,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if int(v) != m.epoch || m.busy {
 			return m, nil
 		}
-		return m, func() tea.Msg { return loaded{int(v), load()} }
+		var scan tea.Cmd
+		if m.tab == overview && m.pr.provider == "github" && !m.help && m.overlay == nil {
+			scan = m.requestTrees(false)
+		}
+		return m, tea.Batch(scan, func() tea.Msg { return loaded{int(v), load()} })
 	case loaded:
 		if v.epoch == m.epoch {
 			return m.Update(v.data)
@@ -479,7 +653,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.ps = v.panes
 			m.standalone = v.standalone
 			m.updateSessionLines()
-			if m.standalone && m.tab != workspace {
+			if m.standalone && m.tab != workspace && m.tab != pulls {
 				m.restorePanel()
 				m.tab, m.lastInbox, m.auto = workspace, workspace, false
 			}
@@ -507,13 +681,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.overlay = nil
 			m.notice = "Target changed · action cancelled"
 		}
-		if m.prompt != nil && (m.err != nil || !m.prompt.current(m.selected())) {
-			m.prompt = nil
-			m.notice = "Request changed · snooze cancelled"
-		}
 		m.epoch++
 		epoch := m.epoch
-		return m, tea.Batch(tea.Tick(3*time.Second, func(time.Time) tea.Msg { return refresh(epoch) }), m.previewCmd())
+		var warm tea.Cmd
+		if m.tab != pulls && m.pr.provider == "github" && (m.pr.next.IsZero() || m.tab == overview) {
+			warm = m.requestPulls(false)
+		}
+		return m, tea.Batch(tea.Tick(3*time.Second, func(time.Time) tea.Msg { return refresh(epoch) }), m.previewCmd(), warm)
 	case repository:
 		if v.gen == m.generation {
 			m.repo = v
@@ -532,7 +706,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.notice = string(v)
 		m.expires = time.Now().Add(3 * time.Second)
 	case tea.PasteMsg:
-		if m.busy || m.prompt != nil || m.help {
+		if m.busy || m.help {
 			return m, nil
 		}
 		if d := m.overlay; d != nil {
@@ -559,9 +733,6 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.overlay != nil {
 			return m.dialogKey(v)
 		}
-		if m.prompt != nil {
-			return m, m.act(k)
-		}
 		if m.help {
 			m.helpKey(k)
 			return m, nil
@@ -577,7 +748,94 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.editSearch(tea.PasteMsg{Content: suffix})
 			}
 		}
-		if m.standalone && attentionShortcut(k) {
+		if k == "alt+7" && m.pr.provider != "" {
+			m.changeView(pulls)
+			return m, m.resetPreview()
+		}
+		if m.tab == overview {
+			if k == "f8" && m.pr.provider == "github" {
+				return m, tea.Batch(m.pullAction("pr-refresh"), m.requestTrees(true))
+			}
+			if r := m.selected(); r.overviewItem() {
+				switch k {
+				case "ctrl+f":
+					m.expand(false)
+					return m, m.previewCmd()
+				case "enter":
+					if r.pr != nil {
+						return m, m.pullAction("pr-open")
+					}
+					return m, m.openCandidates(r.cleanup.trees == 0)
+				case "f9":
+					if r.pr != nil {
+						return m, m.pullAction("pr-issue")
+					}
+				case "ctrl+o":
+					if r.pr != nil {
+						return m, m.pullAction("pr-open")
+					}
+					return m, nil
+				case "ctrl+y", "ctrl+g", "ctrl+e", "ctrl+r", "ctrl+x", "ctrl+n", "ctrl+d":
+					return m, nil
+				}
+			}
+		}
+		if m.tab == pulls {
+			if k == "f4" {
+				return m, m.cyclePullView(1)
+			}
+			if !m.treeView() && len(m.list) > 0 && c.input.Value() == "" && (k == "left" || k == "right" || k == "enter" && m.list[c.index].folded) {
+				m.foldPullGroup(c.index, k == "left")
+				return m, m.previewCmd()
+			}
+			if m.treeView() {
+				if m.trees.marks != nil {
+					switch k {
+					case "ctrl+a":
+						m.markTrees(true)
+						return m, nil
+					case "space", " ":
+						m.markTrees(false)
+						return m, nil
+					case "esc":
+						m.trees.marks = nil
+						return m, nil
+					case "enter":
+						return m, m.previewBulk()
+					}
+				}
+				if len(m.list) > 0 && c.input.Value() == "" && (k == "left" || k == "right" || k == "enter" && m.list[c.index].folded) {
+					m.foldPullGroup(c.index, k == "left")
+					return m, m.previewCmd()
+				}
+				switch k {
+				case "f8":
+					return m, m.treeAction("tree-refresh")
+				case "enter":
+					return m, m.treeAction("enter")
+				}
+			}
+			switch k {
+			case "f9":
+				return m, m.pullAction("pr-issue")
+			case "f8":
+				return m, m.pullAction("pr-refresh")
+			case "enter":
+				return m, m.pullAction("enter")
+			case "ctrl+o":
+				return m, m.pullAction("pr-open")
+			case "ctrl+f":
+				if m.selected().key != "" || m.saved != nil {
+					m.expand(false)
+					return m, m.previewCmd()
+				}
+				return m, nil
+			case "ctrl+y", "ctrl+g", "ctrl+e", "ctrl+r", "ctrl+x", "ctrl+n", "ctrl+d":
+				return m, nil
+			}
+		}
+		standaloneNav := m.pr.provider != "" && (k == "tab" || k == "shift+tab" || k == "alt+1")
+		if m.standalone && !standaloneNav && attentionShortcut(k) {
 			return m, nil
 		}
 		if k == "ctrl+right" {
@@ -643,8 +901,14 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch k {
 			case "alt+2":
 				m.jumpSection(attention)
-			default:
-				m.changeView(int(k[4] - '1'))
+			case "alt+1":
+				m.changeView(workspace)
+			case "alt+3":
+				m.changeView(active)
+			case "alt+5":
+				m.changeView(recent)
+			case "alt+6":
+				m.changeView(overview)
 			}
 		case "?":
 			m.helpOffset = 0
@@ -654,8 +918,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+k", "ctrl+n", "ctrl+r", "ctrl+x", "ctrl+d":
 			m.openAction(k)
 			return m, nil
-		case "ctrl+o", "ctrl+g":
-			return m, m.act(k)
+		case "ctrl+g":
+			return m, m.acknowledge()
 		case "pgdown", "pgup":
 			step := max(1, m.bodyHeight()-3)
 			if k == "pgup" {

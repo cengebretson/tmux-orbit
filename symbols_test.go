@@ -23,7 +23,7 @@ func TestOrbitSymbols(t *testing.T) {
 			t.Errorf("missing action %s", key)
 		}
 	}
-	for _, tab := range []int{overview, workspace, active, recent, pending, snoozed} {
+	for _, tab := range []int{overview, workspace, active, recent, pending} {
 		m.changeView(tab)
 		screen := ansi.Strip(m.View().Content)
 		if !strings.Contains(screen, m.symbol("◉")) {
@@ -134,7 +134,7 @@ func TestSymbolPreviewTabComparison(t *testing.T) {
 func TestAttentionPinOverride(t *testing.T) {
 	m := dashboard()
 	m.orbitSymbols, m.orby, m.plain = true, 1, false
-	const prefix = "?\t!\tR\tD\tI\tS\tW\toff\t\t"
+	const prefix = "?\t!\tR\tD\tI\tW\toff\t\t"
 	m.icons = parseIcons(prefix + "P")
 	if m.symbol("★") != "P" || m.icon(actionIcons["favorite"]) != "P  " {
 		t.Fatal("missing pin override on card or palette")

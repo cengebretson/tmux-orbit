@@ -286,6 +286,25 @@ with tempfile.TemporaryDirectory() as directory:
         screen(b"\x1b")
         print("Two-client navigation and empty inbox passed")
 
+        # Keep this fixture offline, including when the developer is signed in.
+        provider = Path(directory) / "pull-fixture"
+        provider.write_text("""#!/bin/sh
+printf '%s\\n' '[{"repository":"sample/tool","title":"Fix retries","url":"https://github.com/sample/tool/pull/42","number":42,"checks":{"failed":2}}]'
+""")
+        provider.chmod(0o700)
+        tm("set-option", "-g", "@orbit-pr-provider", "custom")
+        tm("set-option", "-g", "@orbit-pr-scope", "all")
+        tm("set-option", "-g", "@orbit-pr-command", str(provider))
+        screen(b"\x1bj", 1.2)
+        prs = screen(b"\x1b7", 1.5)
+        assert "Fix retries" in prs and "2 failed" in prs, prs[-500:]
+        assert "Copy pull request URL" in screen(b"\x0b")
+        screen(b"\x1b")
+        screen(b"\x1b")
+        for option in ("provider", "scope", "command"):
+            tm("set-option", "-gu", "@orbit-pr-" + option)
+        print("PR provider, tab and command palette passed")
+
         if os.environ.get("ORBIT_TEST_ATTENTION"):
             def mark(state, reason):
                 subprocess.run(["tmux-attention", state, "--target", pane,
@@ -322,26 +341,30 @@ with tempfile.TemporaryDirectory() as directory:
             assert "approve" in screen(b"\x1b[A")
             tm("set-option", "-put", "home:0", "@agent_pane_context_active")
             tm("rename-window", "-t", "home:0", "same")
-            screen(b"\x0b", .25)
-            screen(b"snooze", .25)
-            screen(b"\r")
+            actions = screen(b"\x0b", .25)
+            assert "Snooze" not in actions and "Resume" not in actions
+            assert "Acknowledge" in actions or "Acknowledge" in screen(b"acknowledge", .25)
+            screen(b"\x1b")
+            original_id = option("attention_id")
             mark("review", "replacement")
-            screen(b"1", 1.5)
-            assert option("attention") == "review" and not option("snooze_until")
-            screen(b"\x15")
-            screen(b"\x0b", .25)
-            screen(b"snooze", .25)
-            screen(b"\r")
-            snooze = screen(b"1", 1.5)
-            assert option("snooze_until"), snooze[-400:]
-            screen(b"#snoozed")
-            resume = screen(b"\x0f", 1.5)
-            assert not option("snooze_until"), resume[-400:]
+            replacement_id = option("attention_id")
+            assert replacement_id and replacement_id != original_id
+            # Wait for Orbit's three-second refresh before selecting the new marker.
+            updated = ""
+            for _ in range(20):
+                updated += screen(delay=.25)
+                if "replacement" in updated:
+                    break
+            assert "replacement" in updated and option("attention") == "review", updated[-400:]
             screen(b"\x1b2")
             pending_ack = screen(b"\x07")
             assert "Undo ack" in pending_ack and option("attention") == "review"
             undo = screen(b"\x1a")
-            assert "replacement" in undo and option("attention") == "review"
+            assert option("attention_id") == replacement_id and option("attention") == "review"
+            if "replacement" not in undo:
+                tm("refresh-client", "-t", home_client)
+                undo += screen()
+            assert "replacement" in undo, undo[-400:]
             ack = screen(b"\x07", 6.5)
             assert not option("attention"), ack[-400:]
             screen(b"\x1b1")
@@ -350,7 +373,7 @@ with tempfile.TemporaryDirectory() as directory:
             recent = screen(b"\x1b[Z")
             assert "Acknowledged" in recent and "replacement" in recent, recent[-400:]
             screen(b"\x1b")
-            print("Replacement, snooze, resume, acknowledgement and History passed")
+            print("Replacement, acknowledgement and History passed")
             if os.environ.get("ORBIT_TEST_DAY"):
                 mark("input", "archived-request")
                 for i in range(10):

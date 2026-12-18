@@ -184,3 +184,65 @@ func TestTerminalCaptureOnDemand(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviewLocation(t *testing.T) {
+	m := newModel(false)
+	m.plain, m.orbitSymbols = false, true
+	p := pane{sname: "tools", wname: "editor", index: "2", number: "5", current: true}
+	for _, current := range []bool{true, false} {
+		p.current = current
+		want := m.icon(sessionIcon) + "tools / " + m.windowDigit("2", current) + "  editor"
+		if got := m.previewLocation(p, 0); got != want {
+			t.Fatalf("%q want %q", got, want)
+		}
+	}
+	p.sname = strings.Repeat("界", 20)
+	if got := m.previewLocation(p, 23); ansi.StringWidth(got) > 23 || !strings.HasSuffix(got, "editor") {
+		t.Fatal(got)
+	}
+	p.sname = "tools"
+	for _, idx := range []string{"0", "12"} {
+		p.index = idx
+		if got := m.previewLocation(p, 0); !strings.Contains(got, m.icon("")+idx+" editor") {
+			t.Fatal(got)
+		}
+	}
+	m.plain = true
+	if got := m.previewLocation(p, 0); got != "tools / 12 editor" {
+		t.Fatal(got)
+	}
+}
+
+func TestLinkedPreviewLocation(t *testing.T) {
+	m := projectFixture()
+	m.plain, m.orbitSymbols = false, true
+	r := m.selected()
+	r.index = "3"
+	want := m.previewLocation(r.pane, 0)
+	check := func(lines []string) {
+		t.Helper()
+		if !strings.Contains(ansi.Strip(strings.Join(lines, "\n")), want) {
+			t.Fatal("missing session and window icons")
+		}
+	}
+	check(m.pullDetails(r, 80, 22))
+	item := readyBranch(1)
+	r.tree = &item
+	for _, branch := range []bool{true, false} {
+		item.branchOnly = branch
+		check(m.treeDetails(r, 80, 22))
+	}
+}
+
+func TestHistoryPreviewLocation(t *testing.T) {
+	m := dashboard()
+	m.plain, m.orbitSymbols = false, true
+	p := m.ps[0]
+	p.sname, p.wname, p.index = "tools", "editor", "2"
+	m.Update(snapshot{panes: []pane{p}})
+	m.changeView(recent)
+	lines := ansi.Strip(strings.Join(m.details(60, 32), "\n"))
+	if !strings.Contains(lines, m.previewLocation(p, 56)) || !strings.Contains(lines, "Current pane") {
+		t.Fatal(lines)
+	}
+}

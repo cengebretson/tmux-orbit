@@ -99,18 +99,45 @@ func (m *model) identityTitle(r row) string {
 	return m.icon("󰆍") + r.location()
 }
 
+// Keep both names visible in narrow cards and panels. Zero allows wrapping.
+func (m *model) previewLocation(p pane, width int) string {
+	prefix := m.icon(sessionIcon)
+	session, window := safe(p.sname), safe(p.wname)
+	divider := " / "
+	if digit := m.windowDigit(p.index, p.current); digit != "" {
+		divider += digit + "  "
+	} else if p.index != "" {
+		divider += m.icon("") + safe(p.index) + " "
+	}
+	if width > 0 {
+		room := width - l.Width(prefix+divider)
+		if room < 6 {
+			return ansi.Truncate(session+" / "+window, width, "…")
+		}
+		session = ansi.Truncate(session, max(room/2, room-l.Width(window)), "…")
+		window = ansi.Truncate(window, room-l.Width(session), "…")
+	}
+	return prefix + session + divider + window
+}
+
 func (r row) hasBadge() bool {
 	return !r.hasChildren() && (r.claimed || r.running || r.state != "")
 }
 
+func (m *model) windowDigit(index string, current bool) string {
+	if !m.orbitSymbols || m.plain || len(index) != 1 || index[0] < '1' || index[0] > '9' {
+		return ""
+	}
+	base := 0xf51d2
+	if current {
+		base = 0xf51db
+	}
+	return string(rune(base + int(index[0]-'1')))
+}
+
 // Match Slate's outline and solid number blocks without moving the name column.
 func (m *model) windowNumber(index string, current bool, width int, fg, bg string) string {
-	if m.orbitSymbols && !m.plain && len(index) == 1 && index[0] >= '1' && index[0] <= '9' {
-		base := 0xf51d2
-		if current {
-			base = 0xf51db
-		}
-		digit := string(rune(base + int(index[0]-'1')))
+	if digit := m.windowDigit(index, current); digit != "" {
 		if current {
 			// Ghostty needs the following blank cell to render the full-size digit.
 			const activeBG = "#563d39"
@@ -320,7 +347,12 @@ func (m *model) workspaceDetails(r row, w, h int) []string {
 			if p.current {
 				fg = sapphire
 			}
-			line += fill(paint(ansi.Truncate(p.index+" "+p.wname, cell-1, "…"), fg, mantle, p.current), cell, mantle)
+			prefix := p.index + " "
+			if digit := m.windowDigit(p.index, p.current); digit != "" {
+				// Reserve a second cell for Ghostty's full-width glyph.
+				prefix = digit + "  "
+			}
+			line += fill(paint(ansi.Truncate(prefix+p.wname, cell-1, "…"), fg, mantle, p.current), cell, mantle)
 		}
 		lines = append(lines, fill(line, w, mantle))
 	}

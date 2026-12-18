@@ -11,13 +11,13 @@ type actionGroup struct{ name, color string }
 
 func (c choice) group() actionGroup {
 	switch c.key {
-	case "enter", "back", "ctrl+p", "ctrl+y":
+	case "review-trees", "review-branches", "pr-reveal", "pr-open", "pr-issue", "enter", "back", "ctrl+p", "ctrl+y":
 		return actionGroup{"Navigation", sapphire}
-	case "ctrl+g", "snooze", "ctrl+o":
+	case "ctrl+g":
 		return actionGroup{"Requests", peach}
-	case "favorite", "copy-path", "copy-branch", "copy-ticket":
+	case "pr-copy", "pr-report", "pr-refresh", "favorite", "copy-path", "copy-branch", "copy-ticket":
 		return actionGroup{"Utilities", green}
-	case "ctrl+x", "ctrl+d":
+	case "tree-bulk", "tree-branch", "tree-remove", "tree-delete", "ctrl+x", "ctrl+d":
 		return actionGroup{"Danger zone", red}
 	default:
 		return actionGroup{"Workspace", mauve}
@@ -25,7 +25,7 @@ func (c choice) group() actionGroup {
 }
 
 var actionIcons = map[string]string{
-	"enter": "↵", "back": "󰋚", "ctrl+p": "◫", "ctrl+y": "", "ctrl+g": "✓", "snooze": "󰒲", "ctrl+o": "▶",
+	"enter": "↵", "back": "󰋚", "ctrl+p": "◫", "ctrl+y": "", "ctrl+g": "✓",
 	"new-session": sessionIcon, "new-window": "", "split": "◧", "ctrl+r": "", "rename-pane": "",
 	"favorite": "", "copy-path": "", "copy-branch": "", "copy-ticket": "󰓹", "ctrl+x": "×", "ctrl+d": "󰍃",
 }
@@ -108,7 +108,7 @@ func (d *dialog) paletteLine(i int, b dialogBounds, m *model) string {
 		return fill(paint(title, group.color, crust, true)+paint(strings.Repeat("─", max(0, w-l.Width(title)-2)), edge, crust, false), w, crust)
 	}
 	fg, bg, hint := text, crust, muted
-	danger := item.key == "ctrl+x" || item.key == "ctrl+d"
+	danger := treeRemoval(item.key) || item.key == "ctrl+x" || item.key == "ctrl+d"
 	if danger {
 		fg = red
 	}

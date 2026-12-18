@@ -9,13 +9,22 @@ import (
 
 // Measure the filtered list once so scrolling and selection keep the same stops.
 type listColumns struct {
-	sessionCount                                             int
+	multiSession                                             bool
+	sessionCount, completion                                 int
 	index, number, description, agent, status, age, location int
 }
 
 func (m *model) columns(w int) listColumns {
 	c := listColumns{index: 1, number: 1}
 	var windowName, paneName int
+	if m.tab == overview {
+		for _, p := range m.ps {
+			if p.session != m.ps[0].session {
+				c.multiSession = true
+				break
+			}
+		}
+	}
 	for _, r := range m.list {
 		if r.kind == session {
 			c.sessionCount = max(c.sessionCount, len(quantity(r.count, "window")))
@@ -43,7 +52,8 @@ func (m *model) columns(w int) listColumns {
 		case overview:
 			name = m.identity(r.pane)
 			c.location = max(c.location, l.Width(r.location()))
-			if r.section == completed {
+			if r.section == completed && !r.overviewItem() {
+				c.completion = max(c.completion, l.Width(m.completionWindow(r.pane, c.multiSession, 0)))
 				label, _, _ = m.badge(pane{state: "done"})
 				age = m.elapsed(completionTime(r.pane))
 			}
@@ -60,6 +70,11 @@ func (m *model) columns(w int) listColumns {
 	c.description = min(stop+l.Width(m.icon(" ")), w/3)
 	c.location = min(c.location, w/3)
 	c.agent = min(c.agent, 12)
+	if c.multiSession {
+		c.completion = min(c.completion, w*2/5, 36)
+	} else {
+		c.completion = min(c.completion, w/4, 18)
+	}
 	return c
 }
 

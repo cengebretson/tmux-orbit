@@ -25,7 +25,7 @@ func queue() []pane {
 	return append(ps, ps[3], ps[6])
 }
 func TestInboxOrder(t *testing.T) {
-	for tab, want := range map[int]string{pending: "%5%4%3%2%1", snoozed: "%7%6", recent: "%2%1"} {
+	for tab, want := range map[int]string{pending: "%5%4%3%2%1", recent: "%2%1"} {
 		var got string
 		for _, r := range inboxRows(queue(), tab) {
 			got += r.id
@@ -43,11 +43,11 @@ func TestSelectionGuard(t *testing.T) {
 		t.Fatal(m.tab)
 	}
 	r := m.selected()
-	m.prompt = &action{r.id, r.mark.id, "snooze", 0}
+	a := action{r.id, r.mark.id, 0}
 	ps[4].mark.id = "new"
 	m.Update(snapshot{panes: ps})
-	if m.prompt != nil || m.notice == "" {
-		t.Fatal("stale prompt")
+	if a.current(m.selected()) {
+		t.Fatal("replacement accepted")
 	}
 	m.Update(snapshot{panes: fixture()})
 	if m.tab != pending || m.cardCount() != 0 {
@@ -86,7 +86,7 @@ func TestInboxLayout(t *testing.T) {
 		m := newModel(true)
 		m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
 		m.Update(snapshot{panes: queue()})
-		for _, tab := range []int{pending, snoozed, recent} {
+		for _, tab := range []int{pending, recent} {
 			m.tab = tab
 			m.rebuild()
 			v := m.View().Content
@@ -126,18 +126,15 @@ func TestLinkedSessionSearch(t *testing.T) {
 		name  string
 		tab   int
 		state string
-		until int64
 	}{
-		{"agents", active, "", 0},
-		{"working", pending, "", 0},
-		{"request", pending, "input", 0},
-		{"reminder", snoozed, "input", 123},
+		{"agents", active, ""},
+		{"working", pending, ""},
+		{"request", pending, "input"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ps := fixture()[1:]
 			for i := range ps {
 				ps[i].state = tc.state
-				ps[i].mark.until = tc.until
 			}
 			for query, index := range map[string]int{"": 0, "/work": 1, "work": 1, "/tools": 0} {
 				got := rows(ps, tc.tab, query, nil)
@@ -149,7 +146,7 @@ func TestLinkedSessionSearch(t *testing.T) {
 	}
 }
 
-func TestSnoozeConflict(t *testing.T) {
+func TestAckConflict(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
 	for name, body := range map[string]string{
@@ -161,11 +158,11 @@ echo stale`,
 			t.Fatal(err)
 		}
 	}
-	a := action{"%1", "abc", "snooze", 0}
+	a := action{"%1", "abc", 0}
 	// A conflicting deadline can arrive before the preflight or during the CLI call.
 	for _, deadline := range []string{"123", ""} {
 		t.Setenv("DEADLINE", deadline)
-		if got := a.run("5")(); got != result("Request changed · snooze cancelled") {
+		if got := a.run()(); got != result("Request changed · acknowledgement cancelled") {
 			t.Fatalf("deadline %q: %v", deadline, got)
 		}
 	}
@@ -185,8 +182,8 @@ echo stale`,
 	}
 	for _, until := range []int64{0, 123} {
 		t.Setenv("DEADLINE", deadline(until))
-		a := action{"%1", "abc", "ack", until}
-		if got := a.run("")(); got != result("Request changed · acknowledgement cancelled") {
+		a := action{"%1", "abc", until}
+		if got := a.run()(); got != result("Request changed · acknowledgement cancelled") {
 			t.Errorf("deadline %d: %v", until, got)
 		}
 	}

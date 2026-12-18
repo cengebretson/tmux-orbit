@@ -163,13 +163,16 @@ func run(inbox, dashboard, tree bool, client string, ui, next, back bool, from s
 		return cmd.Run()
 	}
 	m := newModel(inbox)
+	m.pr.pullConfig = configurePulls(state.origin)
 	m.previous = state.read("back")
 	m.visit = state.read("visit")
 	m.orbitSymbols = (useSymbols || variant > 0) && !m.plain
 	m.orby = variant
 	if m.orbitSymbols {
-		settings, err := tm("display-message", "-p", "-c", client, "#{E:@orbit_tab_left}#{E:@orbit_tab_right}|#{@orbit-activity-graph}")
+		settings, err := tm("display-message", "-p", "-c", client, "#{E:@orbit_tab_left}#{E:@orbit_tab_right}|#{@orbit-activity-graph}|#{@orbit-frame}")
 		caps, graph, _ := strings.Cut(settings, "|")
+		graph, frame, _ := strings.Cut(graph, "|")
+		m.squareFrameEnabled = err == nil && frame == "square-medium"
 		m.softCaps = err == nil && caps == softLeft+softRight
 		// A Symbols preset alone doesn't guarantee the client has the 3.008 glyphs.
 		m.widgets.enabled = err == nil && graph == "rotate"
@@ -188,7 +191,7 @@ func run(inbox, dashboard, tree bool, client string, ui, next, back bool, from s
 		}
 	}
 	for _, a := range m.dispatchableAcks() {
-		if msg := a.run("")().(result); msg != "Acknowledged" {
+		if msg := a.run()().(result); msg != "Acknowledged" {
 			fmt.Fprintln(os.Stderr, msg)
 		}
 	}
@@ -230,9 +233,6 @@ func (p pane) target() string { return p.session + ":" + p.window + "." + p.id }
 func (p pane) location() string { return p.sname + " / " + p.wname }
 
 func (p pane) status() string {
-	if p.mark.until > 0 {
-		return "Snoozed"
-	}
 	switch p.state {
 	case "input":
 		return "Input"

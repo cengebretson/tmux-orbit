@@ -22,7 +22,7 @@ func deadline(until int64) string {
 }
 
 func (m *model) queuePanes(tab int) []pane {
-	if len(m.queued) == 0 || (tab != pending && tab != snoozed) {
+	if len(m.queued) == 0 || tab != pending {
 		return m.ps
 	}
 	var visible []pane
