@@ -1,8 +1,7 @@
 # tmux-orbit contributor guide
 
-Read README.md for current behavior and CHANGELOG.md for pending changes.
-SPEC.md records the original plan. Check the implementation before treating a
-proposal there as shipped.
+Use README.md for setup and user workflows, SPEC.md for implementation
+invariants and CHANGELOG.md for changes by release.
 
 ## Boundaries
 

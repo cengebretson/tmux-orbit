@@ -7,7 +7,7 @@ Orbit opens a searchable popup over your current pane. It works with tmux alone.
 
 *Overview with [tmux-attention](https://github.com/cengebretson/tmux-attention) and sample tasks.*
 
-[Install with TPM](#install-with-tpm) · [Manual install](#install-a-release-manually) · [Keyboard shortcuts](#try-it) · [Font setup](#orbit-symbols)
+[Install with TPM](#install-with-tpm) · [Manual install](#install-a-release-manually) · [Keyboard shortcuts](#keyboard-shortcuts) · [Font setup](#orbit-symbols) · [Overview](#overview) · [PRs](#pull-requests) · [Local cleanup](#cleanup-inside-prs)
 
 ## Features
 
@@ -117,16 +117,29 @@ With tmux-attention, Orbit opens Overview by default. Use `--workspace` for the 
 `--overview` for an explicit dashboard launch. The legacy `--inbox`
 entry point opens a focused request queue, falling back to Agents when
 there are only tracked agents. Tab cycles through the available views.
-The launcher uses
-the current tmux socket. For a custom tmux binding pass
+The launcher uses the current tmux socket. For a custom tmux binding pass
 `--client "#{client_name}"` to identify the invoking client explicitly.
 When multiple clients share one session they also share its selected window.
 
+### Detecting tmux-attention
+
+Orbit checks for tmux-attention’s loaded tab icon setting or
+pane markers and history on each refresh. An open Workspace keeps its search
+when the extra views appear. Having the CLI on PATH alone does not enable them.
+
+Orbit reads tmux-attention pane state. Marker actions use the CLI on PATH or the copy in TPM’s tmux-attention plugin.
+Update tmux-attention alongside Orbit. Acknowledgements require a CLI that
+supports `ack --expect-until`. Orbit leaves the request in place if the CLI
+rejects that option.
+
+## Keyboard shortcuts
+
+Press `?` for grouped shortcuts and Smart Search examples. Use the arrow
+keys, mouse wheel, Page Up or Page Down to scroll. Esc returns to the
+same selection and search.
+
 | Key | Action |
 | --- | --- |
-| Alt-7 | Open PRs when a provider is configured |
-| F4 in History | Cycle 24h (default), 1h, 3h, 6h and 12h |
-| F6 / F7 | In rotating mode, switch widgets / pause or resume rotation |
 | Type, Backspace, Ctrl-U | Search, edit, clear |
 | Up / Down | Move selection |
 | Ctrl-Right | Accept the suggested search suffix for the current selection |
@@ -135,10 +148,11 @@ When multiple clients share one session they also share its selected window.
 | Home / End | Move to the start or end of the query |
 | Delete / Ctrl-W | Delete the next character or the previous word |
 | Tab / Shift-Tab | Accept a suggested filter with Tab, otherwise cycle views and restore each search |
-| Ctrl-A | Toggle Workspace and the last non-Workspace view |
+| Ctrl-A | Toggle Workspace and the last non-Workspace view, or select eligible rows during bulk cleanup |
 | Ctrl-T | Open Agents |
 | F5 or Ctrl-K → Jump back | Return to the previous Orbit destination |
 | Alt-1 / Alt-2 / Alt-3 / Alt-5 / Alt-6 | Workspace, requests, Agents, History or Overview |
+| Alt-7 | Open PRs when a provider is configured |
 | Space | Expand details when search is empty, otherwise type a space |
 | Ctrl-F | Expand PR or cleanup details, or terminal output for a pane. Esc restores the previous layout. |
 | Ctrl-G | Queue acknowledgement and select the next request |
@@ -152,12 +166,63 @@ When multiple clients share one session they also share its selected window.
 | Ctrl-P or F2 | Toggle the preview |
 | Ctrl-Y | Switch between Details and live terminal output outside the PRs tab |
 | Page Up / Page Down | Scroll details or terminal output |
-| Enter | Jump to the selected session, window or pane, or open the selected Overview item |
+| Enter | Jump to the selected session, window or pane, or follow the selected item in Overview or PRs |
 | ? / Esc | Show help / dismiss help or exit |
+
+| Key | Where it applies |
+| --- | --- |
+| F3 | Cycle the activity graph range |
+| F4 | In History, change the time range. In PRs, cycle PRs, Worktrees and Branches. |
+| F6 / F7 | Switch widgets or pause and resume a rotating header |
+| F8 | Refresh PRs and cleanup assessments in PRs or GitHub-backed Overview |
+| Ctrl-O / F9 | Open the selected PR in a browser or follow its linked Jira issue |
+
+### Search and actions
+
+Hover highlights tabs and rows without changing selection. Ctrl-L hides task
+descriptions in the tree and reduces cards to one row. Search suggestions
+appear in muted text and only affect the query when accepted. Each tab
+remembers its query and cursor position. Click within the search text to
+move the cursor. The focused field uses a blinking bar, steady in static mode.
+
+Start with an agent (`@codex`), state (`#working`, `#blocked`) or session
+(`/tools`). Tab accepts a suggested filter. Ctrl-Right also completes
+ordinary text. In Overview, searching by agent, state or ticket such as
+`DEMO-123` includes matching idle panes.
+
+Combine filters in any order before search text. Each word must occur
+within a single field, ignoring case. Words can match different fields
+in any order. Use `~` before the text for fuzzy matching, for example
+`@codex ~tsts` to find “tests”. Agents and History show matching and
+total counts on the selected tab when filtered. For example,
+`@claude #blocked /tools` finds blocked Claude panes in matching sessions.
+`/tools @claude #input login` also searches for “login”. All filters must
+match. History checks the event's state and the pane's current agent and
+session.
+
+Ctrl-K or `>` opens the action palette for the selected target. Orbit groups available
+commands under Navigation, Requests, Workspace, Utilities and Danger zone.
+Short popups use inline labels when space allows. Only sessions with attached
+clients offer Detach. Copy actions depend on the selected pane’s available
+directory, branch and ticket. Type to hide headings and fuzzy-filter
+actions, use Up/Down or Tab to choose, and press Enter to run. Ctrl-U clears
+the action filter. Esc returns to the original search and selection.
+Kill and detach still require confirmation. Hover highlights
+an option without moving the keyboard selection. Click to select it and press
+Enter to run it.
+
+The palette can copy a directory, branch or ticket key to a tmux paste buffer.
+Clipboard forwarding depends on the client and terminal settings.
+
+## Overview
 
 **Overview** opens first with tmux-attention. Click a heading or press Left on a row to fold
 its section. Right or Enter expands it. Searching temporarily reveals matches
 inside folded sections. Alt-2 clears the Overview search and jumps to requests.
+
+Without a PR provider, **Needs attention** lists requests, **Working now**
+shows active agents and **Recently completed** shows finished tasks.
+Use Ctrl-T to see idle agents too.
 
 **Smart Overview** appears when PRs are enabled. **Needs you** combines live
 requests with non-draft PRs that have conflicts, failed checks, change requests
@@ -165,10 +230,11 @@ or open threads. **In progress** shows working agents. **Completed & ready** inc
 completed work and approved PRs with passing checks, no pending checks or open
 threads, complete results and a clean merge state. A matching agent and PR in
 the same section share a row when the checkout identifies a single PR.
+
 Completed pane rows show the numbered window and the recorded outcome.
 When multiple sessions are visible, each row includes the session name.
 Routine shell completions leave Overview after one hour and other pane
-completions after 12 hours. History retains its own time range. The recap
+completions after 12 hours. Ages and sorting use the original event time when available. The recap
 omits completions already shown in this section.
 For generic notifications Orbit uses the current pane summary when available.
 The notification history does not store a snapshot of that summary.
@@ -194,6 +260,17 @@ you browse. Opening Workspace alone does not advance the visit time.
 History and the recap identify the session and numbered window. Completed
 events keep specific details and omit the generic “Response ready” message.
 
+Each attached client has its own previous destination and Overview visit
+time. These live in tmux server options alongside fingerprints for events
+on the visit boundary. Reattaching resets these client-specific records. Clients sharing
+a session still share tmux's active window and pane.
+
+### Counters and activity
+
+**Waiting** counts active Input, Blocked and Review requests. **Done**
+counts uncleared completions within the one-hour and 12-hour limits above.
+A cleared event can still appear in the completed list.
+
 Click a nonzero counter to focus working, waiting or uncleared completed
 items in Overview or the first idle agent in Agents.
 The orbit indicator moves while agents work unless `ORBIT_STATIC=1` is set.
@@ -201,120 +278,18 @@ At 146 columns and above, the title, tabs and counters share a single row.
 Click the activity graph or event count to open History. The graph
 shades from lavender to cyan and highlights the most recent interval.
 
-For a smooth activity curve, install [Orbit Symbols](#orbit-symbols) 3.008
-or newer and update the font mapping on every attached terminal. Enable
-the curve in tmux.conf and launch Orbit with `--symbols` or an Orby preset.
-
-```tmux
-set -g @orbit-activity-graph curve
-```
-
-The dot at the right marks the newest interval. Click the rounded time
-selector or press F3 to animate the change between ranges. `ORBIT_STATIC=1`
-keeps the dot still and switches ranges immediately. Leave the option unset
-for older fonts. Plain mode and popups without Orbit Symbols use Braille.
-
-In `rotate` mode, Workspace shows a 12-cell heatmap beside each session
-when space allows. It stays visible as the header rotates. In `curve` mode,
-sessions use sparklines. Both styles share a scale across sessions and follow the F3 range.
-They stay visible when you collapse a session. Selection moves immediately
-while the highlight glides into place. Set `ORBIT_STATIC=1` to skip the glide.
-
-### Rotating header
-
-With Orbit Symbols 3.009 or newer mapped on every client, use this setting
-instead of `curve`. Launch with `--symbols` or an Orby preset and tmux-attention.
-
-```tmux
-set -g @orbit-activity-graph rotate
-```
-
-Orbit alternates between Activity and Heatmap every ten seconds, starting
-on Activity. Hover to hold a view.
-Scroll over the widget or press F6 to switch manually. F7 pauses or resumes
-rotation for this popup. Static mode keeps manual switching available.
-
-| Widget | What it shows | Click |
-| --- | --- | --- |
-| Activity | Event counts across twelve intervals, newest on the right | History |
-| Heatmap | The same intervals as Activity. Taller, warmer cells mark busier intervals relative to the peak. | History |
-
-Click the time selector or press F3 to change the range for both views.
-
-Press `?` for grouped shortcuts and Smart Search examples. Use the arrow
-keys, mouse wheel, Page Up or Page Down to scroll. Esc returns to the
-same selection and search.
-
-Combine filters in any order before search text. Each word must occur
-within a single field, ignoring case. Words can match different fields
-in any order. Use `~` before the text for fuzzy matching, for example
-`@codex ~tsts` to find “tests”. Agents and History show matching and
-total counts on the selected tab when filtered. For example,
-`@claude #blocked /riskos` finds blocked Claude panes in matching sessions.
-`/riskos @claude #input login` also searches for “login”. All filters must
-match. History checks the event's state and the pane's current agent and
-session. Tab completes the last filter without replacing the earlier ones.
-
-Type `@`, `#` or `/` to see suggestions from live panes. Keep typing to
-narrow them and press Tab to accept the inline suggestion. Without a
-suggested filter, Tab switches views. Ctrl-Right also completes ordinary
-search text.
-
-Start a search with `@codex` for an agent, `#working` or `#blocked` for a
-state, or `/tools` for a session. Add a space and search text to narrow
-the results. In Overview, an agent, state, or ticket search such as
-`DEMO-123` also finds matching idle panes. Type `>` to open actions for
-the selected target, then filter with a command name such as `rename`.
-Press Esc to return without running an action.
-
-Use arrows or the mouse to select rows, Enter to jump and Right on a session
-to browse its windows in Workspace. Use Ctrl-G to acknowledge and Ctrl-Z
-to undo. Completion ages and ordering use the original event time when
-available, even if a marker was cleared later. Pinned working and idle
-agents have a collapsible Pinned section.
-Requests and live completions take precedence over pinning.
-Waiting ages turn peach after five minutes and red after fifteen.
-Working timestamps change color as elapsed time increases.
-Session rows summarize declared projects and window counts.
-
 Click the range label or press F3 to cycle through 12h, 24h, 1h, 3h and
 6h. Each popup starts at 12h. The count is the total for that range.
 The sparkline divides the range into twelve equal intervals, newest on
 the right. It counts retained timeline events from visible open panes,
 including repeated events. Linked panes count once. Search filters the rows
-while the chart stays global. With tmux-attention 0.22.0 or newer,
-History covers the last 24 hours per open pane. F4 narrows the timeline
-independently of the graph. Claiming, disowning or closing a pane clears
-its history. Older versions supply only the eight most recent events.
-Upgrading preserves those entries but cannot recover discarded events.
-Use #input to find past requests even after an agent returns to work.
-@agent, /session and ticket searches use current pane metadata.
+while the chart stays global.
 
-### Detecting tmux-attention
-
-Orbit checks for tmux-attention’s loaded tab icon setting or
-pane markers and history on each refresh. An open Workspace keeps its search
-when the extra views appear. Having the CLI on PATH alone does not enable them.
-
-Orbit reads tmux-attention pane state. Marker actions use the CLI on PATH or the copy in TPM’s tmux-attention plugin.
-Update tmux-attention alongside Orbit. Acknowledgements require a CLI that
-supports `ack --expect-until`. Orbit leaves the request in place if the CLI
-rejects that option.
+## Requests and history
 
 ### Jump to a request
 
-**Jump back** returns to the exact session, window and pane you left via
-Orbit, including Option-N. Press F5 in the popup, use the action palette,
-or run `tmux-orbit --back`. With replacement bindings, Shift-Option-N works
-outside the popup. Use it again to switch between the two panes. Orbit
-skips closed or excluded targets and never substitutes a different link.
-
-Each attached client has its own previous destination and Overview visit
-time. These live in tmux server options alongside fingerprints for events
-on the visit boundary. Reattaching starts a fresh history. Clients sharing
-a session still share tmux's active window and pane.
-
-Option-N via bind.sh runs --next without opening the picker. It skips
+Option-N via bind.sh runs `--next` without opening the picker. It skips
 the current pane, requests deferred by tmux-attention and Done, prioritizing Input, Blocked,
 then Review, newest first within each state. Jumping never acknowledges
 a marker directly. To keep Input and Blocked visible when visiting a pane,
@@ -325,6 +300,40 @@ set -g @tmux_attention_clear_states "review done"
 set -g @tmux_attention_clear_delay 4
 ```
 
+### Acknowledge a request
+
+Ctrl-G immediately removes a request from the queue and advances to the next
+matching request. Ctrl-Z restores the most recent queued request.
+Orbit waits five seconds before sending each acknowledgement to
+tmux-attention. Closing Orbit or jumping to a pane sends any
+remaining acknowledgements immediately. If a refresh fails, Orbit pauses
+queued acknowledgements until a successful refresh revalidates them. Closing
+Orbit while refresh is failing leaves those requests unacknowledged.
+Orbit sends the original marker ID and expected deadline to tmux-attention.
+If either changes before the acknowledgement takes effect, Orbit leaves
+the replacement request untouched.
+
+### History
+
+With tmux-attention 0.22.0 or newer, History covers the last 24 hours per open pane. F4 changes the History range independently of the graph, cycling through
+24h (default), 1h, 3h, 6h and 12h. Claiming, disowning or closing a pane clears
+its history. Older versions supply only the eight most recent events.
+Upgrading preserves those entries but cannot recover discarded events.
+Use `#input` to find past requests even after an agent returns to work.
+`@agent`, `/session` and ticket searches use current pane metadata.
+
+The timeline groups consecutive matching events
+within 15 minutes of the newest occurrence and skips stale timer bookkeeping.
+Details shows the three newest groups by default. Ctrl-E expands all retained
+events and shows individual occurrences. Orbit stores no history.
+
+## Workspace and agents
+
+Orbit honors the jumper’s `@fzf_pane_switch_exclude-sessions` filter.
+A linked pane appears under every visible parent in Workspace and once in
+Agents. Searching by session selects the matching parent of a linked pane.
+Single-pane windows take one row.
+
 In Workspace, select a session to see agent activity, current tasks, declared
 projects and a window index. The percentage is the share of tracked agents
 working. A dot marks each session’s active window. Select a split window to
@@ -334,35 +343,64 @@ Dividers do nothing. For keyboard navigation use Right, Up/Down and Enter.
 The map uses live tmux coordinates and falls back to the text list when
 geometry is unavailable or a split is too small to label.
 
-Hover highlights tabs and rows without changing selection. Ctrl-L hides task
-descriptions in the tree and reduces cards to one row. Search suggestions
-appear in muted text and only affect the query when accepted. Each tab
-remembers its query and cursor position. Click within the search text to
-move the cursor. The focused field uses a blinking bar, steady in static mode.
+Ctrl-K offers **Pin in Agents** for tracked agents. Pins follow the tmux pane
+until unpinned or the pane closes. Working and idle pins appear
+in a collapsible Pinned section. Requests and live completions take
+precedence over pinning.
 
-Ctrl-K opens the action palette for the selected target. Orbit groups available
-commands under Navigation, Requests, Workspace, Utilities and Danger zone.
-Short popups use inline labels when space allows. Only sessions with attached
-clients offer Detach. Copy actions depend on the selected pane’s available
-directory, branch and ticket. Type to hide headings and fuzzy-filter
-actions, use Up/Down or Tab to choose, and press Enter to run. Ctrl-U clears
-the action filter. Esc returns to the original search and selection.
-Kill and detach still require confirmation. Hover highlights
-an option without moving the keyboard selection. Click to select it and press
-Enter to run it. The thicker segment of the right border tracks preview scroll
-position.
+### Jump back
+
+**Jump back** returns to the exact session, window and pane you left via
+Orbit, including Option-N. Press F5 in the popup, use the action palette,
+or run `tmux-orbit --back`. With replacement bindings, Shift-Option-N works
+outside the popup. Use it again to switch between the two panes. Orbit
+skips closed or excluded targets and never substitutes a different link.
+
+### Pane previews
+
+The preview opens automatically at 120 popup columns. Below 100 columns,
+opening it fills the popup. A snapshot refreshes every three seconds.
+
+Details shows the current task and any pending question first. Directory
+shows the pane’s working directory. Git lists the worktree, branch and any
+cached PR information when a repository is detected. Both sections appear
+above the timeline. Details never captures terminal output.
+
+The latest cleared event appears separately from any current request. Inbox cards highlight questions from the marker
+reason, activity or task when available. Orbit does not infer a question
+from terminal output.
+
+Ctrl-Y shows a live terminal preview. Ctrl-F expands it. Both refresh about
+once per second and retain terminal colors and text styling. Scroll up to
+pause the feed and return to the bottom to resume. Orbit reads the visible
+screen plus up to 60 lines of history and ignores terminal commands.
 
 Click a tab or card to select it. Scroll over the list to move the selection
 or over the preview to read more. A range on the lower border indicates
-additional content. Waiting counts active Input, Blocked and Review requests.
-Done counts uncleared completions within the same time limits as Overview. Use ↑/↓, the wheel or a
-click to select requests and working agents below them. Search filters both
-sections. Enter jumps to the selected pane. Ctrl-T includes idle agents too.
+additional content. The thicker segment on the right tracks scroll position.
 
-Ctrl-K offers **Pin in Agents** for tracked agents. Pins follow the tmux pane
-until unpinned or the pane closes. The palette can copy the directory,
-detected branch or ticket key into a tmux paste buffer. Clipboard forwarding
-depends on the client and terminal settings.
+## Managing the workspace
+
+Ctrl-R renames a single-pane window from any view. In split windows, select
+the window row to rename the window or a pane row to rename that pane.
+Ctrl-K → Rename pane lets you label a lone pane independently. Session rows
+always rename the session. Filtering a split down to one match preserves
+the pane target.
+
+Ctrl-K also offers explicit creation options. To split a single-pane window,
+select its window row and choose **Split pane**. New windows accept an empty
+name for automatic naming. Pane renames set both `@pane_name` and the pane
+title. The Details panel reads the selected directory’s Git branch locally
+and shows cached PR status when the pane is active in its window.
+
+Check the displayed target before pressing **y** to split, kill or detach.
+Esc cancels. Killing a linked window affects every session that shares it.
+Closing its final pane also closes the window. Orbit rechecks the target
+before submitting a command and cancels stale prompts on refresh.
+Orbit checks agent ownership and the panes covered by a kill confirmation,
+including panes hidden by a search. A new claim also resets a scrolled
+terminal preview. Older tmux-attention versions expose only the owner ID,
+so Orbit cannot distinguish two launches that reuse that ID on those versions.
 
 ## Pull requests
 
@@ -561,6 +599,74 @@ Only number, title and HTTPS URL are required, plus repository in all scope.
 Optional fields include `headRepository`, `mergeStateStatus`, `labels`,
 `requestedReviewers`, RFC 3339 `updatedAt` and `jira` with key, status and URL.
 
+## Display
+
+Orbit uses rounded cards and colored tabs on larger terminals. Spacious
+Agents cards reserve a second line for notes and leave one blank line between
+cards. Working timestamps turn sapphire at 10 minutes, lavender at 30 minutes
+and mauve at one hour. The time beside a request measures its age.
+Details shows the duration of a concurrent agent turn separately. The clock
+and animations run locally between tmux snapshots.
+Waiting ages turn peach after five minutes and red after fifteen.
+
+Orbit reads the single-cell status icons and working animation from
+tmux-attention on each refresh. The default working star cycles through
+✧ ✦ ✶ ✦. A static ✦ indicates a working turn when motion is off.
+The robot identifies Codex. Change the icons or frames in tmux-attention
+and reload that plugin to update the picker. A single-cell
+`@tmux_attention_icon_pinned` overrides the preset pin on agent cards and in
+the action palette. Plain mode keeps the standard star on cards.
+
+A Nerd Font supplies the icons and rounded tab ends. Use
+`ORBIT_PLAIN=1 ./tmux-orbit` for standard Unicode symbols or
+`ORBIT_STATIC=1 ./tmux-orbit` to disable motion. The header rotates while agents work,
+changed rows and new request counts briefly light up, a check fades after completion,
+fresh requests pulse for 12 seconds, and the undo bar shrinks as its deadline
+approaches. Static mode keeps the numeric countdown. Empty views use the
+whole popup and restore the preview when a selection becomes available.
+
+### Activity curve
+
+For a smooth activity curve, install [Orbit Symbols](#orbit-symbols) 3.008
+or newer and update the font mapping on every attached terminal. Enable
+the curve in tmux.conf and launch Orbit with `--symbols` or an Orby preset.
+
+```tmux
+set -g @orbit-activity-graph curve
+```
+
+The dot at the right marks the newest interval. Click the rounded time
+selector or press F3 to animate the change between ranges. `ORBIT_STATIC=1`
+keeps the dot still and switches ranges immediately. Leave the option unset
+for older fonts. Plain mode and popups without Orbit Symbols use Braille.
+
+In `rotate` mode, Workspace shows a 12-cell heatmap beside each session
+when space allows. It stays visible as the header rotates. In `curve` mode,
+sessions use sparklines. Both styles share a scale across sessions and follow the F3 range.
+They stay visible when you collapse a session. Selection moves immediately
+while the highlight glides into place. Set `ORBIT_STATIC=1` to skip the glide.
+
+### Rotating header
+
+With Orbit Symbols 3.009 or newer mapped on every client, use this setting
+instead of `curve`. Launch with `--symbols` or an Orby preset and tmux-attention.
+
+```tmux
+set -g @orbit-activity-graph rotate
+```
+
+Orbit alternates between Activity and Heatmap every ten seconds, starting
+on Activity. Hover to hold a view.
+Scroll over the widget or press F6 to switch manually. F7 pauses or resumes
+rotation for this popup. Static mode keeps manual switching available.
+
+| Widget | What it shows | Click |
+| --- | --- | --- |
+| Activity | Event counts across twelve intervals, newest on the right | History |
+| Heatmap | The same intervals as Activity. Taller, warmer cells mark busier intervals relative to the peak. | History |
+
+Click the time selector or press F3 to change the range for both views.
+
 ## Orbit Symbols
 
 [Orbit Symbols 3.0](font/OrbitSymbols3-Regular.ttf) is the only Orbit font
@@ -687,88 +793,6 @@ installer and release archive use only `OrbitSymbols3-Regular.ttf` and need
 no Python. Keep the glyph order stable when editing the
 drawings because the picker addresses them by codepoint.
 
-## Display
-
-Orbit uses rounded cards and colored tabs on larger terminals. Spacious
-Agents cards reserve a second line for notes and leave one blank line between
-cards. Working timestamps turn sapphire at 10 minutes, lavender at 30 minutes
-and mauve at one hour. The time beside a request measures its age.
-Details shows the duration of a concurrent agent turn separately. The clock
-and animations run locally between tmux snapshots.
-
-Orbit reads the single-cell status icons and working animation from
-tmux-attention on each refresh. The default working star cycles through
-✧ ✦ ✶ ✦. A static ✦ indicates a working turn when motion is off.
-The robot identifies Codex. Change the icons or frames in tmux-attention
-and reload that plugin to update the picker. A single-cell
-`@tmux_attention_icon_pinned` overrides the preset pin on agent cards and in
-the action palette. Plain mode keeps the standard star on cards.
-
-A Nerd Font supplies the icons and rounded tab ends. Use
-`ORBIT_PLAIN=1 ./tmux-orbit` for standard Unicode symbols or
-`ORBIT_STATIC=1 ./tmux-orbit` to disable motion. The header rotates while agents work,
-changed rows and new request counts briefly light up, a check fades after completion,
-fresh requests pulse for 12 seconds, and the undo bar shrinks as its deadline
-approaches. Static mode keeps the numeric countdown. Empty views use the
-whole popup and restore the preview when a selection becomes available.
-Ctrl-Y shows a live terminal preview. Ctrl-F expands it. Both refresh about
-once per second and retain terminal colors and text styling. Scroll up to
-pause the feed and return to the bottom to resume. Orbit reads the visible
-screen plus up to 60 lines of history and ignores terminal commands.
-
-Details shows the current task and any pending question first. Directory
-shows the pane’s working directory. Git lists the worktree, branch and any
-cached PR information when a repository is detected. Both sections appear
-above the timeline. Details never captures terminal output. Press Ctrl-Y for
-a live terminal in the preview panel or Ctrl-F for a full-screen terminal.
-
-The preview opens automatically at 120 popup columns. Below 100 columns,
-opening it fills the popup. A snapshot refreshes every three seconds.
-Orbit honors the jumper’s `@fzf_pane_switch_exclude-sessions` filter.
-A linked pane appears under every visible parent in Workspace and once in
-Agents. Searching by session selects the matching parent of a linked pane.
-Single-pane windows take one row. Counts are independent of
-the current search. Details show the latest cleared event separately from
-any current request. Inbox cards highlight questions from the marker
-reason, activity or task when available. Orbit does not infer a question
-from terminal output. The timeline groups consecutive matching events
-within 15 minutes of the newest occurrence and skips stale timer bookkeeping.
-Details shows the three newest groups by default. Ctrl-E expands all retained
-events and shows individual occurrences. Orbit stores no history.
-
-Ctrl-G immediately removes a request from the queue and advances to the next
-matching request. Ctrl-Z restores the most recent queued request. Each acknowledgement waits five seconds before
-being sent to tmux-attention. Closing Orbit or jumping to a pane sends any
-remaining acknowledgements immediately. If a refresh fails, Orbit pauses
-queued acknowledgements until a successful refresh revalidates them. Closing
-Orbit while refresh is failing leaves those requests unacknowledged.
-Orbit sends the original marker ID and expected deadline to tmux-attention.
-If either changes before the acknowledgement takes effect, Orbit leaves
-the replacement request untouched.
-
-## Managing the workspace
-
-Ctrl-R renames a single-pane window from any view. In split windows, select
-the window row to rename the window or a pane row to rename that pane.
-Ctrl-K → Rename pane lets you label a lone pane independently. Session rows
-always rename the session. Filtering a split down to one match preserves
-the pane target.
-
-Ctrl-K also offers explicit creation options. To split a single-pane window,
-select its window row and choose **Split pane**. New windows accept an empty
-name for automatic naming. Pane renames set both `@pane_name` and the pane
-title. The Details panel reads the selected directory’s Git branch locally
-and shows cached PR status when the pane is active in its window.
-
-Check the displayed target before pressing **y** to split, kill or detach.
-Esc cancels. Killing a linked window affects every session that shares it.
-Closing its final pane also closes the window. Orbit rechecks the target
-before submitting a command and cancels stale prompts on refresh.
-Orbit checks agent ownership and the panes covered by a kill confirmation,
-including panes hidden by a search. A new claim also resets a scrolled
-terminal preview. Older tmux-attention versions expose only the owner ID,
-so Orbit cannot distinguish two launches that reuse that ID on those versions.
-
 ## Optional bindings
 
 Running Orbit directly leaves your shortcuts alone. To replace the jumper
@@ -791,6 +815,8 @@ previous bindings. A server restart also drops these temporary bindings.
 
 ## Verify
 
+Run these checks from a source checkout.
+
 ```sh
 go test ./...
 go vet ./...
@@ -812,5 +838,3 @@ The smoke test starts two clients on an isolated tmux socket. It checks
 keyboard and status-left launches, linked windows, search, resize, exact
 jumps, management actions, cancellation and simulated phone mirror routing.
 The optional attention run also tests replacing a marker mid-prompt.
-
-See [SPEC.md](SPEC.md) for the distribution plan.
