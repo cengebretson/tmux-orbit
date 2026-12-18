@@ -2,47 +2,27 @@
 
 ## Unreleased
 
-- Align the Done counter, ages and ordering with completion expiry. Match empty-state messages to section names and show session and window icons in History and the away recap.
+## 0.10.0
 
-- Remove Snooze and Resume from Orbit. Keep acknowledgement, undo and the existing navigation shortcuts.
+### Pull requests and local projects
 
-- Show session names in multi-session completion rows, expire old completions and avoid repeating them in the away recap.
+- Enable the optional PRs tab with GitHub or a custom JSON provider. GitHub loads in the background. Use Alt-7 to open PRs and F8 to refresh.
+- Switch between PRs, Worktrees and Branches with F4. Two-line rows show titles, status, local context and labels. Ctrl-L switches to compact rows.
+- See linked agents, branch comparisons, commits and changed files. Ctrl-F expands details. F9 opens Jira when configured.
+- Distinguish failed, pending and cancelled checks. A later successful run of the same job can supersede a cancellation on the same commit.
+- Review local cleanup candidates, ignored files and disk usage. Orbit rechecks each selected item before removal and requires confirmation.
 
-- Use the same session puzzle piece and numbered window in agent card borders and previews.
+### Overview and navigation
 
-- Hide stray pill edges behind Actions and confirmation dialogs while keeping the dialog controls rounded.
+- See actionable PRs, linked agents and verified cleanup candidates in Smart Overview. Shared rows connect matching PRs and panes.
+- Identify completed tasks by window and show session names when multiple sessions are visible. The away recap omits duplicate completions.
+- Use the original completion time for ordering, ages and expiry. Routine command completions leave Overview after one hour and other completions after 12 hours.
+- Remove Snooze and Resume. Ctrl-G acknowledges a request and Ctrl-Z undoes a queued acknowledgement.
+- Match History, agent cards and previews with session icons and numbered windows. Align card spacing, simplify elapsed times and clean up dialog backdrops.
 
-- Identify completed panes by numbered window and show specific outcomes or the current pane summary in Overview.
+### Orbit Symbols
 
-- Show the session puzzle piece and numbered window in pane previews and linked PR, worktree and branch details.
-
-- Give PRs, Worktrees and Branches two-line rows with label chips, quieter status indicators and collapsible groups.
-
-- Separate cancelled checks from failures in PR badges and Smart Overview. Show pending counts and keep replaced cancellations in PR details.
-
-- Add a flush square-medium frame with blue corner highlights. Enable `@orbit-frame square-medium` with Orbit Symbols 3.011 and the `U+FDD0-U+FDD7` mapping.
-
-- Soften the popup frame with subtle corner accents that follow the selected tab.
-
-- Use Slate’s outlined and filled window numbers in the session preview grid with Orbit Symbols.
-
-- Add Smart Overview with actionable PRs, linked agent context and a summary of verified worktree and branch cleanup candidates.
-
-- Add a Branches view, grouped cleanup assessments, filters, ignored path and disk usage previews, and confirmed bulk cleanup with per-item rechecks.
-
-- Align agent cards with or without notes and replace runtime blocks with subtle timestamp colors.
-
-- Connect Workspace and Agents previews to matching PRs, Jira links and local worktrees. Show the related pane and agent in PR details.
-
-- Switch between PRs, linked worktrees and local branches below search with F4, clicks or the mouse wheel. Inspect local state and confirm cleanup of verified merged worktrees through Ctrl-K.
-
-- Simplify the PR preview and expand it with Ctrl-F to see full links and paths. Esc restores the previous layout.
-
-- Align PR numbers, ticket keys, titles and status badges. Show a shared repository in section headings and the time since each update on wider panes.
-
-- Preload GitHub PRs in the background. Preview branch comparisons, commits, changed files, labels and worktrees. F9 opens a Jira link configured through the local environment.
-
-- Add an optional PRs tab (Alt-7) with GitHub and custom JSON providers, scoped repository discovery, review and CI filters, and jumps to matching tmux panes. F8 refreshes the list.
+- Install Orbit Symbols 3.011 and map U+FDD0-U+FDD7 to use the optional square-medium frame. The default popup frame has subtle corner highlights.
 
 ## 0.9.0
 
