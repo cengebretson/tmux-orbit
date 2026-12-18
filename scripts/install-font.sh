@@ -17,6 +17,7 @@ target="$dest/${font##*/}"
 if ! cmp -s "$font" "$target"; then
     if [[ -e $target || -L $target ]]; then
         # Only replace known, unmodified Orbit fonts.
+        v3010=83d72858f77a5e1ff8b849b7189ab6b035e038fa22ba6c987336646a8cc36558
         v3009=0bd8e4d33e24538540f280131e01c039ab626d56969c76fdacd33075158e7a4f
         v3008=914429fc6028615ee9694bba19f89478ff75c612c9928e5891cea2398ebec3f1
         original=07269d72522926e163ec5b982126417fb98c7c1d548ff5c798b9dd154634bf5a
@@ -32,7 +33,7 @@ if ! cmp -s "$font" "$target"; then
         else
             digest=$(shasum -a 256 "$target")
         fi
-        known=("$original" "$previous" "$v3002" "$v3003" "$v3004" "$v3005" "$v3006" "$v3007" "$v3008" "$v3009")
+        known=("$original" "$previous" "$v3002" "$v3003" "$v3004" "$v3005" "$v3006" "$v3007" "$v3008" "$v3009" "$v3010")
         if [[ -L $target || " ${known[*]} " != *" ${digest%% *} "* ]]; then
             echo "Different font already exists at $target" >&2
             exit 1
@@ -50,7 +51,7 @@ if ! cmp -s "$font" "$target"; then
         fc-cache "$dest"
     fi
 fi
-ranges=U+F5000-U+F502F,U+F5100-U+F51FC,U+F5700-U+F5705,U+F5800-U+F586F
+ranges=U+F5000-U+F502F,U+F5100-U+F51FC,U+F5700-U+F5705,U+F5800-U+F586F,U+FDD0-U+FDD7
 if [[ ${1:-} == --caps ]]; then
     # Only override Powerline slots when the user opts in.
     ranges+=,U+E0B9,U+E0BB,U+E0BD,U+E0BF

@@ -22,6 +22,7 @@ SOURCES = {
     "underline": ROOT / "v2/OrbitUnderline-Regular.ttf",
 }
 EXPECTED = {
+    *range(0xFDD0, 0xFDD8),
     *range(0xF5000, 0xF5030),
     *range(0xF5100, 0xF51FD),
     *range(0xF5700, 0xF5706),
@@ -167,6 +168,40 @@ def capsule(width, height, left=True, right=True):
     return pen.glyph()
 
 
+def square_glyphs():
+    """Flush strokes for 19 x 59 px cells with the baseline 41 px down.
+
+    Use internal noncharacters. Ghostty scales private-use symbols to the
+    text height, which leaves gaps when the cell has additional leading.
+    """
+    corner = [(0, 0), (19, 0), (19, 6), (6, 6), (6, 59), (0, 59)]
+    horizontal = [(0, 0), (19, 0), (19, 6), (0, 6)]
+    vertical = [(0, 0), (6, 0), (6, 59), (0, 59)]
+    for i, shape in enumerate([corner] * 4 + [horizontal] * 2 + [vertical] * 2):
+        pen = TTGlyphPen(None)
+        points = []
+        for x, y in shape:
+            if i in (1, 3, 7):
+                x = 19 - x
+            if i in (2, 3, 5):
+                y = 59 - y
+            # Ghostty matches the 1100-unit Symbols line to the primary
+            # 1320-unit line, rendering at 1.2 times the primary em.
+            units = 1000 / (32 * 1.2)
+            points.append((round(x * units), round((41 - y) * units)))
+        if i in (1, 2, 5, 7):
+            points.reverse()
+        pen.moveTo(points[0])
+        for point in points[1:]:
+            pen.lineTo(point)
+        pen.closePath()
+        for x in (0, 600):
+            pen.moveTo((x, -720))
+            pen.lineTo((x, 1440))
+            pen.closePath()
+        yield 0xFDD0 + i, pen.glyph()
+
+
 def build():
     glyphs, metrics, cmap = {}, {}, {}
     for group, path in SOURCES.items():
@@ -196,6 +231,11 @@ def build():
                     bearing = 0
                 glyphs[name] = glyph
                 metrics[name] = advance, bearing
+    for code, glyph in square_glyphs():
+        name = f"frame.{code:X}"
+        cmap[code] = name
+        glyphs[name] = glyph
+        metrics[name] = (600, 0)
     for code, glyph in activity_glyphs():
         assert code not in cmap
         name = f"activity.{code:X}"
@@ -215,7 +255,7 @@ def build():
     fb = FontBuilder(1000, isTTF=True)
     fb.font.recalcTimestamp = False
     fb.font["head"].created = fb.font["head"].modified = 3800000000
-    fb.font["head"].fontRevision = 3.010
+    fb.font["head"].fontRevision = 3.011
     fb.setupGlyphOrder(list(glyphs))
     fb.setupCharacterMap(cmap)
     fb.setupGlyf(glyphs)
@@ -224,10 +264,10 @@ def build():
     fb.setupNameTable(dict(
         familyName="Orbit Symbols 3.0",
         styleName="Regular",
-        uniqueFontIdentifier="Orbit Symbols 3.010",
+        uniqueFontIdentifier="Orbit Symbols 3.011",
         fullName="Orbit Symbols 3.0 Regular",
         psName="OrbitSymbols3-Regular",
-        version="Version 3.010",
+        version="Version 3.011",
     ))
     fb.setupOS2(sTypoAscender=900, sTypoDescender=-200,
                 usWinAscent=1310, usWinDescent=590)

@@ -54,7 +54,7 @@ done
 installed="$HOME/Library/Fonts/OrbitSymbols3-Regular.ttf"
 cmp font/OrbitSymbols3-Regular.ttf "$installed"
 mapping=$(scripts/install-font.sh --caps)
-[[ $mapping == *U+F5800-U+F586F* ]]
+[[ $mapping == *U+F5800-U+F586F*U+FDD0-U+FDD7* ]]
 echo custom > "$installed"
 if scripts/install-font.sh 2>error; then exit 1; fi
 grep -q 'Different font' error
