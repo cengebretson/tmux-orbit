@@ -508,7 +508,8 @@ func (m *model) render() string {
 		} else {
 			cols = m.columns(left)
 		}
-		for _, slot := range m.slots() {
+		slots := m.slots()
+		for _, slot := range slots {
 			i := slot.index
 			if m.tab == pulls {
 				if slot.heading || m.list[i].folded {
@@ -555,6 +556,17 @@ func (m *model) render() string {
 			} else {
 				body = append(body, m.card(r, left, on, cols)...)
 			}
+		}
+		if hints := m.agentHints(slots, left); len(hints) > 0 {
+			y := hints[0].y
+			for len(body) <= y {
+				body = append(body, "")
+			}
+			line := ""
+			for _, hint := range hints {
+				line = fill(line, hint.x, mantle) + m.pill(hint.text, sapphire, tint(sapphire), mantle)
+			}
+			body[y] = fill(line, left, mantle)
 		}
 		if len(body) == 0 {
 			msg := "No matching items · Ctrl-U clears search"

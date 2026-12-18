@@ -361,3 +361,55 @@ func TestCardWindowNumber(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentOverflowNavigation(t *testing.T) {
+	m := newModel(false)
+	m.Update(tea.WindowSizeMsg{Width: 166, Height: 27})
+	var ps []pane
+	for _, id := range []string{"%1", "%2", "%3", "%4", "%5", "%6", "%6"} {
+		ps = append(ps, pane{id: id, session: "$0", window: "@0", agent: "Codex", task: "Task " + id, claimed: true, running: id != "%6"})
+	}
+	m.Update(snapshot{panes: ps})
+	m.changeView(active)
+	check := func(want string) {
+		t.Helper()
+		lines := strings.Split(ansi.Strip(m.render()), "\n")
+		if len(lines) != m.h || !strings.Contains(lines[m.searchY()], want) {
+			t.Fatalf("want %s, got %q", want, lines[m.searchY()])
+		}
+		for _, hint := range m.agentHints(m.slots(), m.leftWidth()) {
+			if !strings.Contains(lines[m.bodyY()+hint.y], hint.text) {
+				t.Fatal("hint missing", hint)
+			}
+		}
+	}
+	check("1–3 of 6 agents ↓")
+	click := func(index int) {
+		t.Helper()
+		hints := m.agentHints(m.slots(), m.leftWidth())
+		if len(hints) <= index {
+			t.Fatal("missing scroll control")
+		}
+		h := hints[index]
+		m.Update(tea.MouseClickMsg{X: h.x + 4, Y: m.bodyY() + h.y, Button: tea.MouseLeft})
+		if m.cur().index != h.target {
+			t.Fatal("missed click", h)
+		}
+	}
+	click(0)
+	check("↑ 2–4 of 6 agents ↓")
+	click(0)
+	check("1–3 of 6 agents ↓")
+	m.move(5)
+	check("↑ 4–6 of 6 agents")
+	m.Update(tea.PasteMsg{Content: "Task %3"})
+	check("1 agent")
+	if len(m.agentHints(m.slots(), m.leftWidth())) > 0 {
+		t.Fatal("unexpected filtered hints")
+	}
+	m.Update(ctrl('u'))
+	m.Update(ctrl('l'))
+	check("6 agents")
+	m.Update(tea.WindowSizeMsg{Width: 45, Height: 8})
+	check("1–3/6 ↓")
+}

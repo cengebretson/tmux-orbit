@@ -284,6 +284,14 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 					}
 				}
 			}
+			if m.tab == active {
+				for _, hint := range m.agentHints(m.slots(), m.leftWidth()) {
+					if y == hint.y && x >= hint.x && x < hint.x+l.Width(hint.text)+2 {
+						m.navigate(hint.target)
+						return m.resetPreview()
+					}
+				}
+			}
 			if i := m.hitRow(y); i >= 0 {
 				glideCmd = m.navigate(i)
 			}

@@ -307,7 +307,26 @@ func (m *model) searchField(w int) searchField {
 		}
 		results = ansi.Truncate(results, max(6, w-32), "…")
 	}
-	f.tail = paint("  "+results+"  ", muted, surface, false)
+	tone := muted
+	if m.tab == active && m.leftWidth() > 0 {
+		if slots := m.slots(); len(slots) > 0 && len(slots) < total {
+			lo, hi := slots[0].index+1, slots[len(slots)-1].index+1
+			results = fmt.Sprintf("%d–%d of %d agents", lo, hi, total)
+			if w < 54 {
+				results = fmt.Sprintf("%d–%d/%d", lo, hi, total)
+			}
+			if lo > 1 {
+				results = "↑ " + results
+			}
+			if hi < total {
+				results += " ↓"
+			}
+			tone = sapphire
+		} else if w >= 48 {
+			results = quantity(total, "agent")
+		}
+	}
+	f.tail = paint("  "+results+"  ", tone, surface, false)
 	hints := ""
 	if len(value) == 0 && w >= 96 && m.searchFocused() {
 		hints = "/session   >actions  "
@@ -343,6 +362,9 @@ func (m *model) searchField(w int) searchField {
 		if w >= 72 {
 			hints += "Ctrl-U Clear"
 		}
+	}
+	if m.tab == active && l.Width(hints+f.tail)+24 > w {
+		hints = ""
 	}
 	f.tail = paint(hints, lavender, surface, false) + f.tail
 	f.width = max(1, w-f.x-l.Width(f.tail)-1)

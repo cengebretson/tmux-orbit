@@ -156,6 +156,44 @@ func (m *model) slots() []listSlot {
 	return slots
 }
 
+// Agent cards already end in a spacer. Use it for a continuation hint
+// when there isn't another free line. Compact lists use the search range.
+type agentHint struct {
+	text         string
+	x, y, target int
+}
+
+func (m *model) agentHints(slots []listSlot, width int) []agentHint {
+	if m.tab != active || len(slots) == 0 || slots[0].height == 1 || width < 1 {
+		return nil
+	}
+	first, last := slots[0], slots[len(slots)-1]
+	y := min(last.y+last.height, m.bodyHeight()-1)
+	var hints []agentHint
+	if first.index > 0 {
+		hints = append(hints, agentHint{text: fmt.Sprintf("↑ %d above", first.index), target: first.index - 1, y: y})
+	}
+	if n := len(m.list) - last.index - 1; n > 0 {
+		hints = append(hints, agentHint{text: fmt.Sprintf("↓ %d more", n), target: last.index + 1, y: y})
+	}
+	if len(hints) == 0 {
+		return nil
+	}
+	size := 4 * (len(hints) - 1)
+	for _, hint := range hints {
+		size += l.Width(hint.text) + 2
+	}
+	if size > width {
+		return nil
+	}
+	x := (width - size) / 2
+	for i := range hints {
+		hints[i].x = x
+		x += l.Width(hints[i].text) + 6
+	}
+	return hints
+}
+
 func (m *model) rowHeight() int {
 	if m.tab == pulls && !m.compact && m.bodyHeight() >= 5 {
 		return 2
