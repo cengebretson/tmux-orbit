@@ -23,6 +23,7 @@ func TestLivePulls(t *testing.T) {
 			m.Update(snap)
 			m.pr.pullConfig = parsePullConfig(map[string]string{"@orbit-pr-scope": scope, "@orbit-pr-provider": "github", "@orbit-pr-drafts": "on"}, "")
 			m.changeView(pulls)
+			clear(m.pr.folded[:]) // Count PRs, including drafts, rather than collapsed headings.
 			m.preview = false
 			start := time.Now()
 			cmd := m.requestPulls(force)
@@ -37,8 +38,19 @@ func TestLivePulls(t *testing.T) {
 			if !force && n != 1 {
 				t.Error("missed cache")
 			}
-			t.Logf("%s force=%t: %d PRs in %v", scope, force, len(m.list), time.Since(start))
-			if !force && scope == "workspace" && len(m.list) > 0 {
+			reviews := 0
+			for _, p := range m.pr.items {
+				for _, label := range p.Labels {
+					if len(p.LabelColors[label]) != 6 {
+						t.Fatal("missing GitHub label color")
+					}
+				}
+				if p.ForReview {
+					reviews++
+				}
+			}
+			t.Logf("%s force=%t: %d PRs (%d review requests) in %v", scope, force, len(m.list), reviews, time.Since(start))
+			if !force && scope == "workspace" && m.selected().pr != nil {
 				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 				defer cancel()
 				p := *m.selected().pr
@@ -57,7 +69,7 @@ func TestLivePulls(t *testing.T) {
 				}
 				linked := 0
 				for _, r := range m.list {
-					if r.pr.Jira.URL != "" {
+					if r.pr != nil && r.pr.Jira.URL != "" {
 						linked++
 					}
 				}

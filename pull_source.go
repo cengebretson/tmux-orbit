@@ -21,7 +21,7 @@ import (
 type pullConfig struct {
 	provider, scope, origin, command string
 	interval                         time.Duration
-	drafts                           bool
+	drafts, reviews                  bool
 }
 type checkout struct{ repo, branch string }
 type pullData struct {
@@ -44,7 +44,7 @@ type pullUpdate struct {
 }
 
 func configurePulls(origin string) pullConfig {
-	keys := []string{"@orbit-pr-provider", "@orbit-pr-scope", "@orbit-pr-drafts", "@orbit-pr-refresh", "@orbit-pr-command"}
+	keys := []string{"@orbit-pr-reviews", "@orbit-pr-provider", "@orbit-pr-scope", "@orbit-pr-drafts", "@orbit-pr-refresh", "@orbit-pr-command"}
 	opts, err := tm("display-message", "-p", "#{"+strings.Join(keys, "}\t#{")+"}")
 	fields := strings.Split(opts, "\t")
 	if err != nil || len(fields) != len(keys) {
@@ -62,6 +62,7 @@ func parsePullConfig(v map[string]string, origin string) pullConfig {
 		origin: origin, provider: v["@orbit-pr-provider"], scope: v["@orbit-pr-scope"],
 		drafts: v["@orbit-pr-drafts"] == "on", command: v["@orbit-pr-command"],
 	}
+	c.reviews = c.provider == "github" && v["@orbit-pr-reviews"] != "off"
 	if c.provider != "github" && c.provider != "custom" {
 		return pullConfig{}
 	}
@@ -253,6 +254,9 @@ func preparePulls(c pullConfig, repos map[string]string, paths map[string]checko
 	var names []string
 	for name := range repos {
 		names = append(names, name)
+		if c.reviews {
+			names = append(names, reviewPrefix+name)
+		}
 	}
 	slices.Sort(names)
 	cached := make([]pullCache, len(names))
@@ -302,7 +306,11 @@ func preparePulls(c pullConfig, repos map[string]string, paths map[string]checko
 						return
 					}
 				}
-				cached[i] = pullCache{time.Now(), items}
+				now := time.Now()
+				if err == nil && token != "" && !cached[i].At.IsZero() {
+					recordChanges(items, cached[i].Items, now)
+				}
+				cached[i] = pullCache{now, items}
 				if err == nil {
 					savePullCache(cacheFile(token, name), cached[i])
 				}

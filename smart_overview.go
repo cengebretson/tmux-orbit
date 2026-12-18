@@ -51,7 +51,7 @@ func (r row) overviewItem() bool { return r.cleanup != nil || r.pr != nil && r.t
 
 func (p pullRequest) overviewGroup() overviewSection {
 	switch p.group() {
-	case 0:
+	case 0, 4:
 		return attention
 	case 2:
 		if !p.Incomplete && p.Checks.Passed > 0 && p.Checks.Pending == 0 && p.MergeStateStatus == "CLEAN" {
@@ -70,13 +70,19 @@ func (m *model) addOverviewItems(q string) {
 	if m.pr.warning == "" {
 		for _, r := range m.pullRows(q) {
 			r.section = r.pr.overviewGroup()
+			if r.section == sectionCount && q == "" && r.pr.Change != "" {
+				stamp, _, _ := strings.Cut(m.visit, ":")
+				if since := num(stamp); since > 0 && r.pr.ChangedAt > since {
+					r.section = away
+				}
+			}
 			if r.section == sectionCount || (r.section == completed && m.pr.loading && m.now.Sub(m.pr.stamp) > m.pr.interval) {
 				continue
 			}
 			linked := slices.IndexFunc(m.list, func(agent row) bool {
 				return agent.kind == leaf && agent.section == r.section && agent.id != "" && agent.id == r.id && m.checkoutPull(m.pr.paths[agent.directory()]) == r.pr
 			})
-			if linked >= 0 {
+			if linked >= 0 && r.section != away {
 				label, _ := r.pr.status()
 				m.list[linked].summary = fmt.Sprintf("PR #%d · %s", r.pr.Number, label)
 				continue
@@ -128,6 +134,13 @@ func (m *model) overviewItemLine(r row, w int, on bool, bg string) string {
 		age = m.pullAge(r.pr)
 		if r.section == completed {
 			status = "Approved"
+		}
+		if r.pr.ForReview {
+			status = "Your review"
+			tone = sapphire
+		}
+		if r.pr.Change != "" {
+			title = safe(r.pr.Change) + " · " + title
 		}
 	}
 	right := paint(" "+status+" ", tone, bg, true)

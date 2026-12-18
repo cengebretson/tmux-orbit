@@ -209,7 +209,7 @@ func (m *model) completionWindow(p pane, multi bool, width int) string {
 }
 
 func (m *model) overviewLine(r row, w int, on bool, cols listColumns) string {
-	if r.section == away {
+	if r.section == away && r.pr == nil {
 		return m.historyLine(r, w, on, cols)
 	}
 	bg := m.rowBackground(r)

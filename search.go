@@ -337,7 +337,7 @@ func (m *model) searchField(w int) searchField {
 	if m.tab == pulls {
 		hints = ""
 		if w >= 130 && len(value) == 0 {
-			hints = "#failing   #threads   #approved  "
+			hints = "#reviews   #changed   #failing  "
 			if m.treeView() {
 				hints = "#safe  #dirty  #ignored  #merged  "
 			}

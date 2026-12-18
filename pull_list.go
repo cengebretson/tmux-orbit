@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -31,7 +32,34 @@ func (m *model) foldedPullRows(rows []row) []row {
 	return out
 }
 
-func (m *model) listTags(labels []string, room int, bg string) string {
+// Preserve GitHub's hue on the dark background. Raise low-luma text
+// toward white so even a black repository label stays readable.
+func (p *pullRequest) labelTone(name string) (string, string) {
+	hex := strings.TrimPrefix(p.LabelColors[name], "#")
+	if n, err := strconv.ParseUint(hex, 16, 24); len(hex) == 6 && err == nil {
+		base := "#" + hex
+		fg := base
+		luma := .299*float64(n>>16) + .587*float64(n>>8&255) + .114*float64(n&255)
+		if luma < 160 {
+			fg = widgetBlend(base, "#ffffff", (160-luma)/(255-luma))
+		}
+		return fg, widgetBlend(mantle, base, .16)
+	}
+	// Name-based colors also work with old cache entries and custom reports.
+	colors := [...]string{blue, mauve, green, peach}
+	var hash uint32
+	for _, ch := range name {
+		hash = hash*31 + uint32(ch)
+	}
+	fg := colors[hash%uint32(len(colors))]
+	return fg, tint(fg)
+}
+
+func (m *model) listTags(p *pullRequest, room int, bg string) string {
+	if p == nil {
+		return ""
+	}
+	labels := p.Labels
 	var result string
 	for i, label := range labels {
 		remaining := len(labels) - i
@@ -47,14 +75,8 @@ func (m *model) listTags(labels []string, room int, bg string) string {
 			}
 			break
 		}
-		// Stable tones keep the same tag recognizable across PRs.
-		colors := [...]string{blue, mauve, green, peach}
-		hash := uint32(0)
-		for _, ch := range label {
-			hash = hash*31 + uint32(ch)
-		}
-		color := colors[int(hash%uint32(len(colors)))]
-		chip := paint(" ", muted, bg, false) + m.pill(label, color, tint(color), bg)
+		fg, shade := p.labelTone(labels[i])
+		chip := paint(" ", muted, bg, false) + m.pill(label, fg, shade, bg)
 		result += chip
 		room -= l.Width(chip)
 	}
@@ -88,7 +110,7 @@ func (m *model) pullListEntry(r row, w int, on bool, c pullColumns) []string {
 		bg = tint(blue)
 	}
 	var title, status, color, age, ref, repo string
-	var labels []string
+
 	if t := r.tree; t != nil {
 		ref = safe(first(t.branch, filepath.Base(t.path)))
 		title = treeTitle(ref)
@@ -111,12 +133,16 @@ func (m *model) pullListEntry(r row, w int, on bool, c pullColumns) []string {
 		if p.Jira.Key != "" {
 			ref += " · " + safe(p.Jira.Key)
 		}
+		if p.ForReview && p.Author != "" {
+			ref += " · @" + safe(p.Author)
+		}
+		if p.Change != "" {
+			ref += " · " + safe(p.Change)
+		}
 		repo, age = c.names[p.Repository], m.pullAge(p)
 		status, color = p.status()
 	}
-	if r.pr != nil {
-		labels = r.pr.Labels
-	}
+
 	badge := paint("● "+status, color, bg, false)
 	if color == red || color == peach {
 		badge = m.pill(status, color, tint(color), bg)
@@ -137,10 +163,10 @@ func (m *model) pullListEntry(r row, w int, on bool, c pullColumns) []string {
 		meta += " · " + safe(r.sname)
 	}
 	room := w - 3
-	if len(labels) > 0 {
-		room -= l.Width(fmt.Sprintf(" +%d", len(labels)))
+	if r.pr != nil && len(r.pr.Labels) > 0 {
+		room -= l.Width(fmt.Sprintf(" +%d", len(r.pr.Labels)))
 	}
 	meta = ansi.Truncate(meta, room, "…")
-	info := paint(meta, muted, bg, false) + m.listTags(labels, w-3-l.Width(meta), bg)
+	info := paint(meta, muted, bg, false) + m.listTags(r.pr, w-3-l.Width(meta), bg)
 	return []string{prefix + line + paint(" ", text, bg, false), prefix + fill(info, w-2, bg)}
 }

@@ -17,11 +17,13 @@ import (
 )
 
 var pullGroups = [...]struct{ name, color string }{
-	{"Needs attention", peach}, {"Awaiting review", lavender}, {"Approved", green}, {"Drafts", muted},
+	{"Needs attention", peach}, {"Awaiting review", lavender}, {"Approved", green}, {"Drafts", muted}, {"Your review", sapphire},
 }
 
 func (p pullRequest) group() overviewSection {
 	switch {
+	case p.ForReview:
+		return 4
 	case p.IsDraft:
 		return 3
 	case p.HasMergeConflicts || p.Checks.needsAttention() || p.CopilotUnresolved+p.ReviewerThreads > 0 || p.ReviewDecision == "CHANGES_REQUESTED":
@@ -65,8 +67,8 @@ func (p pullRequest) status() (string, string) {
 }
 
 func (p pullRequest) matches(q string) bool {
-	fields := strings.ToLower(strings.Join([]string{p.Repository, p.Title, p.Branch, fmt.Sprintf("#%d", p.Number), p.Jira.Key, p.Jira.Status, strings.Join(p.Labels, " "), strings.Join(p.RequestedReviewers, " "), strings.ReplaceAll(p.ReviewDecision, "_", " ")}, " "))
-	flags := map[string]bool{"#draft": p.IsDraft, "#conflict": p.HasMergeConflicts, "#failing": p.Checks.Failed > 0, "#cancelled": p.Checks.Cancelled > 0, "#pending": p.Checks.Pending > 0, "#approved": p.ReviewDecision == "APPROVED", "#attention": p.group() == 0, "#waiting": p.group() == 1, "#threads": p.ReviewerThreads+p.CopilotUnresolved > 0}
+	fields := strings.ToLower(strings.Join([]string{p.Author, p.Change, p.Repository, p.Title, p.Branch, fmt.Sprintf("#%d", p.Number), p.Jira.Key, p.Jira.Status, strings.Join(p.Labels, " "), strings.Join(p.RequestedReviewers, " "), strings.ReplaceAll(p.ReviewDecision, "_", " ")}, " "))
+	flags := map[string]bool{"#reviews": p.ForReview, "#mine": !p.ForReview, "#changed": p.Change != "", "#draft": p.IsDraft, "#conflict": p.HasMergeConflicts, "#failing": p.Checks.Failed > 0, "#cancelled": p.Checks.Cancelled > 0, "#pending": p.Checks.Pending > 0, "#approved": p.ReviewDecision == "APPROVED", "#attention": p.group() == 0, "#waiting": p.group() == 1, "#threads": p.ReviewerThreads+p.CopilotUnresolved > 0}
 	for _, word := range strings.Fields(strings.ToLower(q)) {
 		term, exclude := strings.CutPrefix(word, "!")
 		match, known := flags[term]
@@ -241,6 +243,9 @@ func (m *model) pullLine(r row, w int, on bool, c pullColumns) string {
 		left += paint(padded(key, c.ticket)+"  ", lavender, bg, false)
 		title = pullTitle(title, key)
 	}
+	if p.Change != "" {
+		left += paint("● ", lavender, bg, true)
+	}
 	left += paint(title, text, bg, on)
 	label, color := p.status()
 	label = strings.Repeat(" ", (c.status-len(label))/2) + label
@@ -293,6 +298,12 @@ func (m *model) pullDetails(r row, w, h int) []string {
 		title = pullTitle(title, safe(p.Jira.Key))
 	}
 	wrap(title, text, true)
+	if p.ForReview && p.Author != "" {
+		field("Review", "Your review · PR by @"+p.Author, sapphire)
+	}
+	if p.Change != "" {
+		field("Changed", p.Change, lavender)
+	}
 	var meta []string
 	if p.IsDraft {
 		meta = append(meta, "Draft")
@@ -313,7 +324,8 @@ func (m *model) pullDetails(r row, w, h int) []string {
 	}
 	badges := ""
 	for _, label := range p.Labels {
-		chip := m.pill(ansi.Truncate(safe(label), max(1, w-6), "…"), peach, tint(peach), mantle)
+		fg, shade := p.labelTone(label)
+		chip := m.pill(ansi.Truncate(safe(label), max(1, w-6), "…"), fg, shade, mantle)
 		if badges != "" && l.Width(badges+chip) > w-4 {
 			line(badges)
 			badges = ""
