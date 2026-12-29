@@ -47,15 +47,27 @@ func BenchmarkCleanupRender(b *testing.B) {
 
 // Exercise pagination, JSON decoding and conversion independently of network latency.
 func BenchmarkPullFetch(b *testing.B) {
-	page := make([]map[string]any, 50)
+	page := make([]map[string]string, 50)
+	details := map[string]string{}
 	pages := make([][]byte, 2)
 	for i := range pages {
 		for j := range page {
-			page[j] = map[string]any{"number": i*50 + j + 1, "title": "Update application", "headRefName": "feature/login", "repository": map[string]string{"nameWithOwner": "org/app"}}
+			id := fmt.Sprint(i*50 + j + 1)
+			page[j] = map[string]string{"id": id}
+			node, _ := json.Marshal(map[string]any{"id": id, "state": "OPEN", "number": i*50 + j + 1, "title": "Update application", "headRefName": "feature/login", "repository": map[string]string{"nameWithOwner": "org/app"}})
+			details[id] = string(node)
 		}
 		pages[i], _ = json.Marshal(map[string]any{"search": map[string]any{"nodes": page, "issueCount": 100, "pageInfo": map[string]any{"hasNextPage": i == 0, "endCursor": "next"}}})
 	}
 	do := func(_ context.Context, _ string, vars map[string]any, out any) error {
+		if ids, ok := vars["ids"].([]string); ok {
+			nodes := make([]string, len(ids))
+			for i, id := range ids {
+				nodes[i] = details[id]
+			}
+			raw := []byte(`{"nodes":[` + strings.Join(nodes, ",") + `]}`)
+			return json.Unmarshal(raw, out)
+		}
 		if vars["after"] == "next" {
 			return json.Unmarshal(pages[1], out)
 		}

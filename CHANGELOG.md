@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Speed up fresh GitHub PR lists by loading review threads, CI and labels in parallel batches while preserving search order and cached results on batch failures.
+
 - Recheck Git and GitHub after worktree removal before deleting a branch. Keep branches with local dependents and report partial cleanup separately.
 - Separate input, cleanup updates, cards, previews, dialogs and footer code. Share UI components across lists and panels.
 - Add Linux and macOS CI, terminal screen regression tests and repeatable startup, rendering, PR and worktree benchmarks.

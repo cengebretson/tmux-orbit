@@ -47,6 +47,7 @@ type checkCount struct {
 	Count int
 }
 type ghPull struct {
+	State                                       string
 	Author                                      ghName
 	Comments                                    struct{ TotalCount int }
 	BaseRefName, BaseRefOid, HeadRefOid, ID     string
@@ -117,10 +118,18 @@ func (g ghPull) convert(ctx context.Context, do graphQuery) pullRequest {
 	return p
 }
 
+// Search for stable IDs first. The nested review and CI fields are much
+// slower when GitHub resolves every PR in a single search request.
 const pullQuery = `query($query:String!, $after:String) {
- search(type: ISSUE, query:$query, first:20, after:$after) {
+ search(type: ISSUE, query:$query, first:50, after:$after) {
   issueCount pageInfo {hasNextPage endCursor}
-  nodes { ... on PullRequest {
+  nodes { ... on PullRequest {id} }
+ }
+}`
+
+const pullNodesQuery = `query($ids:[ID!]!) {
+ nodes(ids:$ids) { ... on PullRequest {
+   state
    author{login} comments{totalCount} id number title url baseRefName baseRefOid headRefOid headRefName reviewDecision mergeable mergeStateStatus isDraft updatedAt
    repository {nameWithOwner} headRepository {nameWithOwner}
    labels(first:50) {nodes{name color} pageInfo{hasNextPage}}
@@ -131,7 +140,6 @@ const pullQuery = `query($query:String!, $after:String) {
    }}}}}
    reviewThreads(first:100){nodes{isResolved comments(first:1){totalCount nodes{author{login}}}} pageInfo{hasNextPage}}
   }}
- }
 }`
 
 type graphQuery func(context.Context, string, map[string]any, any) error
@@ -142,11 +150,13 @@ func githubProvider(token string) (pullProvider, error) {
 	if err != nil {
 		return nil, err
 	}
+	// One budget across all repositories, requested reviews and CI pages.
+	do := limitPullQueries(client.DoWithContext)
 	return func(ctx context.Context, repo, _ string) ([]pullRequest, error) {
 		if repo, review := strings.CutPrefix(repo, reviewPrefix); review {
-			return searchPulls(ctx, client.DoWithContext, repo, true)
+			return searchPulls(ctx, do, repo, true)
 		}
-		return queryPulls(ctx, client.DoWithContext, repo)
+		return queryPulls(ctx, do, repo)
 	}, nil
 }
 
@@ -168,25 +178,34 @@ func searchPulls(ctx context.Context, do graphQuery, repo string, review bool) (
 	}
 	vars := map[string]any{"query": query}
 	var out []pullRequest
+	seen := map[string]bool{}
 	for {
 		var result struct {
 			Search struct {
 				IssueCount int
-				Nodes      []ghPull
+				Nodes      []struct{ ID string }
 				PageInfo   pageInfo
 			}
 		}
 		if err := do(ctx, pullQuery, vars, &result); err != nil {
 			return nil, err
 		}
-		for _, g := range result.Search.Nodes {
-			if g.Number == 0 {
-				return nil, errors.New("missing pull request")
-			}
-			p := g.convert(ctx, do)
-			p.ForReview = review
-			out = append(out, p)
+		if result.Search.Nodes == nil {
+			return nil, errors.New("missing pull request search results")
 		}
+		ids := make([]string, len(result.Search.Nodes))
+		for i, g := range result.Search.Nodes {
+			if g.ID == "" || seen[g.ID] {
+				return nil, errors.New("missing or duplicate pull request")
+			}
+			seen[g.ID] = true
+			ids[i] = g.ID
+		}
+		rows, err := pullDetailsPage(ctx, do, ids, review)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rows...)
 		page := result.Search.PageInfo
 		if !page.HasNextPage || len(out) >= 1000 {
 			if len(out) < result.Search.IssueCount {
@@ -194,9 +213,60 @@ func searchPulls(ctx context.Context, do graphQuery, repo string, review bool) (
 			}
 			return out, nil
 		}
-		if page.EndCursor == "" || page.EndCursor == vars["after"] {
+		if len(ids) == 0 || page.EndCursor == "" || page.EndCursor == vars["after"] {
 			return nil, errors.New("invalid cursor")
 		}
 		vars["after"] = page.EndCursor
 	}
+}
+
+// Shared by authored and review searches during a refresh.
+const pullConcurrency = 4
+
+func limitPullQueries(do graphQuery) graphQuery {
+	slots := make(chan struct{}, pullConcurrency)
+	return func(ctx context.Context, q string, v map[string]any, out any) error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+			return do(ctx, q, v, out)
+		}
+	}
+}
+
+// Balance batches without exceeding the original 20 PRs per detail query.
+// Each worker owns a distinct slice, preserving search order on completion.
+func pullDetailsPage(ctx context.Context, do graphQuery, ids []string, review bool) ([]pullRequest, error) {
+	rows := make([]pullRequest, len(ids))
+	// Avoid a request per PR for small lists.
+	const targetBatch = 3
+	batches := min(pullConcurrency, (len(ids)+targetBatch-1)/targetBatch)
+	errs := make([]error, batches)
+	parallel(batches, func(i int) {
+		start, end := i*len(ids)/batches, (i+1)*len(ids)/batches
+		var data struct{ Nodes []ghPull }
+		if err := do(ctx, pullNodesQuery, map[string]any{"ids": ids[start:end]}, &data); err != nil {
+			errs[i] = err
+			return
+		}
+		if len(data.Nodes) != end-start {
+			errs[i] = errors.New("incomplete pull request batch")
+			return
+		}
+		for j, g := range data.Nodes {
+			if g.ID != ids[start+j] || g.Number == 0 || g.State != "OPEN" {
+				errs[i] = errors.New("pull request changed during refresh")
+				return
+			}
+			p := g.convert(ctx, do)
+			p.ForReview = review
+			rows[start+j] = p
+		}
+	})
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	return rows, nil
 }

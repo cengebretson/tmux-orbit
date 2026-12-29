@@ -19,23 +19,32 @@ import (
 func TestPullQuery(t *testing.T) {
 	calls := 0
 	do := func(ctx context.Context, q string, v map[string]any, out any) error {
-		calls++
-		if !strings.Contains(v["query"].(string), "author:@me sort:updated-desc repo:org/app") {
-			t.Fatal(v)
-		}
-		if calls == 2 {
-			if v["after"] != "next" {
-				t.Fatal("cursor lost")
+		if q == pullQuery {
+			calls++
+			if !strings.Contains(v["query"].(string), "author:@me sort:updated-desc repo:org/app") {
+				t.Fatal(v)
 			}
-			return json.Unmarshal([]byte(`{"search":{"issueCount":2,"nodes":[{"number":8,"isDraft":true}]}}`), out)
+			if calls == 2 {
+				if v["after"] != "next" {
+					t.Fatal("cursor lost")
+				}
+				return json.Unmarshal([]byte(`{"search":{"issueCount":2,"nodes":[{"id":"pr8"}]}}`), out)
+			}
+			return json.Unmarshal([]byte(`{"search":{"issueCount":2,"pageInfo":{"hasNextPage":true,"endCursor":"next"},"nodes":[{"id":"pr7"}]}}`), out)
 		}
-		return json.Unmarshal([]byte(`{"search":{"issueCount":2,"pageInfo":{"hasNextPage":true,"endCursor":"next"},"nodes":[{
+		if q != pullNodesQuery {
+			return errors.New("unexpected request")
+		}
+		if v["ids"].([]string)[0] == "pr8" {
+			return json.Unmarshal([]byte(`{"nodes":[{"id":"pr8","state":"OPEN","number":8,"isDraft":true}]}`), out)
+		}
+		return json.Unmarshal([]byte(`{"nodes":[{"id":"pr7","state":"OPEN",
  "number":7,"repository":{"nameWithOwner":"org/app"},"headRefName":"branch",
  "mergeable":"CONFLICTING","reviewDecision":"APPROVED",
  "reviewThreads":{"pageInfo":{"hasNextPage":true},"nodes":[
  {"isResolved":true},{"comments":{"nodes":[{"author":{"login":"copilot-pull-request-reviewer"}}]}},{"comments":{"nodes":[{"author":{"login":"reviewer"}}]}}]},
  "commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"checkRunCountsByState":[{"state":"SUCCESS","count":101},{"state":"QUEUED","count":1}],"statusContextCountsByState":[{"state":"ERROR","count":1}]}}}}]}
- }]}}`), out)
+ }]}`), out)
 	}
 	items, err := queryPulls(context.Background(), do, "org/app")
 	if err != nil || len(items) != 2 || !items[1].IsDraft {

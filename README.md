@@ -519,7 +519,14 @@ is cached as user-only JSON under `tmux-orbit/pulls-v3` in the OS user
 cache directory, keyed by credential and repository. This includes private
 PR metadata. Tokens are never written to the cache. Entries older than 24
 hours are ignored. Failed requests are flagged and may show older results.
-GitHub search pages up to 1,000 PRs. CI counts use GitHub's aggregate
+Orbit searches for up to 1,000 open PRs in pages of 50 IDs, then loads
+each page's details in parallel. Authored PRs, incoming reviews and additional
+CI pages share a limit of four concurrent requests per refresh. This trades
+more API requests for shorter waits on larger lists. If a detail batch fails
+or a PR closes during the refresh, Orbit keeps the last cached result for
+that search and signals an incomplete refresh. Use **F8** to retry.
+
+CI counts use GitHub's aggregate
 totals. Orbit counts cancellations separately from failures. A later successful
 run of the same workflow, trigger and job on the same commit clears the
 cancellation from the badge and Smart Overview. Details retain the replaced
