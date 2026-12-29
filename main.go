@@ -37,6 +37,13 @@ func tm(args ...string) (string, error) {
 var version string
 
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "doctor" || os.Args[1] == "--doctor") {
+		os.Exit(runDoctor(os.Args[2:], os.Stdout))
+	}
+	flag.Usage = func() {
+		fmt.Fprintln(flag.CommandLine.Output(), "Usage: orbit [options] | orbit doctor [--offline]")
+		flag.PrintDefaults()
+	}
 	background := flag.Bool("background", false, "refresh GitHub and cleanup caches while @orbit-background is on")
 	showVersion := flag.Bool("version", false, "print the Orbit version")
 	style := flag.String("orby", "", "use Orbit Symbols (visor, scout, mini)")

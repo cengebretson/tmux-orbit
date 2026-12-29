@@ -7,7 +7,7 @@ Orbit opens a searchable popup over your current pane. It works with tmux alone.
 
 *Smart Overview with [tmux-attention](https://github.com/cengebretson/tmux-attention) and GitHub enabled. Screenshots use sample data.*
 
-[Install with TPM](#install-with-tpm) · [Manual install](#install-a-release-manually) · [Keyboard shortcuts](#keyboard-shortcuts) · [Font setup](#orbit-symbols) · [Overview](#overview) · [PRs](#pull-requests) · [Local cleanup](#cleanup-inside-prs)
+[Install with TPM](#install-with-tpm) · [Manual install](#install-a-release-manually) · [Doctor](#check-your-setup) · [Keyboard shortcuts](#keyboard-shortcuts) · [Font setup](#orbit-symbols) · [Overview](#overview) · [PRs](#pull-requests) · [Local cleanup](#cleanup-inside-prs)
 
 ## Features
 
@@ -170,6 +170,25 @@ Orbit reads tmux-attention pane state. Marker actions use the CLI on PATH or the
 Update tmux-attention alongside Orbit. Acknowledgements require a CLI that
 supports `ack --expect-until`. Orbit leaves the request in place if the CLI
 rejects that option.
+
+## Check your setup
+
+Run `orbit doctor` from a shell inside or outside tmux. For a manual
+build, use `./tmux-orbit doctor`. The report checks PATH, Git, the tmux
+server and attached clients, PR configuration and Orbit Symbols. A font
+file check cannot verify terminal rendering. Use `orbit --symbol-preview`
+to check the glyphs visually.
+
+With the GitHub provider enabled, doctor makes one read-only GraphQL
+request to check connectivity and remaining quota. Use
+`orbit doctor --offline` to skip that request. It checks the age of PR
+searches for the configured scope and the current account. When background
+refresh is enabled it checks the worker lock and cleanup cache too.
+
+Doctor does not start the dashboard or worker, run custom PR providers,
+install files or refresh caches. It omits credentials, repository names
+and local paths. Exit codes are 0 for a usable setup (including warnings),
+1 for failed checks and 2 for invalid arguments.
 
 ## Keyboard shortcuts
 
