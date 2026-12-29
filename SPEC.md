@@ -74,7 +74,10 @@ separate. Missing check data cannot establish readiness.
 [Cleanup](README.md#cleanup-inside-prs) requires complete GitHub verification.
 Deletion needs local ancestry in the merged PR target or, without an exact
 PR match, in the current GitHub default branch commit. Never delete an
-unpushed tip. Individually selected clean linked checkouts can be removed
+unpushed tip. After removing a checkout, recheck Git and GitHub evidence
+before deleting or archiving its branch. Preserve the branch if evidence
+changes. Report this as a partial action. Derive counts from recorded
+effects independently of the wording of user-facing messages. Individually selected clean linked checkouts can be removed
 with local commits only when the named branch still retains the exact tip.
 Skip these rows during bulk selection. For checkout-only removal
 with verified duplicates or checked disposable paths, matching changed paths at a verified

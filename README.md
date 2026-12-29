@@ -793,7 +793,7 @@ Orbit rechecks the plan and files before removal.
   longer lists with **PgDn**. Press **y** to confirm or **Esc** to cancel.
   Orbit repeats checks before each operation, including a fresh pane check
   on the current tmux server for worktree removal. Changed or unsafe targets
-  are skipped. The result reports removed, skipped and failed counts.
+  are skipped. The receipt lists removed trees, archived or deleted branches, skips and failures. A partial action means Orbit removed the checkout and kept its branch.
   Git may refuse local branch deletion even after removing its
   worktree. Orbit never forces removal, deletes remote branches or closes panes.
 
@@ -1061,6 +1061,11 @@ previous bindings. A server restart also drops these temporary bindings.
 
 ## Verify
 
+The Verify Orbit workflow runs formatting, vet, race tests, ShellCheck,
+installer tests and isolated tmux smoke tests on Linux and macOS for pull
+requests and pushes to main. The optional local integration checks below
+also exercise TPM and tmux-attention.
+
 Run these checks from a source checkout.
 
 ```sh
@@ -1085,3 +1090,29 @@ The smoke test starts two clients on an isolated tmux socket. It checks
 keyboard and status-left launches, linked windows, search, resize, exact
 jumps, management actions, cancellation and simulated phone mirror routing.
 The optional attention run also tests replacing a marker mid-prompt.
+
+### Screen regression tests
+
+The Go suite compares terminal cells against the text files in
+`testdata/screens/`. It checks row widths before trimming trailing spaces.
+The fixtures cover a narrow PR view, cleanup selection, Overview and the
+actions dialog. ANSI colors and font rendering still need visual inspection.
+
+After an intentional layout change, regenerate and review the affected screens.
+
+```sh
+ORBIT_UPDATE_SCREENS=1 go test -count=1 -run '^TestOrbitScreens$'
+git diff -- testdata/screens
+```
+
+### Performance checks
+
+```sh
+go test -run '^$' -bench . -benchmem -count=3
+```
+
+Startup measures parsing 32 panes through the first rendered frame. The
+cleanup benchmark renders a viewport over 400 branches. Pull fetching uses
+two local JSON pages with 100 PRs total, excluding network latency. The
+worktree benchmark runs Git against 32 temporary linked checkouts and
+excludes setup, Docker and GitHub. Compare repeated runs on the same host.

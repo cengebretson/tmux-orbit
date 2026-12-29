@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Recheck Git and GitHub after worktree removal before deleting a branch. Keep branches with local dependents and report partial cleanup separately.
+- Separate input, cleanup updates, cards, previews, dialogs and footer code. Share UI components across lists and panels.
+- Add Linux and macOS CI, terminal screen regression tests and repeatable startup, rendering, PR and worktree benchmarks.
+
 - Simplify PR and cleanup navigation, show ticket numbers and readable titles, and reveal checkboxes and the review bar during selection. Type # to show cleanup filters.
 
 - Streamline F10 review with expandable evidence, PR and local runtime checks, optional backup and branch archival, recovery browsing, cleanup receipts and confirmed stack stops.

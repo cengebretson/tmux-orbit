@@ -168,6 +168,7 @@ func TestLocalBranchCleanupAndRecheck(t *testing.T) {
 	git("remote", "add", "origin", "https://github.com/org/app.git")
 	git("update-ref", "refs/remotes/origin/main", "HEAD")
 	git("branch", "clean")
+	git("branch", "parent")
 	git("branch", "moved")
 	git("branch", "special")
 	git("branch", "new-checkout")
@@ -190,14 +191,19 @@ func TestLocalBranchCleanupAndRecheck(t *testing.T) {
 	if byName["main"].eligible() || byName["special"].eligible() || !byName["clean"].eligible() || byName["ahead"].ahead != 1 || !byName["ahead"].localOnly {
 		t.Fatal(byName)
 	}
+	// A new local dependent after review must keep its upstream.
+	git("branch", "--track", "child", "parent")
+	if !byName["parent"].eligible() {
+		t.Fatal("fixture not eligible before tracking")
+	}
 	git("branch", "-f", "moved", "ahead")
 	other := filepath.Join(t.TempDir(), "linked")
 	git("worktree", "add", "-q", other, "new-checkout")
-	run := bulkRun{targets: []worktree{byName["moved"], byName["new-checkout"], byName["clean"]}, do: do}
+	run := bulkRun{targets: []worktree{byName["moved"], byName["new-checkout"], byName["parent"], byName["clean"]}, do: do}
 	for run.next < len(run.targets) {
 		run = run.step()().(bulkRun)
 	}
-	if run.completed != 1 {
+	if run.completed != 1 || run.skipped() != 3 || git("rev-parse", "parent") != head {
 		t.Fatal(run.completed)
 	}
 	if _, err := treeGit(ctx, dir, "show-ref", "--verify", "refs/heads/clean"); err == nil {
