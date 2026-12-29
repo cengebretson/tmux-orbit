@@ -467,6 +467,25 @@ Use `#reviews` for incoming requests or `#mine` for authored PRs. Both
 use the configured scope and draft setting. Set `@orbit-pr-reviews off`
 to skip the additional GitHub search. Custom providers run as before.
 
+### PR actions
+
+Search `#action` for PRs with a next step or `#ready` for merge candidates.
+Combine filters such as `#action #mine !#draft`. The preview recommends
+one action. **Ctrl-G** opens it from PRs or Overview. **Ctrl-K** lists
+all applicable actions, so a conflict never hides failed checks or an
+unresolved discussion. **Enter** keeps its usual jump or open behavior.
+
+For incoming reviews, Orbit opens the changed files. For your PRs, it
+prioritizes conflicts, checks, unresolved discussions and requested changes.
+Older cached discussions without an anchor open the files view. Custom
+providers without GitHub links open their original PR URL.
+
+**Ready** requires approval, a clean merge state, a successful CI rollup
+with passing checks, no pending or problematic checks, and no unresolved
+threads. Drafts, incoming reviews and incomplete results are excluded.
+Orbit opens the PR for final review on GitHub. It never merges, submits a
+review, resolves a thread or reruns a job.
+
 Use `#changed` to see the latest detected change per PR within 24 hours.
 Orbit compares complete GitHub snapshots within each account and scope.
 The first fetch establishes a baseline. Later refreshes report review

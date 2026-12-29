@@ -11,6 +11,8 @@ type actionGroup struct{ name, color string }
 
 func (c choice) group() actionGroup {
 	switch c.key {
+	case "pr-files", "pr-checks", "pr-conflict", "pr-thread", "pr-feedback", "pr-ready":
+		return actionGroup{"PR actions", accents[pulls]}
 	case "review-trees", "review-branches", "pr-reveal", "pr-open", "pr-issue", "enter", "back", "ctrl+p", "ctrl+y":
 		return actionGroup{"Navigation", sapphire}
 	case "ctrl+g":

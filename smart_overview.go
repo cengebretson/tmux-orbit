@@ -69,7 +69,7 @@ func (p pullRequest) overviewGroup() overviewSection {
 	case 0, 4:
 		return attention
 	case 2:
-		if !p.Incomplete && p.Checks.Passed > 0 && p.Checks.Pending == 0 && p.MergeStateStatus == "CLEAN" {
+		if !p.Incomplete && !p.Checks.Partial && p.Checks.Passed > 0 && p.Checks.Pending == 0 && p.MergeStateStatus == "CLEAN" {
 			return completed
 		}
 	}
@@ -147,7 +147,7 @@ func (m *model) overviewItemLine(r row, w int, on bool, bg string) string {
 		title = safe(r.pr.Title)
 		status, tone = r.pr.status()
 		age = m.pullAge(r.pr)
-		if r.section == completed {
+		if r.section == completed && !r.pr.readyForMerge() {
 			status = "Approved"
 		}
 		if r.pr.ForReview {

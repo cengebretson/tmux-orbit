@@ -42,7 +42,7 @@ func TestPullQuery(t *testing.T) {
  "number":7,"repository":{"nameWithOwner":"org/app"},"headRefName":"branch",
  "mergeable":"CONFLICTING","reviewDecision":"APPROVED",
  "reviewThreads":{"pageInfo":{"hasNextPage":true},"nodes":[
- {"isResolved":true},{"comments":{"nodes":[{"author":{"login":"copilot-pull-request-reviewer"}}]}},{"comments":{"nodes":[{"author":{"login":"reviewer"}}]}}]},
+ {"isResolved":true},{"comments":{"nodes":[{"author":{"login":"copilot-pull-request-reviewer"}}]}},{"comments":{"nodes":[{"url":"https://github.com/org/app/pull/42#discussion_r123456","author":{"login":"reviewer"}}]}}]},
  "commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"checkRunCountsByState":[{"state":"SUCCESS","count":101},{"state":"QUEUED","count":1}],"statusContextCountsByState":[{"state":"ERROR","count":1}]}}}}]}
  }]}`), out)
 	}
@@ -51,7 +51,7 @@ func TestPullQuery(t *testing.T) {
 		t.Fatal(err, len(items))
 	}
 	p := items[0]
-	if !p.Incomplete || p.ReviewerThreads != 1 || p.CopilotUnresolved != 1 || p.Checks.Passed != 101 || p.Checks.Pending != 1 || p.Checks.Failed != 1 || p.group() != 0 || !p.matches("#approved #conflict #failing #threads !#draft branch") {
+	if p.DiscussionID!="123456" || !p.Incomplete || p.ReviewerThreads != 1 || p.CopilotUnresolved != 1 || p.Checks.Passed != 101 || p.Checks.Pending != 1 || p.Checks.Failed != 1 || p.group() != 0 || !p.matches("#approved #conflict #failing #threads !#draft branch") {
 		t.Fatal(p)
 	}
 }

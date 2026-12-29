@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Filter PRs with `#action` and `#ready`. Ctrl-G opens the suggested GitHub destination and Ctrl-K lists other actions.
+
 ## 0.11.0
 
 - Enable optional GitHub and cleanup refresh while Orbit is closed with `@orbit-background on`. Cached rows show a tilde until live checks finish.

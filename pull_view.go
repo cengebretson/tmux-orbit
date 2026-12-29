@@ -37,6 +37,8 @@ func (p pullRequest) group() overviewSection {
 
 func (p pullRequest) status() (string, string) {
 	switch {
+	case p.readyForMerge():
+		return "Ready", green
 	case p.HasMergeConflicts:
 		return "Conflict", red
 	case p.Checks.Failed > 0:
@@ -51,7 +53,7 @@ func (p pullRequest) status() (string, string) {
 		return fmt.Sprintf("%d cancelled", p.Checks.Cancelled), peach
 	case p.Checks.Stale > 0:
 		return fmt.Sprintf("%d stale", p.Checks.Stale), peach
-	case p.Incomplete:
+	case p.Incomplete || p.Checks.Partial:
 		return "Partial", peach
 	case p.Checks.Pending > 0:
 		return fmt.Sprintf("%d pending", p.Checks.Pending), sapphire
@@ -68,7 +70,7 @@ func (p pullRequest) status() (string, string) {
 
 func (p pullRequest) matches(q string) bool {
 	fields := strings.ToLower(strings.Join([]string{p.Author, p.Change, p.Repository, p.Title, p.Branch, fmt.Sprintf("#%d", p.Number), p.Jira.Key, p.Jira.Status, strings.Join(p.Labels, " "), strings.Join(p.RequestedReviewers, " "), strings.ReplaceAll(p.ReviewDecision, "_", " ")}, " "))
-	flags := map[string]bool{"#reviews": p.ForReview, "#mine": !p.ForReview, "#changed": p.Change != "", "#draft": p.IsDraft, "#conflict": p.HasMergeConflicts, "#failing": p.Checks.Failed > 0, "#cancelled": p.Checks.Cancelled > 0, "#pending": p.Checks.Pending > 0, "#approved": p.ReviewDecision == "APPROVED", "#attention": p.group() == 0, "#waiting": p.group() == 1, "#threads": p.ReviewerThreads+p.CopilotUnresolved > 0}
+	flags := map[string]bool{"#action": len(p.nextActions()) > 0, "#ready": p.readyForMerge(), "#reviews": p.ForReview, "#mine": !p.ForReview, "#changed": p.Change != "", "#draft": p.IsDraft, "#conflict": p.HasMergeConflicts, "#failing": p.Checks.Failed > 0, "#cancelled": p.Checks.Cancelled > 0, "#pending": p.Checks.Pending > 0, "#approved": p.ReviewDecision == "APPROVED", "#attention": p.group() == 0, "#waiting": p.group() == 1, "#threads": p.ReviewerThreads+p.CopilotUnresolved > 0}
 	for _, word := range strings.Fields(strings.ToLower(q)) {
 		term, exclude := strings.CutPrefix(word, "!")
 		match, known := flags[term]
@@ -314,6 +316,9 @@ func (m *model) pullDetails(r row, w, h int) []string {
 		title = pullTitle(title, safe(p.Jira.Key))
 	}
 	wrap(title, text, true)
+	if actions := p.nextActions(); len(actions) > 0 {
+		field("Ctrl-G", actions[0].title, accents[pulls])
+	}
 	if p.ForReview && p.Author != "" {
 		field("Review", "Your review · PR by @"+p.Author, sapphire)
 	}
@@ -365,7 +370,7 @@ func (m *model) pullDetails(r row, w, h int) []string {
 			field("GitHub", strings.ToLower(p.Checks.Rollup), muted)
 		}
 	}
-	if p.Incomplete {
+	if p.Incomplete || p.Checks.Partial {
 		wrap("Partial counts · verify on GitHub", peach, true)
 	}
 	if p.ReviewerThreads+p.CopilotUnresolved > 0 || expanded {
@@ -472,8 +477,9 @@ func (m *model) pullStatus() string {
 }
 
 func (m *model) pullChoices() []choice {
-	opts := []choice{{"pr-refresh", "Refresh pull requests"}}
+	var opts []choice
 	if r := m.selected(); r.pr != nil {
+		opts = append(opts, r.pr.nextActions()...)
 		if r.id != "" {
 			label := "Jump to " + r.location()
 			if r.agentRank() > 0 {
@@ -489,7 +495,7 @@ func (m *model) pullChoices() []choice {
 			opts = append(opts, choice{"pr-issue", "Open Jira issue (F9)"})
 		}
 	}
-	return opts
+	return append(opts, choice{"pr-refresh", "Refresh pull requests"})
 }
 
 type pullJump struct {
@@ -540,10 +546,18 @@ func (m *model) pullAction(key string) tea.Cmd {
 		}
 	}
 	link := r.pr.URL
-	if key == "pr-issue" {
+	switch key {
+	case "enter", "pr-open", "pr-copy", "pr-report":
+	case "pr-issue":
 		link = r.pr.Jira.URL
 		if link == "" {
 			m.notice = "No Jira link · check ORBIT_JIRA_URL_TEMPLATE and ticket key"
+			return nil
+		}
+	default:
+		link = r.pr.actionURL(key)
+		if link == "" {
+			m.notice = "PR changed · reopen actions"
 			return nil
 		}
 	}

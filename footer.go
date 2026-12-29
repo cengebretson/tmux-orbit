@@ -78,6 +78,9 @@ func (m *model) footerHints(w, left int) string {
 			hints = " Esc Back   PgUp PgDn Scroll   Enter Open   ^K Actions"
 		}
 	}
+	if r := m.selected(); (m.tab == pulls && !m.treeView() || m.tab == overview && r.overviewItem()) && r.pr != nil && len(r.pr.nextActions()) > 0 {
+		hints = strings.Replace(hints, "^K Actions", "^G Next   ^K Actions", 1)
+	}
 	if m.tab == pulls && len(m.list) > 0 && m.list[m.cur().index].folded {
 		hints = " Enter Expand   F4 Cycle   F8 Refresh   ? Help"
 	}

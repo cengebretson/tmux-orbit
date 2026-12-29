@@ -204,6 +204,11 @@ func (m *model) overviewKey(k string) (bool, tea.Cmd) {
 	}
 	if r := m.selected(); r.overviewItem() {
 		switch k {
+		case "ctrl+g":
+			if r.pr != nil {
+				return true, m.nextPullAction()
+			}
+			return true, nil
 		case "ctrl+f":
 			m.expand(false)
 			return true, m.previewCmd()
@@ -221,7 +226,7 @@ func (m *model) overviewKey(k string) (bool, tea.Cmd) {
 				return true, m.pullAction("pr-open")
 			}
 			return true, nil
-		case "ctrl+y", "ctrl+g", "ctrl+e", "ctrl+r", "ctrl+x", "ctrl+n", "ctrl+d":
+		case "ctrl+y", "ctrl+e", "ctrl+r", "ctrl+x", "ctrl+n", "ctrl+d":
 			return true, nil
 		}
 	}
@@ -230,6 +235,9 @@ func (m *model) overviewKey(k string) (bool, tea.Cmd) {
 
 func (m *model) pullKey(k string) (bool, tea.Cmd) {
 	c := m.cur()
+	if k == "ctrl+g" && !m.treeView() {
+		return true, m.nextPullAction()
+	}
 	if k == "f10" {
 		return true, m.toggleCleanup()
 	}

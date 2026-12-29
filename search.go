@@ -344,7 +344,7 @@ func (m *model) searchField(w int) searchField {
 	if m.tab == pulls {
 		hints = ""
 		if w >= 130 && len(value) == 0 {
-			hints = "#reviews   #changed   #failing  "
+			hints = "#action   #ready   #reviews  "
 			if m.treeView() {
 				hints = "#safe  #files  #media  #dirty  "
 				if m.trees.branchMode {

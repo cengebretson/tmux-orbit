@@ -15,6 +15,8 @@ import (
 // turn into an approval or passing check.
 type pullRequest struct {
 	ForReview                              bool
+	refreshPending                         bool
+	DiscussionID                           string
 	Author, Change                         string
 	ChangedAt                              int64
 	CommentCount                           *int
@@ -63,7 +65,10 @@ type ghPull struct {
 		IsResolved bool
 		Comments   struct {
 			TotalCount int
-			Nodes      []struct{ Author ghName }
+			Nodes      []struct {
+				Author ghName
+				URL    string
+			}
 		}
 	}]
 	Commits connection[struct {
@@ -105,6 +110,11 @@ func (g ghPull) convert(ctx context.Context, do graphQuery) pullRequest {
 		if t.IsResolved {
 			continue
 		}
+		if p.DiscussionID == "" && len(t.Comments.Nodes) > 0 {
+			if _, id, ok := strings.Cut(t.Comments.Nodes[0].URL, "#discussion_r"); ok && ids.MatchString(id) {
+				p.DiscussionID = id
+			}
+		}
 		if len(t.Comments.Nodes) > 0 && strings.Contains(strings.ToLower(t.Comments.Nodes[0].Author.Login), "copilot") {
 			p.CopilotUnresolved++
 		} else {
@@ -138,7 +148,7 @@ const pullNodesQuery = `query($ids:[ID!]!) {
     ` + checkFields + `
     checkRunCountsByState{state count} statusContextCountsByState{state count}
    }}}}}
-   reviewThreads(first:100){nodes{isResolved comments(first:1){totalCount nodes{author{login}}}} pageInfo{hasNextPage}}
+   reviewThreads(first:100){nodes{isResolved comments(first:1){totalCount nodes{url author{login}}}} pageInfo{hasNextPage}}
   }}
 }`
 

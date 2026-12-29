@@ -501,6 +501,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if !v.data.stamp.IsZero() || v.data.warning != "" || m.pr.stamp.IsZero() {
 			m.pr.pullData = v.data
+			for i := range m.pr.items {
+				m.pr.items[i].refreshPending = m.pr.loading || v.data.warning != ""
+			}
 		}
 		if m.tab == pulls || m.tab == overview {
 			old := m.selected().key
