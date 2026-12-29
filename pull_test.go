@@ -51,7 +51,7 @@ func TestPullQuery(t *testing.T) {
 		t.Fatal(err, len(items))
 	}
 	p := items[0]
-	if p.DiscussionID!="123456" || !p.Incomplete || p.ReviewerThreads != 1 || p.CopilotUnresolved != 1 || p.Checks.Passed != 101 || p.Checks.Pending != 1 || p.Checks.Failed != 1 || p.group() != 0 || !p.matches("#approved #conflict #failing #threads !#draft branch") {
+	if p.DiscussionID != "123456" || !p.Incomplete || p.ReviewerThreads != 1 || p.CopilotUnresolved != 1 || p.Checks.Passed != 101 || p.Checks.Pending != 1 || p.Checks.Failed != 1 || p.group() != 0 || !p.matches("#approved #conflict #failing #threads !#draft branch") {
 		t.Fatal(p)
 	}
 }
