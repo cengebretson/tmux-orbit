@@ -52,6 +52,9 @@ func TestSmartOverview(t *testing.T) {
 		t.Fatal("missing palette")
 	}
 	for _, c := range m.overlay.all {
+		if c.key == "doctor" {
+			continue
+		}
 		if !strings.HasPrefix(c.key, "pr-") || c.key == "pr-report" {
 			t.Fatal(c)
 		}

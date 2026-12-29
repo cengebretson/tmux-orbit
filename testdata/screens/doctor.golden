@@ -1,0 +1,26 @@
+╭────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│   ◉ ORBIT                                                                             ● 1 working  │
+│   Overview    Workspace    Agents 1    PRs 3    History                   ⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀  0 / 12h ↻  │
+│                                                                                                    │
+│    › Search PRs, branches, labels…                                                   workspace     │
+│                                                                                                    │
+│   PRs 3   Worktrees   Branches   Cleanup                                                           │
+│                                                                                                    │
+│    ▼ Needs attention 1  ────────────────────────────────────────────────────────────────────────   │
+│  ▎ Fix╭────────────────────────────────────────────────────────────────────────────────────╮ads    │
+│  ▎ #42│  Orbit Doctor  ·  1.2.3                                                  02:46:40  │       │
+│       │  OK    Command       orbit available on PATH                                       │       │
+│    ▼ A│  OK    Git           available                                                     │────   │
+│    App│  OK    tmux          1 attached client                                             │cks    │
+│    #9 │  OK    PR provider   GitHub · workspace · refresh 2m                               │       │
+│       │  FAIL  GitHub        missing credentials · run gh auth login                       │       │
+│    ▶ D│  INFO  Worker        disabled · optional                                           │────   │
+│       │  WARN  Symbols       visor · font missing · check user fonts or run                │       │
+│       │                      scripts/install-font.sh                                       │       │
+│       │  Needs attention · 2                                                               │       │
+│       ╰────────────────────────────────────────────────────────────────────────────────────╯       │
+│                                                                                                    │
+│                                                                                                    │
+│  ────────────────────────────────────────────────────────────────────────────────────────────────  │
+│   F8  Refresh   ↑↓  Scroll   Esc  Close                                                            │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────╯

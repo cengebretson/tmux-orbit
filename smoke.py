@@ -93,6 +93,12 @@ def management():
     output = named(b"\r", "solo-label")
     assert tm("show-options", "-pqv", "-t", "renamed:draft", "@pane_name") == "solo-label", output[-300:]
     assert "draft" in windows()
+    # Doctor runs inside the palette's popup without changing the target.
+    screen(b"\x0b", .25)
+    screen(b"doctor", .25)
+    report = screen(b"\r")
+    assert "Orbit Doctor" in report and "PR provider" in report, report[-500:]
+    screen(b"\x1b", .3)
     # Single-pane windows offer a split through the palette.
     choose("draft")
     palette = screen(b"\x0b", .25)

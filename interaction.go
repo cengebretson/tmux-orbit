@@ -137,6 +137,12 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 		x -= 3
 	}
 	if d := m.overlay; d != nil {
+		if d.key == "doctor" {
+			if delta != 0 {
+				return m.doctorKey(d, map[int]string{-1: "up", 1: "down"}[delta])
+			}
+			return nil
+		}
 		if d.reportPanel() {
 			box := d.bounds(m.innerWidth(), m.bodyHeight())
 			if delta != 0 {

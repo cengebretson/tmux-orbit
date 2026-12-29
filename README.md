@@ -173,6 +173,11 @@ rejects that option.
 
 ## Check your setup
 
+In Orbit, press **Ctrl-K**, type `doctor` and press **Enter**. The panel
+runs checks in the background and shows the results with suggested fixes.
+Press **F8** to check again, scroll with the arrow keys, PgUp/PgDn or the
+mouse wheel, and press **Esc** to return to your view.
+
 Run `orbit doctor` from a shell inside or outside tmux. For a manual
 build, use `./tmux-orbit doctor`. The report checks PATH, Git, the tmux
 server and attached clients, PR configuration and Orbit Symbols. A font

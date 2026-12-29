@@ -18,7 +18,7 @@ func TestOrbitScreens(t *testing.T) {
 		w, h  int
 		plain bool
 	}{
-		{"pulls-narrow", 42, 14, true}, {"cleanup-selected", 106, 26, false}, {"overview", 86, 24, true}, {"actions", 116, 30, false},
+		{"pulls-narrow", 42, 14, true}, {"cleanup-selected", 106, 26, false}, {"overview", 86, 24, true}, {"actions", 116, 30, false}, {"doctor", 102, 26, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := pullFixture()
@@ -38,6 +38,9 @@ func TestOrbitScreens(t *testing.T) {
 				m.trees.branches[2].protected = true
 				m.rebuild()
 				m.selectReady(false)
+			case "doctor":
+				m.openDoctor()
+				m.overlay.doctor = sampleDoctor()
 			case "actions":
 				m.openAction("ctrl+k")
 			}

@@ -18,7 +18,10 @@ import (
 
 // Diagnostics never open the picker, run custom providers or install anything.
 // Only print known fields. Subprocess errors can contain paths and credentials.
+type doctorCheck struct{ status, name, detail string }
+
 type doctorReport struct {
+	checks []doctorCheck
 	out    io.Writer
 	failed bool
 }
@@ -27,7 +30,10 @@ func (d *doctorReport) row(status, name, detail string) {
 	if status == "FAIL" {
 		d.failed = true
 	}
-	fmt.Fprintf(d.out, "  %-5s  %-13s %s\n", status, name, detail)
+	d.checks = append(d.checks, doctorCheck{status, name, detail})
+	if d.out != nil {
+		fmt.Fprintf(d.out, "  %-5s  %-13s %s\n", status, name, detail)
+	}
 }
 
 func runDoctor(args []string, out io.Writer) int {
@@ -46,6 +52,14 @@ func runDoctor(args []string, out io.Writer) int {
 	}
 	d := doctorReport{out: out}
 	fmt.Fprintf(out, "Orbit %s  ·  %s/%s\n\n", strings.TrimSpace(version), runtime.GOOS, runtime.GOARCH)
+	d.check(*offline)
+	if d.failed {
+		return 1
+	}
+	return 0
+}
+
+func (d *doctorReport) check(offline bool) {
 	if _, err := exec.LookPath("orbit"); err != nil {
 		d.row("INFO", "Command", "orbit missing from PATH · check ~/.local/bin")
 	} else {
@@ -78,7 +92,7 @@ func runDoctor(args []string, out io.Writer) int {
 		c := configurePulls(origin)
 		switch c.provider {
 		case "github":
-			d.github(c, *offline)
+			d.github(c, offline)
 		case "custom":
 			d.row("INFO", "PR provider", "custom · skipped execution")
 		default:
@@ -86,10 +100,6 @@ func runDoctor(args []string, out io.Writer) int {
 		}
 	}
 	d.symbols()
-	if d.failed {
-		return 1
-	}
-	return 0
 }
 
 func doctorInterval(interval time.Duration) string {
@@ -252,7 +262,7 @@ func (d *doctorReport) symbols() {
 	}
 	info, err := os.Stat(filepath.Join(dir, "OrbitSymbols3-Regular.ttf"))
 	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-		d.row("WARN", "Symbols", name+" · font missing from standard user directory")
+		d.row("WARN", "Symbols", name+" · font missing · check user fonts or run scripts/install-font.sh")
 	} else {
 		d.row("OK", "Symbols", name+" · font present · confirm with orbit --symbol-preview")
 	}

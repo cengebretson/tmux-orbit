@@ -17,7 +17,7 @@ func (c choice) group() actionGroup {
 		return actionGroup{"Navigation", sapphire}
 	case "ctrl+g":
 		return actionGroup{"Requests", peach}
-	case "pr-copy", "pr-report", "pr-refresh", "favorite", "copy-path", "copy-branch", "copy-ticket":
+	case "doctor", "pr-copy", "pr-report", "pr-refresh", "favorite", "copy-path", "copy-branch", "copy-ticket":
 		return actionGroup{"Utilities", green}
 	case "tree-local-archive", "tree-stop", "tree-bundle", "tree-bulk", "tree-branch", "tree-remove", "tree-delete", "ctrl+x", "ctrl+d":
 		return actionGroup{"Danger zone", red}
@@ -27,7 +27,8 @@ func (c choice) group() actionGroup {
 }
 
 var actionIcons = map[string]string{
-	"enter": "↵", "back": "󰋚", "ctrl+p": "◫", "ctrl+y": "", "ctrl+g": "✓",
+	"doctor": "✓",
+	"enter":  "↵", "back": "󰋚", "ctrl+p": "◫", "ctrl+y": "", "ctrl+g": "✓",
 	"new-session": sessionIcon, "new-window": "", "split": "◧", "ctrl+r": "", "rename-pane": "",
 	"favorite": "", "copy-path": "", "copy-branch": "", "copy-ticket": "󰓹", "ctrl+x": "×", "ctrl+d": "󰍃",
 }

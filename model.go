@@ -459,6 +459,11 @@ func (m *model) Init() tea.Cmd { return tea.Batch(tick(), func() tea.Msg { retur
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
+	case doctorResult:
+		if m.overlay != nil && m.overlay == v.dialog {
+			m.overlay.doctor = &v.doctorPanel
+		}
+		return m, nil
 	case overviewSize:
 		return m, m.applyOverviewSize(v)
 	case treeSize:

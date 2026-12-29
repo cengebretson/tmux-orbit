@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Open Orbit Doctor from Ctrl-K on any tab. F8 refreshes the report without leaving the panel.
 - Run `orbit doctor` to check the installation, tmux clients, GitHub connectivity, worker, caches and font configuration. Use `--offline` to skip the GitHub request.
 
 - Slow background refresh when the workspace is unchanged. Resume the configured pace on activity, with a two-minute minimum. Manual refresh stays immediate.

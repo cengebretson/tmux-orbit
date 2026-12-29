@@ -13,6 +13,7 @@ import (
 
 type choice struct{ key, title string }
 type dialog struct {
+	doctor              *doctorPanel
 	history             []cleanupReceipt
 	historyIndex        int
 	parent              *dialog
@@ -81,8 +82,8 @@ func (r row) members(ps []pane) map[string]ownershipID {
 }
 
 func (d *dialog) current(r row, ps []pane) bool {
-	// Cleanup history belongs to the whole workspace, independent of the cursor.
-	if d.key == "tree-receipt" {
+	// Workspace-wide reports are independent of the selected row.
+	if d.key == "tree-receipt" || d.key == "doctor" {
 		return true
 	}
 	// The palette caches the pin label and available copy actions.
@@ -149,6 +150,23 @@ func (r row) createAction() string {
 }
 
 func (m *model) choices() []choice {
+	opts := m.contextChoices()
+	doctor := choice{"doctor", "Orbit Doctor · Check setup"}
+	i := len(opts)
+	for j, c := range opts {
+		if c.group() == doctor.group() {
+			i = j + 1
+			continue
+		}
+		if c.group().name == "Danger zone" {
+			i = min(i, j)
+			break
+		}
+	}
+	return slices.Insert(opts, i, doctor)
+}
+
+func (m *model) contextChoices() []choice {
 	if m.tab == overview && m.selected().overviewItem() {
 		return m.overviewChoices(m.selected())
 	}
@@ -360,6 +378,9 @@ func (m *model) dialogKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			d.filterRecovery(d.input + v.Text)
 		}
 	}
+	if d.key == "doctor" {
+		return m, m.doctorKey(d, k)
+	}
 	if d.reportPanel() {
 		return m, m.recoveryKey(d, k)
 	}
@@ -396,6 +417,8 @@ func (m *model) dialogKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m, m.pullAction(key)
 			}
 			switch key {
+			case "doctor":
+				return m, m.openDoctor()
 			case "review-trees", "review-branches":
 				return m, m.openCandidates(key == "review-branches")
 			case "back":

@@ -98,6 +98,9 @@ func (m *model) footerHints(w, left int) string {
 	}
 	if m.overlay != nil {
 		hints = " y Confirm   n / Esc Cancel"
+		if m.overlay.key == "doctor" {
+			hints = " F8 Refresh   ↑↓ Scroll   Esc Close"
+		}
 		if m.overlay.reportPanel() {
 			hints = " ↑↓ Browse   PgUp PgDn Page   Esc Back"
 		}

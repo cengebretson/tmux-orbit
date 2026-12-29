@@ -41,7 +41,10 @@ func (d *dialog) treeFits(w, h int) bool {
 func (d *dialog) bounds(w, h int) dialogBounds {
 	width := min(68, w-2)
 	n, start := min(h, 6), 3
-	if d.key == "tree-bulk" || d.key == "tree-audit" || d.reportPanel() {
+	if d.key == "doctor" {
+		width = min(86, w-2)
+		n = min(h, max(7, len(d.doctor.lines(width-2))+4))
+	} else if d.key == "tree-bulk" || d.key == "tree-audit" || d.reportPanel() {
 		width = min(96, w-2)
 		n = h
 		if d.key == "tree-bulk" {
@@ -94,6 +97,10 @@ func (d *dialog) render(body []string, w int, m *model) {
 		audit, _ = d.auditLines(width, n)
 		color = sapphire
 	}
+	if d.key == "doctor" {
+		color = sapphire
+		audit = d.doctor.page(width-2, n, d.index)
+	}
 	panel := make([]string, n)
 	line := func(i int, s string) { panel[i] = s }
 	line(0, paint("╭"+strings.Repeat("─", width-2)+"╮", color, crust, false))
@@ -103,6 +110,10 @@ func (d *dialog) render(body []string, w int, m *model) {
 		line(0, rail+d.paletteLine(0, box, m)+rail)
 	}
 	for i := 1; i < n-1; i++ {
+		if d.key == "doctor" {
+			line(i, rail+fill(audit[i-1], width-2, crust)+rail)
+			continue
+		}
 		if d.reportPanel() {
 			s, fg := d.size, sapphire
 			if i == n-2 {
