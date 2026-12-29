@@ -114,28 +114,31 @@ func (m *model) pullListEntry(r row, w int, on bool, c pullColumns) []string {
 	if t := r.tree; t != nil {
 		ref = safe(first(t.branch, filepath.Base(t.path)))
 		title = treeTitle(ref)
-		if m.trees.unified {
-			if t.branchOnly {
-				ref = "Branch · " + ref
-			} else {
-				ref = "Worktree · " + ref
-			}
+		var parts []string
+		if r.running {
+			parts = append(parts, "Working")
+		}
+		if key := issuePattern.FindString(ref); key != "" && !strings.Contains(title, key) {
+			parts = append(parts, strings.ToUpper(key))
+		}
+		if t.branchOnly {
+			parts = append(parts, "Branch")
+		} else {
+			parts = append(parts, "Worktree")
 		}
 		if t.branchOnly && r.section == readyGroup {
-			ref = fmt.Sprintf("Merged #%d · %s", t.merged, ref)
+			parts = append(parts, t.evidence())
 		}
-		if size := m.trees.sizes[t.path]; size != "" {
-			ref = size + " · " + ref
+		if size := m.trees.sizes[t.path]; size != "" && (r.section != readyGroup || m.trees.overviewSize.label == "" || m.cur().input.Value() != "") {
+			parts = append(parts, size)
 		}
-		if r.running {
-			ref = "Working · " + ref
-		}
+		ref = strings.Join(parts, " · ")
 		repo = safe(filepath.Base(first(t.repo, t.root)))
 		status, color = safe(r.summary), treeGroups[r.section].color
 		if t.committed > 0 {
 			age = m.elapsed(t.committed)
 		}
-		if m.trees.run == nil && !m.trees.loading && m.markable(r) {
+		if m.showTreeMark(r) {
 			mark := "[ ] "
 			if _, ok := m.trees.marks[r.key]; ok {
 				mark = "[x] "
@@ -159,15 +162,12 @@ func (m *model) pullListEntry(r row, w int, on bool, c pullColumns) []string {
 		status, color = p.status()
 	}
 
-	badge := paint("● "+status, color, bg, false)
-	if color == red || color == peach {
-		badge = m.pill(status, color, tint(color), bg)
-	}
+	badge := m.listStatus(status, color, bg, r.tree == nil && (color == red || color == peach))
 	prefix := paint("  ", muted, bg, false)
 	if on {
 		prefix = paint("▎ ", sapphire, bg, true)
 	}
-	line := pair(paint(title, text, bg, true), paint("  ", muted, bg, false)+badge, w-3, bg)
+	line := pair(paint(title, text, bg, on), paint("  ", muted, bg, false)+badge, w-3, bg)
 	meta := ref
 	if c.shared == "" && repo != "" {
 		meta += " · " + repo
@@ -185,4 +185,15 @@ func (m *model) pullListEntry(r row, w int, on bool, c pullColumns) []string {
 	meta = ansi.Truncate(meta, room, "…")
 	info := paint(meta, muted, bg, false) + m.listTags(r.pr, w-3-l.Width(meta), bg)
 	return []string{prefix + line + paint(" ", text, bg, false), prefix + fill(info, w-2, bg)}
+}
+
+func (m *model) listStatus(label, color, bg string, alert bool) string {
+	if alert {
+		return m.pill(label, color, tint(color), bg)
+	}
+	return paint(" "+label+" ", color, bg, false)
+}
+
+func (m *model) showTreeMark(r row) bool {
+	return m.trees.marks != nil && !m.trees.loading && m.trees.run == nil && m.markable(r)
 }

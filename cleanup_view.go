@@ -49,11 +49,17 @@ func (r row) assessmentGroup() (overviewSection, string) {
 		return checkingGroup, "Files…"
 	case t.protected:
 		return protectedGroup, "Protected"
+	case t.prMatch != "" && t.open != 0:
+		return activeGroup, t.prLabel()
+	case t.activity != "":
+		return activeGroup, t.activity
+	case t.dirty && t.workerMatch:
+		return reviewGroup, "MSW copy"
 	case t.dirty:
 		return keepGroup, "Local changes"
-	case t.ahead > 0:
+	case t.ahead > 0 && !t.eligible():
 		return keepGroup, fmt.Sprintf("%d ahead", t.ahead)
-	case t.pendingCheck == "" && t.localOnly && t.merged == 0 && t.open == 0 && r.pr == nil:
+	case t.pendingCheck == "" && t.localOnly && !t.eligible() && t.merged == 0 && t.open == 0 && r.pr == nil:
 		return keepGroup, "Local tip"
 	case t.blocked == "In use or unavailable":
 		return activeGroup, "Check pane"
@@ -69,6 +75,8 @@ func (r row) assessmentGroup() (overviewSection, string) {
 		return activeGroup, fmt.Sprintf("PR #%d", t.open)
 	case t.archiveOnly() && t.eligible():
 		return readyGroup, "Archive"
+	case t.retainLocal() && t.eligible():
+		return readyGroup, "Local commits"
 	case t.checkoutOnly() && t.eligible():
 		return readyGroup, "Checkout only"
 	case t.plan.uniqueEnv:
@@ -86,7 +94,7 @@ func (r row) assessmentGroup() (overviewSection, string) {
 	case t.eligible() && t.branchOnly:
 		return readyGroup, "Delete"
 	case t.eligible():
-		return readyGroup, fmt.Sprintf("Merged #%d", t.merged)
+		return readyGroup, t.evidence()
 	case t.ignoredClass() == "generated?":
 		return reviewGroup, "Generated?"
 	case t.ignored != "":
@@ -148,8 +156,16 @@ func (r row) treeMatches(terms []string, now time.Time) bool {
 		token, neg := strings.CutPrefix(term, "!")
 		var match bool
 		switch token {
+		case "#pr":
+			match = t.open != 0 || r.pr != nil
+		case "#runtime":
+			match = t.activity != "" || r.id != ""
 		case "#safe":
 			match = r.section == readyGroup
+		case "#manual":
+			match = r.section == readyGroup && t.retainLocal()
+		case "#contained":
+			match = t.contained()
 		case "#delete":
 			match = r.section == readyGroup && t.branchOnly && !t.archiveOnly()
 		case "#media":
@@ -187,7 +203,7 @@ func (r row) treeMatches(terms []string, now time.Time) bool {
 		case "#orphan":
 			match = t.orphan
 		case "#active":
-			match = r.id != "" || r.pr != nil || t.open > 0 || t.branchOnly && t.checkedPath != ""
+			match = t.activity != "" || r.id != "" || r.pr != nil || t.open > 0 || t.branchOnly && t.checkedPath != ""
 		case "#stale":
 			match = t.stale(now)
 		default:
@@ -217,11 +233,24 @@ func (m *model) assessedRow(t *worktree) row {
 		}
 	}
 	r.pr = m.checkoutPull(checkout{t.repo, t.branch})
+	if t.open != 0 && r.pr == nil && t.prMatch != "Multiple PRs" && t.prMatch != "PR base" {
+		for i := range m.pr.items {
+			p := &m.pr.items[i]
+			if strings.EqualFold(p.Repository, t.repo) && p.Number == t.open {
+				r.pr = p
+				break
+			}
+		}
+	}
 	r.section, r.summary = r.assessmentGroup()
 	return r
 }
 
 func (m *model) treeRows(q string) []row {
+	// A bare filter prefix reveals the toolbar without filtering or unfolding groups.
+	if q == "#" {
+		q = ""
+	}
 	items := m.trees.items
 	if m.trees.unified {
 		items = slices.Clone(items)
@@ -245,10 +274,27 @@ func (m *model) treeRows(q string) []row {
 		t := &items[i]
 		r := m.assessedRow(t)
 		if m.trees.unified && r.section == readyGroup && !t.branchOnly {
-			r.summary = "Remove tree"
+			if !t.retainLocal() {
+				r.summary = "Remove tree"
+			}
 			summary.removals++
 		}
+		if t.open != 0 || r.pr != nil {
+			summary.prRows++
+		}
+		if t.prMatch == "Exact head" {
+			summary.exact++
+		}
+		if t.prMatch == "Ahead of PR" {
+			summary.ahead++
+		}
+		if t.activity != "" || r.id != "" {
+			summary.runtime++
+		}
 		summary.counts[r.section]++
+		if r.section == readyGroup && t.retainLocal() {
+			summary.manual++
+		}
 		if r.section == readyGroup && t.archiveOnly() {
 			summary.archives++
 		}
@@ -346,7 +392,7 @@ func (m *model) treeLine(r row, w int, on bool, shared string) string {
 		bg = tint(blue)
 	}
 	marker := " "
-	if m.trees.run == nil && !m.trees.loading && (m.trees.marks != nil || m.markable(r)) {
+	if m.trees.run == nil && !m.trees.loading && m.trees.marks != nil {
 		marker = "   "
 		if m.markable(r) {
 			marker = "[ ]"
@@ -369,7 +415,7 @@ func (m *model) treeLine(r row, w int, on bool, shared string) string {
 	}
 	left += paint(branch, text, bg, on)
 	color := treeGroups[r.section].color
-	right := paint("  ", text, bg, false) + m.pill(r.summary, color, tint(color), bg)
+	right := paint("  ", text, bg, false) + m.listStatus(r.summary, color, bg, false)
 	if w >= 54 {
 		right += paint(fmt.Sprintf(" %5s", m.elapsed(t.committed)), muted, bg, false)
 	}
@@ -394,6 +440,12 @@ func ignoredKind(name string) string {
 }
 
 func (t worktree) ignoredClass() string {
+	if t.plan.blockedPath != "" {
+		return ignoredKind(t.plan.blockedPath)
+	}
+	if t.ignoredOK {
+		return "verified"
+	}
 	if t.ignored == "" {
 		return ""
 	}
@@ -425,8 +477,20 @@ func (m *model) treeDetails(r row, w, h int) []string {
 	add(treeGroups[r.section].name+"  ·  "+r.summary, treeGroups[r.section].color, true)
 	add(first(t.branch, "Detached HEAD"), lavender, true)
 	add("", text, false)
+	if t.activity != "" {
+		field("Runtime", t.activity)
+		field("Containers", t.names)
+		field("Ports", t.ports)
+		if t.canStop() {
+			field("Action", "Ctrl-K · Stop stack")
+		}
+	}
+	field("Git marker", t.marker)
+	field("PR match", t.prMatch)
 	m.safetyChecks(r, add)
-	if r.pr != nil {
+	if t.prMatch == "Multiple PRs" {
+		field("Open PR", "Multiple matches")
+	} else if r.pr != nil {
 		field("Open PR", fmt.Sprintf("#%d · %s", r.pr.Number, r.pr.Title))
 	} else if t.open != 0 {
 		field("Open PR", fmt.Sprintf("#%d", t.open))
@@ -480,7 +544,13 @@ func (m *model) treeDetails(r row, w, h int) []string {
 				add(fmt.Sprintf("… %d more", len(paths)-i), muted, false)
 				break
 			}
-			field(ignoredKind(path), strings.TrimSpace(path+"  "+m.trees.ignoredSizes[t.path][path]))
+			label := ignoredKind(path)
+			if path == t.plan.blockedPath {
+				label = "Inspect"
+			} else if t.ignoredOK && label == "config" {
+				label = "Duplicate"
+			}
+			field(label, strings.TrimSpace(path+"  "+m.trees.ignoredSizes[t.path][path]))
 		}
 	}
 	for len(lines) < h {

@@ -523,19 +523,40 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Batch(v.next, m.previewCmd())
 		}
 		return m, v.next
+	case recoveryList:
+		if m.overlay == v.dialog {
+			if len(v.rows) == 0 {
+				m.overlay = nil
+				m.notice = first(v.warning, "No saved archives or files")
+				return m, nil
+			}
+			v.dialog.allRecords = v.rows
+			v.dialog.records = v.rows
+			v.dialog.size = first(v.warning, "Recovery · type to search")
+		}
+		return m, nil
 	case bulkRun:
 		if v.next < len(v.targets) && !m.trees.stopping {
 			m.trees.run = &v
 			return m, v.step()
 		}
 		m.trees.run = nil
+		if v.extra == "" || v.extra == "tree-local-archive" {
+			m.trees.receipt = v.receiptText()
+		}
 		m.trees.stopping = false
 		m.notice = fmt.Sprintf("Removed %d · skipped %d · failed %d", v.removed, v.next-v.removed-v.failed, v.failed)
 		if v.archived > 0 {
 			m.notice = fmt.Sprintf("Archived %d · deleted %d · skipped %d · failed %d", v.archived, v.removed-v.archived, v.next-v.removed-v.failed, v.failed)
 		}
+		if v.bundle {
+			m.notice = v.receiptSummary()
+		}
 		if len(v.targets) == 1 {
 			m.notice = string(v.outcome)
+		}
+		if v.extra == "" && m.trees.unified {
+			m.notice += " · L Receipt"
 		}
 		if v.next < len(v.targets) {
 			m.notice += fmt.Sprintf(" · stopped with %d left", len(v.targets)-v.next)
@@ -752,7 +773,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if d := m.overlay; d != nil {
-			if d.key == "ctrl+k" {
+			if d.key == "tree-recovery" && !d.confirm && len(d.allRecords) > 0 {
+				d.filterRecovery(d.input + v.Content)
+			} else if d.key == "ctrl+k" {
 				d.filterActions(tea.PasteMsg{Content: safe(v.Content)})
 			} else if d.editing() && len(d.input) < 512 {
 				d.input += safe(v.Content)
@@ -829,6 +852,14 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.tab == pulls {
 			if k == "f10" {
 				return m, m.toggleCleanup()
+			}
+			if m.treeView() && m.trees.unified && m.trees.marks == nil && c.input.Value() == "" {
+				if k == "R" {
+					return m, m.recoveryBrowser()
+				}
+				if k == "L" {
+					return m, m.treeAction("tree-receipt")
+				}
 			}
 			if k == "A" && m.treeView() && m.trees.unified && (m.cur().input.Value() == "" || m.trees.marks != nil) {
 				return m, m.auditPreview()

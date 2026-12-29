@@ -778,22 +778,25 @@ func (m *model) render() string {
 	if m.treeView() && m.trees.marks != nil {
 		hints = fmt.Sprintf(" %d selected   Space Toggle   ^A All safe   Enter Review   Esc Cancel", len(m.trees.marks))
 	}
-	if m.tab == pulls && m.pullNavWidth() < 48 && !m.trees.unified {
+	if m.tab == pulls && !m.trees.unified && m.trees.marks == nil && m.saved == nil {
 		hints = " F10 Cleanup  " + hints
 	}
 	if m.treeView() && m.trees.unified {
-		hints = " Space Select   ^A Safe   A Audit prompt   F10 Back   F8 Refresh   ^K Actions"
+		hints = " Space Select   ^A Safe   F10 Back   ^K Actions   R Recovery   L Receipt   A Audit prompt"
 		if len(m.trees.marks) > 0 {
 			hints = fmt.Sprintf(" %d selected   Enter Review   A Audit prompt   Esc Clear", len(m.trees.marks))
 		}
 	}
 	if m.overlay != nil {
 		hints = " y Confirm   n / Esc Cancel"
+		if m.overlay.reportPanel() {
+			hints = " ↑↓ Browse   PgUp PgDn Page   Esc Back"
+		}
 		if m.overlay.key == "tree-audit" {
 			hints = " Enter Copy to clipboard   PgUp PgDn Scroll   Esc Back"
 		}
 		if m.overlay.key == "tree-bulk" {
-			hints = " PgUp PgDn Review   Esc Cancel"
+			hints = " D Details   PgUp PgDn Review   Esc Cancel"
 		}
 		if m.overlay.editing() {
 			hints = " Enter Save   ^U Clear   Esc Cancel"
@@ -834,7 +837,16 @@ type dialogBounds struct{ x, y, width, height, first, start int }
 func (d *dialog) treeLines(w int) []string {
 	t := d.target.tree
 	lines := []string{d.title()}
-	fields := []string{t.branch, first(t.path, t.root), fmt.Sprintf("Merged #%d  ·  %.12s", t.merged, t.head)}
+	fields := []string{t.branch, first(t.path, t.root), fmt.Sprintf("%s  ·  %.12s", t.evidence(), t.head)}
+	if d.key == "tree-local-archive" {
+		fields = append(fields, "Unpublished commits · remove local branch name only", "Keep history under "+t.archiveRef())
+	}
+	if d.key == "tree-backup" {
+		fields = append(fields, "Private ZIP in Git directory · includes ignored files and secrets · excludes .git and staged-only versions")
+	}
+	if d.key == "tree-stop" {
+		fields = append(fields, t.activity, "May affect other users of these containers", first(t.hook, t.names))
+	}
 	if t.archiveOnly() {
 		fields = append(fields, "Recover from "+t.archiveRef())
 	}
@@ -853,9 +865,13 @@ func (d *dialog) treeFits(w, h int) bool {
 func (d *dialog) bounds(w, h int) dialogBounds {
 	width := min(68, w-2)
 	n, start := min(h, 6), 3
-	if d.key == "tree-bulk" || d.key == "tree-audit" {
+	if d.key == "tree-bulk" || d.key == "tree-audit" || d.reportPanel() {
 		width = min(96, w-2)
 		n = h
+		if d.key == "tree-bulk" {
+			lines, _ := d.bulkLines(width, h)
+			n = min(h, len(lines)+2)
+		}
 	} else if treeRemoval(d.key) {
 		width = min(96, w-2)
 		n = min(h, len(d.treeLines(width))+2)
@@ -880,7 +896,7 @@ func (d *dialog) render(body []string, w int, m *model) {
 	var cleanup []string
 	if d.key == "tree-bulk" {
 		cleanup, _ = d.bulkLines(width, n)
-		if width < 44 || n < 6 || (m.trees.unified && len(d.targets) > 1 && width < 54) {
+		if width < 44 || n < 6 || (d.bundle && width < 54) || (m.trees.unified && len(d.targets) > 1 && width < 54) {
 			cleanup = []string{"Enlarge to confirm · Esc back"}
 		}
 	} else if treeRemoval(d.key) {
@@ -893,6 +909,11 @@ func (d *dialog) render(body []string, w int, m *model) {
 		color = red
 	}
 	var audit []string
+	var reportHint string
+	if d.reportPanel() {
+		audit, reportHint = d.recoveryLines(width, n)
+		color = sapphire
+	}
 	if d.key == "tree-audit" {
 		audit, _ = d.auditLines(width, n)
 		color = sapphire
@@ -906,6 +927,22 @@ func (d *dialog) render(body []string, w int, m *model) {
 		line(0, rail+d.paletteLine(0, box, m)+rail)
 	}
 	for i := 1; i < n-1; i++ {
+		if d.reportPanel() {
+			s, fg := d.size, sapphire
+			if i == n-2 {
+				s, fg = reportHint, peach
+			} else if i > 1 {
+				s, fg = "", text
+				if i-2 < len(audit) {
+					s = audit[i-2]
+				}
+				if strings.HasPrefix(s, "› ") {
+					fg = green
+				}
+			}
+			line(i, rail+fill(paint(" "+s, fg, crust, i == 1 || fg == green), width-2, crust)+rail)
+			continue
+		}
 		if d.key == "tree-audit" {
 			s, fg := d.size, sapphire
 			if n < 5 {

@@ -175,6 +175,23 @@ func questionLines(s string, w int, accent string) []string {
 }
 
 // Wrap already styled text without changing its inner cell widths.
+func (m *model) foldedHeading(name string, count int, accent, detail string, w int) string {
+	prefix, suffix := " "+m.disclosure(true)+" ", fmt.Sprintf("  %d", count)
+	label := prefix + ansi.Truncate(name, max(0, w-2-l.Width(prefix+suffix)), "…") + suffix
+	hint := "   ·   Enter to expand"
+	if m.treeView() && m.trees.marks != nil {
+		hint = "   ·   Right to expand"
+	}
+	if l.Width(label+hint) <= w-2 {
+		label += hint
+	}
+	if l.Width(label)+l.Width(detail)+2 > w-2 {
+		detail = ""
+	}
+	line := pair(paint(label, accent, surface, true), paint(detail, muted, surface, false), w-2, surface)
+	return m.roundedRow(line, surface, mantle)
+}
+
 func (m *model) roundedRow(inner, bg, outer string) string {
 	if m.plain {
 		return paint(" ", text, bg, false) + inner + paint(" ", text, bg, false)

@@ -146,6 +146,18 @@ func TestLiveCleanupScan(t *testing.T) {
 			}
 		}
 		t.Log("Keep reasons", reasons)
+		if !branches {
+			docker := 0
+			for _, v := range scan.items {
+				if v.containers != "" {
+					docker++
+				}
+				if v.activity == "Docker unavailable" && os.Getenv("ORBIT_DOCKER") == "1" {
+					t.Fatal(v.activity)
+				}
+			}
+			t.Logf("PR links %d, exact %d, ahead %d, Docker %d", m.trees.summary.prRows, m.trees.summary.exact, m.trees.summary.ahead, docker)
+		}
 		for _, r := range rows {
 			if r.section == readyGroup && r.tree.archiveOnly() && !r.tree.archiveAvailable(context.Background()) {
 				t.Fatal("archive currently blocked by worktree or repository state")

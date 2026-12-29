@@ -13,16 +13,19 @@ import (
 
 type choice struct{ key, title string }
 type dialog struct {
-	targets      []worktree
-	size         string
-	target       row
-	project      *pullRequest
-	members      map[string]ownershipID
-	key, input   string
-	all, options []choice
-	filter       textinput.Model
-	index        int
-	hover        int // one-based, zero when the pointer is outside the options
+	details, bundle     bool
+	records, allRecords []recovery
+	confirm             bool
+	targets             []worktree
+	size                string
+	target              row
+	project             *pullRequest
+	members             map[string]ownershipID
+	key, input          string
+	all, options        []choice
+	filter              textinput.Model
+	index               int
+	hover               int // one-based, zero when the pointer is outside the options
 }
 
 func (r row) level() string { return [...]string{"session", "window", "pane"}[r.kind] }
@@ -258,6 +261,12 @@ func (m *model) openAction(key string) {
 }
 func (d *dialog) title() string {
 	switch d.key {
+	case "tree-local-archive":
+		return "Archive unpublished branch?"
+	case "tree-stop":
+		return "Stop this stack? Keep checkout"
+	case "tree-backup":
+		return "Back up working files locally?"
 	case "tree-branch":
 		if d.target.tree != nil && d.target.tree.archiveOnly() {
 			return "Archive branch and keep commits?"
@@ -312,9 +321,28 @@ func (m *model) dialogKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	d := m.overlay
 	d.hover = 0
 	k := v.String()
+	if k == "esc" && d.confirm && d.key == "tree-recovery" {
+		d.confirm = false
+		return m, nil
+	}
 	if k == "esc" || k == "ctrl+k" {
 		m.overlay = nil
 		return m, nil
+	}
+	if d.key == "tree-recovery" && !d.confirm && len(d.allRecords) > 0 {
+		switch {
+		case k == "backspace" || k == "ctrl+h":
+			if r := []rune(d.input); len(r) > 0 {
+				d.filterRecovery(string(r[:len(r)-1]))
+			}
+		case k == "ctrl+u":
+			d.filterRecovery("")
+		case v.Text != "" && k != "enter" && v.Mod&(tea.ModCtrl|tea.ModAlt) == 0:
+			d.filterRecovery(d.input + v.Text)
+		}
+	}
+	if d.reportPanel() {
+		return m, m.recoveryKey(d, k)
 	}
 	if d.key == "tree-audit" {
 		return m, m.auditKey(d, k)
@@ -412,11 +440,14 @@ func (m *model) dialogKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	m.overlay = nil
 	if treeRemoval(d.key) {
-		if !m.treeView() || m.err != nil || m.trees.loading || !d.current(m.selected(), m.ps) || d.target.tree == nil || d.target.section != readyGroup || !d.treeFits(m.innerWidth(), m.bodyHeight()) {
+		if !m.treeView() || m.err != nil || m.trees.loading || !d.current(m.selected(), m.ps) || d.target.tree == nil || (d.key != "tree-local-archive" && d.key != "tree-stop" && d.key != "tree-backup" && d.target.section != readyGroup) || !d.treeFits(m.innerWidth(), m.bodyHeight()) {
 			m.notice = "Cleanup cancelled · check target or enlarge panel"
 			return m, nil
 		}
 		target := *d.target.tree
+		if d.key == "tree-local-archive" || d.key == "tree-stop" || d.key == "tree-backup" {
+			return m, m.startCleanup(bulkRun{targets: []worktree{target}, extra: d.key})
+		}
 		return m, m.startCleanup(bulkRun{targets: []worktree{target}, deleteBranch: d.key == "tree-delete"})
 	}
 	m.busy = true

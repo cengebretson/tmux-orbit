@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Simplify PR and cleanup navigation, show ticket numbers and readable titles, and reveal checkboxes and the review bar during selection. Type # to show cleanup filters.
+
+- Streamline F10 review with expandable evidence, PR and local runtime checks, optional backup and branch archival, recovery browsing, cleanup receipts and confirmed stack stops.
+
+- Verify default-branch ancestry without a matching PR, retain unpushed branches during individually selected checkout removal and show which ignored path blocked the scan. Recognize verified workspace links, generated files, caches and Python environments.
+
+- Highlight selected collapsed groups consistently across Overview, PRs, Worktrees, Branches and Cleanup. Show the expand key on collapsed Workspace rows.
+
 - Create `~/.local/bin/orbit` on first launch when available. Set `ORBIT_AUTO_LINK=0` to opt out.
 
 - Run a persistent dashboard outside tmux with local Ghostty focus on pane jumps. Open Agents, PRs and Cleanup directly and select an attached client with `--client`.

@@ -88,7 +88,7 @@ func TestTwoLineCleanup(t *testing.T) {
 		if branch && !strings.Contains(ansi.Strip(lines[0]), "Delete") {
 			t.Fatal("branch action missing")
 		}
-		if !strings.Contains(ansi.Strip(lines[0]), "[x] Fix login") || !strings.Contains(ansi.Strip(lines[1]), item.branch) || !strings.Contains(ansi.Strip(strings.Join(lines, " ")), "Merged #13") {
+		if !strings.Contains(ansi.Strip(lines[0]), "[x] Fix login") || strings.Contains(ansi.Strip(lines[1]), item.branch) || !strings.Contains(ansi.Strip(lines[1]), issuePattern.FindString(item.branch)) || !strings.Contains(ansi.Strip(strings.Join(lines, " ")), "Merged #13") {
 			t.Fatal(lines)
 		}
 	}
@@ -128,7 +128,7 @@ func TestPullSplitGeometry(t *testing.T) {
 			}
 		}
 		nav := lines[m.pullNavY()]
-		if !strings.Contains(nav, "F4 cycle") || strings.Index(nav, "F4 cycle") > strings.Index(nav, "Branches")+20 {
+		if strings.Contains(nav, "F4") || strings.Contains(nav, "F10") || !strings.Contains(nav, "Cleanup") {
 			t.Fatal(nav)
 		}
 	}

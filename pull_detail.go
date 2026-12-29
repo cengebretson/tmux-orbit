@@ -136,6 +136,33 @@ func (m *model) requestPullDetail() tea.Cmd {
 
 var commitOID = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
+// A named checkout wins. Only fall back to an unambiguous exact linked
+// commit so a nearby primary checkout never masquerades as a sync branch.
+func pullCheckout(out string, p pullRequest) (string, bool) {
+	var match string
+	count := 0
+	for i, record := range strings.Split(out, "\x00\x00") {
+		fields := strings.Split(record, "\x00")
+		path, ok := strings.CutPrefix(fields[0], "worktree ")
+		if !ok || path == "" {
+			continue
+		}
+		for _, field := range fields[1:] {
+			if field == "branch refs/heads/"+p.Branch {
+				return path, i > 0
+			}
+			if i > 0 && validCommit(p.HeadOID) && field == "HEAD "+p.HeadOID {
+				match = path
+				count++
+			}
+		}
+	}
+	if count == 1 {
+		return match, true
+	}
+	return "", false
+}
+
 // Compare the exact revisions reported by GitHub, never an unrelated HEAD
 // in a nearby pane. Disable automatic downloads in partial clones.
 func localPullDetail(parent context.Context, dir string, p pullRequest) pullDetail {
@@ -151,17 +178,11 @@ func localPullDetail(parent context.Context, dir string, p pullRequest) pullDeta
 	remote, _ := git("config", "--get", "remote.origin.url")
 	if p.Branch != "" && githubRepo(strings.TrimSpace(remote)) == p.headCheckout().repo {
 		if out, ok := git("worktree", "list", "--porcelain", "-z"); ok {
-			path := ""
-			for _, part := range strings.Split(out, "\x00") {
-				if strings.HasPrefix(part, "worktree ") {
-					path = strings.TrimPrefix(part, "worktree ")
-				}
-				if part == "branch refs/heads/"+p.Branch {
-					d.worktree = path
-					d.linked = !strings.HasPrefix(out, "worktree "+path+"\x00")
-					d.state = checkoutState(ctx, path)
-					break
-				}
+			path, linked := pullCheckout(out, p)
+			if path != "" {
+				d.worktree = path
+				d.linked = linked
+				d.state = checkoutState(ctx, path)
 			}
 		}
 	}

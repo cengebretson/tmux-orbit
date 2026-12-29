@@ -29,7 +29,7 @@ func TestPullNavigationLayout(t *testing.T) {
 		if len(lines) != m.h || l.Width(nav) != w || m.bodyY() != y+1+gap || !strings.Contains(ansi.Strip(lines[y]), ansi.Strip(nav)) || strings.Contains(ansi.Strip(lines[y-1]), "F4") {
 			t.Fatalf("%v layout %q", size, ansi.Strip(m.render()))
 		}
-		for _, s := range []string{"PRs", "Worktrees", "Branches", "F4"} {
+		for _, s := range []string{"PRs", "Worktrees", "Branches"} {
 			if !strings.Contains(ansi.Strip(nav), s) {
 				t.Fatalf("%v missing %s", size, s)
 			}
@@ -75,5 +75,41 @@ func TestPullNavigationFade(t *testing.T) {
 	m.cyclePullView(1)
 	if m.glide != nil {
 		t.Fatal("plain mode animation")
+	}
+}
+
+func TestSelectedFoldedGroups(t *testing.T) {
+	for _, mode := range []string{"PRs", "Worktrees", "Branches", "Cleanup"} {
+		t.Run(mode, func(t *testing.T) {
+			m := pullFixture()
+			m.trees.active = mode != "PRs"
+			m.trees.branchMode = mode == "Branches"
+			m.trees.unified = mode == "Cleanup"
+			m.list = []row{{section: 0, count: 7, folded: true}, {section: 1, count: 3, folded: true}}
+			m.cur().index = 0
+			m.softCaps = true
+			for _, plain := range []bool{false, true} {
+				m.plain = plain
+				for _, w := range []int{24, 48, 96} {
+					c := m.pullColumns(w)
+					line := ansi.Strip(m.pullHeading(0, w, c))
+					if l.Width(line) != w || strings.Count(line, m.disclosure(true)) != 1 || !strings.Contains(line, "  7") {
+						t.Fatal(w, line)
+					}
+					if strings.HasPrefix(line, softLeft) == plain || strings.Contains(line, "Enter to expand") != (w >= 48) {
+						t.Fatal(w, line)
+					}
+					if strings.Contains(m.pullHeading(1, w, c), "to expand") {
+						t.Fatal("inactive group shows a key hint")
+					}
+				}
+			}
+			if m.treeView() {
+				m.trees.marks = map[string]worktree{}
+				if !strings.Contains(m.pullHeading(0, 96, m.pullColumns(96)), "Right to expand") {
+					t.Fatal("Enter is reserved for bulk review")
+				}
+			}
+		})
 	}
 }

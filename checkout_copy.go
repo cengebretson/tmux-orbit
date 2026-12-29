@@ -16,10 +16,10 @@ func (t worktree) checkoutOnly() bool {
 		return false
 	}
 	if t.ignored == "" {
-		return t.inspected && t.blocked == "" && t.matchedChanges
+		return t.inspected && t.blocked == "" && (t.matchedChanges || t.retainLocal())
 	}
 	return t.ignoredOK &&
-		t.blocked == "Ignored files" && t.ignored != "" && (t.integrated || t.matchedChanges)
+		t.blocked == "Ignored files" && t.ignored != "" && (t.integrated || t.matchedChanges || t.retainLocal())
 }
 
 func sameRegularFile(a, b string) bool {
@@ -58,6 +58,9 @@ func (t worktree) copyNotice() string {
 		return ""
 	}
 	var parts []string
+	if t.retainLocal() {
+		parts = append(parts, "Local commits stay on "+t.branch)
+	}
 	if t.plan.copies != "" {
 		parts = append(parts, "Remove duplicate "+strings.ReplaceAll(t.plan.copies, "\x00", ", ")+" · copies stay in "+t.root)
 	}

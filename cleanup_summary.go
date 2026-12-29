@@ -11,14 +11,15 @@ import (
 var cleanupTokens = [...]string{"#safe", "#review", "#inuse", "#keep", "#protected"}
 
 type cleanupSummary struct {
-	inspect                          int
+	prRows, exact, ahead, runtime    int
+	inspect, manual                  int
 	files, dirty, archives, removals int
 	counts                           [len(treeGroups)]int
 	paths                            string
 }
 
 func (m *model) showCleanupSummary() bool {
-	return m.treeView() && m.h >= 22
+	return m.treeView() && m.h >= 22 && (m.trees.loading || m.trees.run != nil || len(m.trees.marks) > 0 || strings.HasPrefix(m.cur().input.Value(), "#"))
 }
 
 // Use the same geometry for rendering and clicks. Counts cover the full scan.
@@ -29,9 +30,31 @@ func (m *model) cleanupBar(w int) (string, []tabHit) {
 	if m.trees.loading {
 		return fill(paint("  "+first(m.trees.scanStatus, "Checking…"), sapphire, mantle, false), w, mantle), nil
 	}
-	if m.trees.unified && len(m.trees.marks) > 0 && m.trees.audit {
-		label := fmt.Sprintf("Preview prompt · %d", len(m.trees.marks))
-		return fill(m.pill(label, peach, tint(peach), mantle), w, mantle), []tabHit{{len(cleanupTokens), 0, ansi.StringWidth(label) + 2}}
+	if n := len(m.trees.marks); n > 0 {
+		action, color := "Review cleanup", green
+		if m.trees.unified && m.trees.audit {
+			action, color = "Preview prompt", peach
+		}
+		left := fmt.Sprintf("%d selected", n)
+		if len(left)+len(action)+5 > w {
+			left = fmt.Sprint(n)
+		}
+		var total int64
+		known := !m.trees.audit && m.trees.overviewSize.paths == m.trees.summary.paths
+		for _, t := range m.trees.marks {
+			if t.branchOnly {
+				continue
+			}
+			size, ok := m.trees.overviewSize.kib[t.path]
+			known = known && ok
+			total += size
+		}
+		if size := "  ·  " + diskLabel(total); known && total > 0 && ansi.StringWidth(left+size+action)+5 <= w {
+			left += size
+		}
+		button := m.pill(action, color, tint(color), mantle)
+		x := w - ansi.StringWidth(button)
+		return pair(paint(" "+left, color, mantle, true), button, w, mantle), []tabHit{{len(cleanupTokens), x, w}}
 	}
 	s := m.trees.summary
 	names := [...]string{"Safe", "Review", "Active", "Keep", "Protected"}
@@ -62,7 +85,7 @@ func (m *model) cleanupBar(w int) (string, []tabHit) {
 		}
 		hits = append(hits, tabHit{i, x, x + len(label)})
 	}
-	if s.counts[readyGroup] > 0 && (m.cur().input.Value() == "" || m.cur().input.Value() == "#safe" || m.trees.marks != nil) {
+	if s.counts[readyGroup] > 0 && (m.cur().input.Value() == "#" || m.cur().input.Value() == "#safe") {
 		size := ""
 		if !m.trees.branchMode && s.paths != "" && m.trees.overviewSize.paths == s.paths {
 			size = m.trees.overviewSize.label
@@ -72,15 +95,28 @@ func (m *model) cleanupBar(w int) (string, []tabHit) {
 		}
 		x := ansi.StringWidth(line)
 		action := " Select safe "
-		if m.trees.marks != nil {
-			action = fmt.Sprintf(" Review selected %d ", len(m.trees.marks))
-			if x+len(action) > w {
-				action = fmt.Sprintf(" Review %d ", len(m.trees.marks))
+		if s.manual > 0 {
+			action = fmt.Sprintf(" Select %d ", s.counts[readyGroup]-s.manual)
+			if s.manual == s.counts[readyGroup] && m.trees.marks == nil {
+				if x+18 <= w {
+					line += paint("  Space to select", peach, mantle, false)
+				}
+				return fill(line, w, mantle), hits
 			}
 		}
 		if x+len(action) <= w {
 			hits = append(hits, tabHit{len(names), x, x + len(action)})
 			line += m.pill(strings.TrimSpace(action), green, tint(green), mantle)
+		}
+	}
+	if m.trees.unified && m.trees.marks == nil {
+		for i, label := range []string{fmt.Sprintf("PR links %d", s.prRows), fmt.Sprintf("Local %d", s.runtime)} {
+			x := ansi.StringWidth(line)
+			if x+len(label)+4 > w {
+				break
+			}
+			line += "  " + m.pill(label, sapphire, tint(sapphire), mantle)
+			hits = append(hits, tabHit{len(names) + 2 + i, x + 2, x + 4 + len(label)})
 		}
 	}
 	if s.inspect > 0 && m.trees.marks == nil {
@@ -115,6 +151,11 @@ func (m *model) cleanupClick(x int) tea.Cmd {
 			return cmd
 		}
 		q := "#inspect"
+		if hit.tab == len(cleanupTokens)+2 {
+			q = "#pr"
+		} else if hit.tab == len(cleanupTokens)+3 {
+			q = "#runtime"
+		}
 		if hit.tab < len(cleanupTokens) {
 			q = cleanupTokens[hit.tab]
 		}
@@ -129,7 +170,7 @@ func (m *model) cleanupClick(x int) tea.Cmd {
 
 func (m *model) cleanupSpace() bool {
 	q := m.cur().input.Value()
-	return m.trees.unified && strings.HasPrefix(q, "#") || q == "" || q == "#safe" || q == "#checkout" || q == "#archive" || q == "#delete"
+	return m.trees.unified && strings.HasPrefix(q, "#") || q == "" || q == "#safe" || q == "#manual" || q == "#contained" || q == "#unpushed" || q == "#checkout" || q == "#archive" || q == "#delete"
 }
 
 func (m *model) selectReady(all bool) {
@@ -153,6 +194,12 @@ func (m *model) safetyChecks(r row, add func(string, string, bool)) {
 		} else {
 			add("!  "+fail, peach, false)
 		}
+	}
+	if t.unpublishedArchive() && r.pr == nil {
+		add("Ctrl-K · Archive unpublished branch individually", peach, true)
+	}
+	if t.workerMatch {
+		add("Worker matches installed MSW · review the Git change before removal", peach, true)
 	}
 	if t.blocked == "Checking…" {
 		add("Checking local files…", muted, true)
@@ -180,10 +227,12 @@ func (m *model) safetyChecks(r row, add func(string, string, bool)) {
 		return
 	}
 	if r.section == readyGroup && t.checkoutOnly() {
-		add("✓  Exact merged PR · keep local branch", green, true)
-		if t.integrated {
+		add("✓  "+t.evidence()+" · keep local branch", green, true)
+		if t.retainLocal() {
+			add("Local commits · select individually with Space", peach, true)
+		} else if t.integrated && t.merged > 0 {
 			add("✓  Tip in origin/"+t.base, green, false)
-		} else {
+		} else if t.matchedChanges {
 			add("✓  Changed files match the merge", green, false)
 		}
 		add("✓  No local edits or untracked files", green, false)
@@ -220,7 +269,7 @@ func (m *model) safetyChecks(r row, add func(string, string, bool)) {
 	} else {
 		add("!  Protection unverified", peach, false)
 	}
-	check(t.verified && t.merged > 0 && t.open == 0 && r.pr == nil, fmt.Sprintf("Merged #%d · exact tip", t.merged), first(t.verification, "Need an exact merged PR and no open PR"))
+	check(t.verified && (t.merged > 0 || t.contained()) && t.open == 0 && r.pr == nil, t.evidence()+" · exact tip", first(t.verification, "Need verified ancestry or merge and no open PR"))
 	if t.merged > 0 {
 		reason := "Check origin/" + t.base + " ancestry"
 		if t.matchedChanges {
@@ -241,7 +290,9 @@ func (m *model) safetyChecks(r row, add func(string, string, bool)) {
 		if t.ignored != "" {
 			add(fmt.Sprintf("   %d ignored entries · %s", 1+strings.Count(t.ignored, "\x00"), t.ignoredClass()), peach, false)
 		}
-		if t.ignoredClass() == "config" {
+		if t.plan.blockedPath != "" {
+			add("   Inspect · "+t.plan.blockedPath, peach, true)
+		} else if t.ignoredClass() == "config" && !t.dirty {
 			for _, name := range strings.Split(t.ignored, "\x00") {
 				if ignoredKind(name) == "config" {
 					add("   Keep local config · "+name, peach, true)

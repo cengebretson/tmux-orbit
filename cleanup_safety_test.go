@@ -21,6 +21,18 @@ func TestCleanupShortcutsAndSummary(t *testing.T) {
 	m.trees.branches = []worktree{readyBranch(1), readyBranch(2), readyBranch(3)}
 	m.trees.branches[2].protected = true
 	m.rebuild()
+	m.Update(tea.WindowSizeMsg{Width: 160, Height: 32})
+	if m.showCleanupSummary() {
+		t.Fatal("unexpected idle toolbar")
+	}
+	if strings.Contains(ansi.Strip(m.render()), "[ ]") {
+		t.Fatal("checkboxes outside selection mode")
+	}
+	before := len(m.list)
+	m.Update(tea.PasteMsg{Content: "#"})
+	if !m.showCleanupSummary() || len(m.list) != before {
+		t.Fatal("filter prefix changed results")
+	}
 	for _, w := range []int{32, 62, 90, 160} {
 		m.Update(tea.WindowSizeMsg{Width: w, Height: 32})
 		line, hits := m.cleanupBar(m.pullNavWidth())
@@ -51,11 +63,17 @@ func TestCleanupShortcutsAndSummary(t *testing.T) {
 		t.Fatal("select eligible only")
 	}
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	m.cur().input.SetValue("#")
 	click(5)
 	if len(m.trees.marks) != 2 || m.cur().input.Value() != "#safe" {
 		t.Fatal("select safe")
 	}
-	click(5)
+	bar, actions := m.cleanupBar(m.pullNavWidth())
+	if len(actions) != 1 || !strings.Contains(ansi.Strip(bar), "2 selected") {
+		t.Fatal(bar)
+	}
+	hits = actions
+	click(0)
 	if m.overlay == nil || len(m.overlay.targets) != 2 || m.busy {
 		t.Fatal("require review")
 	}
@@ -146,6 +164,7 @@ func TestInspectMergedNeverSelects(t *testing.T) {
 	m.trees.items[1].open = 44
 	m.trees.items[2].dirty = true
 	m.rebuild()
+	m.cur().input.SetValue("#")
 	bar, hits := m.cleanupBar(m.pullNavWidth())
 	if !strings.Contains(ansi.Strip(bar), "Inspect merged 1") {
 		t.Fatal(ansi.Strip(bar))
@@ -157,5 +176,22 @@ func TestInspectMergedNeverSelects(t *testing.T) {
 	m.Update(ctrl('a'))
 	if len(m.trees.marks) != 0 || m.overlay != nil || m.busy {
 		t.Fatal("inspection enabled removal")
+	}
+}
+
+func TestSelectionBarSize(t *testing.T) {
+	m := pullFixture()
+	m.trees.active, m.trees.unified = true, true
+	m.trees.marks = map[string]worktree{"x": {path: "/a"}, "y": {path: "/b"}}
+	m.trees.summary.paths = "/a\x00/b"
+	m.trees.overviewSize = overviewSize{paths: m.trees.summary.paths, kib: map[string]int64{"/a": 1024, "/b": 2048}}
+	bar, hits := m.cleanupBar(80)
+	if !strings.Contains(ansi.Strip(bar), "3.0 MiB") || len(hits) != 1 || hits[0].end != 80 {
+		t.Fatal(bar, hits)
+	}
+	delete(m.trees.overviewSize.kib, "/b")
+	bar, _ = m.cleanupBar(80)
+	if strings.Contains(ansi.Strip(bar), "MiB") {
+		t.Fatal("partial total", bar)
 	}
 }

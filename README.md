@@ -552,11 +552,66 @@ ignored files and active panes.
 Press **F10** inside PRs or click **Cleanup** for a combined list.
 A linked worktree represents its checked-out branch. **Ready** lists
 worktree removals first, then branch deletions and recoverable archives.
-**Ctrl-A** selects visible eligible rows. **Enter** reviews their actions.
-Removing a worktree here leaves its branch for a later scan.
+**Ctrl-A** selects visible eligible rows except those marked **Local commits**. **Enter** reviews their actions.
+The default removal leaves the branch in place. The compact review shows each
+action and branch, plus local file warnings. **D** expands paths, commit IDs
+and evidence. **B** switches the whole selection to backup and archive when
+every target qualifies. Read to the end and press **y** to confirm. Changing
+modes restarts review. Both actions are also available for individual ready
+worktrees through **Ctrl-K**.
 
-For a read-only second opinion, select **Agent review** rows with the
-checkboxes or **Space**. Press **A** or click **Preview prompt**.
+**B** saves a verified ZIP before removing each eligible checkout. It checks
+GitHub and Git again after removal before archiving the branch. A failed
+second check leaves the branch intact. Standalone eligible branches in the
+same review are archived. Local commits requiring individual checkout-only
+review cannot use **B**. An unchecked-out, unpublished local branch with no
+upstream, remote namesake or open PR can be archived separately through
+**Ctrl-K** after verification.
+
+With empty search in Cleanup, **L** shows the last cleanup receipt in this
+session, including skipped items and storage used. **R** browses recovery
+records in discovered repositories. Type to filter and press **Ctrl-U** to clear. Select a record with the arrows, press
+**Enter** to review it and **y** to restore. A branch is recreated only if
+its original name is free. Files go to a new private `~/orbit-restored-*`
+directory. Neither action overwrites a checkout or consumes the recovery record.
+
+**Ctrl-K → Back up working files** also works on dirty linked checkouts.
+A backup does not make a dirty tree eligible for deletion. ZIP files in
+`<git-common-dir>/orbit-recovery/` include ignored files, potentially secrets,
+and symlinks. They are unencrypted. They exclude Git administration files
+and staged-only versions. They preserve working files, not an entire Git
+repository. Keep this directory private and budget space for generated files.
+No snapshots are automatically uploaded or expired.
+
+#### Activity checks
+
+Use **#pr** for PR-linked rows and **#runtime** for local activity.
+PR links count rows, so an original branch and its sync checkout can both
+point to the same PR. A paginated repository-wide GitHub scan protects open
+heads by branch, exact commit or tracked upstream and protects PR bases.
+Ambiguous matches stay protected. An incomplete scan blocks cleanup.
+Orbit checks open files and working directories with `lsof` when installed.
+A lone REBASE_HEAD or AUTO_MERGE marker is advisory. Active Git operations
+still block removal.
+
+Local Docker bind mounts on running containers appear in the checkout
+preview, including container names and published ports. Orbit uses the
+local Docker CLI when available. Set `ORBIT_DOCKER=0` to disable checks or
+`ORBIT_DOCKER=1` to require a reachable local Docker engine. **Ctrl-K →
+Stop stack** shows the affected containers, rechecks their IDs and stops
+them only after confirmation. Shared containers may serve other projects.
+This action keeps the checkout, containers and volumes. Review cleanup
+separately after the next scan.
+
+For a project-specific integration set `ORBIT_STACK_HOOK` to a trusted
+absolute executable path in the launching environment. This replaces Docker
+discovery. Orbit passes `status <checkout>` and expects `idle` or a stable
+one-line stack identifier (120 bytes maximum). Failure blocks cleanup.
+After explicit confirmation it calls `stop <checkout> <identifier>` and
+checks status again. Arguments are passed directly. Never print credentials.
+
+For a read-only second opinion, select **Needs review** rows with **Space**.
+Checkboxes appear during selection. Press **A** or click **Preview prompt**.
 With no selection and an empty search, **A** previews the current row.
 Use **Ctrl-K** to find the audit action while searching. Review the prompt
 with **PgUp/PgDn**, then click **Copy to clipboard** or press **Enter**.
@@ -582,9 +637,9 @@ Rows can move between groups as results arrive. You can search, browse
 and inspect details while the scan runs. Cleanup stays locked until it
 finishes, and Orbit repeats the safety checks before removal.
 
-In popups at least 22 rows high, click a category count to replace
+In views at least 22 rows high, type `#` to show the filters. Click a category count to replace
 the search with its filter. Click it again to clear the filter. Counts
-cover the entire scan. **Select safe** marks eligible items for review.
+cover the entire scan. **Select safe** skips local commits. When some rows need individual selection, the button shows how many it will select.
 The total estimates disk usage only when all ready worktrees were measured.
 
 Start with `#safe` to find eligible items. Clear search with **Ctrl-U** and
@@ -594,8 +649,8 @@ a matching pane, opens a linked PR or expands its details.
 
 | Group | Meaning |
 | --- | --- |
-| Ready to remove / Ready for cleanup | GitHub confirms the exact merged tip. The row shows the available action after local checks. |
-| Review | **Check files** means the merge matches but ignored files still block removal. Also includes other ignored files, missing or uncertain merge evidence, a changed remote tip or a possible squash or rebase merge |
+| Ready to remove / Ready for cleanup | Verified removal, deletion or archive. **Local commits** requires individual selection and always keeps the branch. |
+| Needs review | **Check files** means the merge matches but ignored files still block removal. Also includes other ignored files, missing or uncertain merge evidence, a changed remote tip or a possible squash or rebase merge |
 | Active | Open PR, visible pane or checked-out branch |
 | Keep | Local changes, sensitive ignored entries, hidden index flags, Git operations in progress, commits ahead of upstream, local-only tip, locked or unreadable checkout |
 | Protected | Default, main, master, trunk, dev, develop, development, staging, production, release, `release/*`, `release-*` or a configured protected branch |
@@ -616,11 +671,13 @@ Combine filters with search text, for example `#merged #ignored` or
 | `#inspect` | Merged worktrees with ignored entries, no visible pane, open PR, local edits or commits ahead. **Inspect merged** opens this list without selecting items. |
 | `#rewritten` | Merged PR with matching file results but different history |
 | `#merged` | Verified merged PR at the exact local tip |
+| `#contained` | No matching merged PR, but Git proves the local tip is in GitHub's current default branch |
+| `#manual` | Checkout-only candidates with local commits. Use **Space** to select individually |
 | `#dirty` / `#ignored` | Modified or untracked files / ignored entries |
 | `#unpushed` | Ahead of upstream or a local tip absent from fetched remote history |
 | `#orphan` | Configured tracking branch missing locally |
 | `#active` | In use, checked out (Branches), or open PR |
-| `#stale` | Last commit at least 30 days ago |
+| `#stale` | Last commit and observed checkout HEAD movement at least 30 days ago |
 
 The GitHub provider checks branch names against their GitHub origin in
 batches, including checkouts with ignored files. Custom providers can
@@ -628,8 +685,12 @@ link PRs but cannot authorize cleanup. Orbit reads local remote-tracking
 refs without fetching. Refresh those refs separately if they are stale.
 A missing remote branch alone never authorizes deletion. Local-only tip
 detection examines up to 50,000 commits outside fetched remote history.
-Branch deletion always requires positive ancestry evidence in the PR target's
-local `origin` ref. Configure additional protected names or slash-aware
+Branch deletion requires positive ancestry evidence. For a merged PR,
+Orbit checks its fetched target. Without an exact PR match, Orbit uses
+the default branch commit ID reported by GitHub and requires that commit
+to be available locally. A missing object cannot prove containment.
+Both paths require a complete PR check, no matching open PR, an unchanged
+or absent remote branch, and no local-only or ahead commits. Configure additional protected names or slash-aware
 globs with `git config --add orbit.protectedBranch 'support/*'`.
 
 If the exact PR head was merged but is absent from the target history,
@@ -640,14 +701,16 @@ still exist, so this evidence alone never permits deletion.
 
 In **Branches**, **Delete** uses `git branch -d`. **Archive** moves the
 branch tip into `refs/orbit/archive/<branch>/<full-commit-id>` in the same
-repository. Orbit requires matching changed files at the verified merge,
+repository. For a rewritten merge Orbit requires matching changed files at the verified merge,
 an unchanged or absent remote branch, and no checkout, protection, open PR
 or commits ahead of the upstream. It rechecks these conditions before
 creating the recovery ref and removing the local branch name in one Git
 transaction. A changed tip or an existing archive cancels the transaction.
 
-An archive retains the tip and its reachable history. It does not preserve
-the old branch reflog or reclaim commit storage. Branch-specific local Git
+An archive retains the tip and pins distinct commits from its branch reflog
+under `refs/orbit/recovery/`. Combined checkout archives also pin HEAD reflog
+commits. Reflog timestamps and messages are not restored. Archives retain
+commit storage. Branch-specific local Git
 configuration can remain. No archive is pushed. To list recovery refs and
 recreate a local branch, use the full ref from the first command.
 
@@ -672,13 +735,27 @@ as a duplicate or match a disposable pattern.
 - Orbit compares up to 32 root-level regular files, each at most 4 MiB,
   against independent copies of the same name, mode and bytes in the
   primary checkout. An unmatched `.env` stays in Keep.
-- The default disposable patterns are `node_modules/`, `.pytest_cache/`,
+- Nested `components.d.ts`, `peak-styles.css` and `mockServiceWorker.js`
+  need an identical independent copy at the same primary checkout path.
+  A changed or untracked worker matching the installed MSW package gets
+  an **MSW copy** review label and still blocks removal. Orbit never resets it.
+- Orbit compares `.fast-worktree-required` against the complete literal
+  marker in a committed primary setup script. It never runs project scripts.
+- The default disposable patterns are `.cache/`, `test-results/`, `.venv/`,
+  `node_modules/`, `.pytest_cache/`,
   `__pycache__/`, `.vite/`, `dist/`, `build/`, `coverage/`, `*.pyc` and `*.mo`.
   Matching directories are discarded in full. Orbit checks inside for
   recognizable credentials, databases, media, nested repositories and
-  links. Package executable links directly under `node_modules/.bin/`
-  are allowed and never followed. A pattern cannot prove that every
-  file in the directory is reproducible. Review the paths before confirming.
+  links. Orbit accepts package executables under `node_modules/.bin/`
+  and relative workspace links to matching package manifests inside
+  the checkout. It reads the link text without traversing the link.
+- Cache and test-result folders must contain only recognized ESLint,
+  TypeScript or Playwright outputs. Virtual environments require a tracked
+  lockfile, Python environment metadata and matching SHA-256 hashes in
+  package RECORD files. Interpreter links, standard activation scripts
+  and bytecode have separate layout checks. Pip's bundled CA file must
+  match its package hash. Review generated paths before confirming.
+  Local tools can customize generated files, including activation scripts.
 - Set `git config --local --add orbit.disposable 'client/dist/'` to
   **replace** the defaults for a repository. Repeat with `--add` for
   each pattern. A trailing slash selects directories. Basenames match
@@ -688,26 +765,31 @@ as a duplicate or match a disposable pattern.
   to restore defaults.
 
 
-Orbit also requires an exact merged PR tip and either local ancestry or
-matching files at the verified merge commit on the fetched target. The
-confirmation lists disposable paths and identifies retained copies.
+**Local commits** permits checkout removal without proof of a merge
+only when the exact commit stays on the linked local branch. Orbit requires
+a clean inspection, verified GitHub status, no open PR or active pane,
+and a remote branch that is absent, at the same tip or a proven ancestor.
+Use `#manual` and **Space** for these rows. Orbit rechecks the branch
+immediately before removal. The confirmation lists disposable paths
+and identifies retained copies.
 Orbit rechecks the plan and files before removal.
 
 - **Single item** — use **Ctrl-K** on a ready row. Standard worktrees can keep
   the local branch or request its deletion too. Branches shows the eligible
   archive or delete action for each unchecked-out branch.
-- **Bulk** — click a checkbox or press **Space** on a ready row with empty
+- **Bulk** — press **Space** on a ready row with empty
   search, `#safe`, `#archive`, `#delete` or `#checkout`. You can also use
   **Ctrl-A** directly, or choose **Ctrl-K → Select for cleanup**.
-  **Space** toggles a ready item. **Ctrl-A** replaces the selection with
-  all ready items in the filtered, expanded groups. Click **Review selected**, press **Enter** or
-  choose **Ctrl-K → Clean up selected** to review every target. Bulk
-  worktree removal keeps branches. Use Branches for separate deletion.
+  Once selection starts, click a checkbox or press **Space** to toggle an item. **Ctrl-A** replaces the selection with
+  ready items in the filtered, expanded groups except **Local commits**. Click **Review selected**, press **Enter** or
+  choose **Ctrl-K → Clean up selected** to review every target. By default,
+  removing a worktree keeps its branch. Press **B** when available to back up
+  the selected worktrees and archive their branches in the same run.
 - **During cleanup** — keep Orbit open. Search, scroll or change tabs while
   the footer tracks the current item, removals, skips and failures. Press
   **Ctrl-C** to stop after the current item. Jumps, exit and another cleanup
   wait until the run finishes. Orbit then refreshes the list.
-- **Confirm** — check the paths, branches, PRs and commit IDs. Page through
+- **Confirm** — press **D** to inspect paths, branches, evidence and commit IDs. Page through
   longer lists with **PgDn**. Press **y** to confirm or **Esc** to cancel.
   Orbit repeats checks before each operation, including a fresh pane check
   on the current tmux server for worktree removal. Changed or unsafe targets

@@ -15,8 +15,11 @@ import (
 )
 
 type worktree struct {
+	runtimeInfo
+	marker string
 	assessment
 	headMoved                      int64
+	workerMatch                    bool
 	ignoredOK, inspected           bool
 	plan                           ignoredPlan
 	branchOnly                     bool
@@ -25,6 +28,7 @@ type worktree struct {
 	merged, open                   int
 }
 type treeState struct {
+	receipt                    string
 	summary                    cleanupSummary
 	scanStatus                 string
 	overviewSize               overviewSize
@@ -71,7 +75,7 @@ func treeGitInput(ctx context.Context, dir, input string, args ...string) (strin
 		}
 		return false
 	})
-	cmd.Env = append(cmd.Env, "LC_ALL=C", "GIT_NO_LAZY_FETCH=1")
+	cmd.Env = append(cmd.Env, "LC_ALL=C", "GIT_NO_LAZY_FETCH=1", "GIT_NO_REPLACE_OBJECTS=1")
 	if input != "" {
 		cmd.Stdin = strings.NewReader(input)
 	}
@@ -146,6 +150,7 @@ func (t *worktree) inspect(ctx context.Context) {
 			ignored = append(ignored, entry[3:])
 			continue
 		}
+		t.workerMatch = !t.dirty && (strings.HasPrefix(entry, " M ") || strings.HasPrefix(entry, "?? ")) && t.workerCopy(entry[3:])
 		t.dirty = true
 		if strings.HasPrefix(entry, "R") || strings.HasPrefix(entry, "C") {
 			i++
@@ -187,6 +192,11 @@ func (t *worktree) inspect(ctx context.Context) {
 			return
 		}
 	}
+	for _, name := range []string{"REBASE_HEAD", "AUTO_MERGE"} {
+		if _, err := os.Lstat(filepath.Join(dir, name)); err == nil {
+			t.marker = name + " · no operation in progress"
+		}
+	}
 	t.inspected = true
 	t.ignoredOK = t.ignored != ""
 }
@@ -194,8 +204,10 @@ func (t *worktree) inspect(ctx context.Context) {
 func (t *worktree) verify(ctx context.Context, do graphQuery) {
 	t.verified, t.integrated, t.merged, t.open, t.remoteHead = false, false, 0, 0, ""
 	verifyBatch(ctx, do, []*worktree{t})
-	if t.merged > 0 && t.base != "" {
-		_, err := treeGit(ctx, t.root, "merge-base", "--is-ancestor", t.head, "refs/remotes/origin/"+t.base)
+	openHeads(ctx, do, t.repo).reconcile(ctx, t)
+	t.checkRemoteAncestor(ctx)
+	if t.needsAncestry() {
+		_, err := treeGit(ctx, t.root, "merge-base", "--is-ancestor", t.head, t.ancestryTarget())
 		t.integrated = err == nil
 	}
 }
@@ -283,6 +295,9 @@ func inTree(dir, path string) bool {
 }
 
 func treeInUse(ctx context.Context, path string) bool {
+	return paneInUse(ctx, path) || localActivity(ctx).check(ctx, path).activity != ""
+}
+func paneInUse(ctx context.Context, path string) bool {
 	out, err := exec.CommandContext(ctx, "tmux", "list-panes", "-a", "-F", "#{pane_current_path}").Output()
 	if err != nil || len(out) == 0 {
 		return true
@@ -302,7 +317,7 @@ func cleanTree(ctx context.Context, target worktree, branch bool, do graphQuery,
 		return "Cleanup blocked · checkout only"
 	}
 	if !target.eligible() || do == nil {
-		return "Cleanup blocked · no verified merge"
+		return "Cleanup blocked · insufficient evidence"
 	}
 	branches, err := localBranches(ctx, target.root)
 	if err != nil {
@@ -315,7 +330,7 @@ func cleanTree(ctx context.Context, target worktree, branch bool, do graphQuery,
 		b.verify(ctx, do)
 		if b.remoteHead != target.remoteHead || b.head != target.head || b.repo != target.repo ||
 			b.mergeOID != target.mergeOID || b.merged != target.merged || b.base != target.base || b.checkedPath != target.checkedPath ||
-			b.upstream != target.upstream || b.orphan != target.orphan {
+			b.defaultOID != target.defaultOID || b.upstream != target.upstream || b.orphan != target.orphan {
 			return "Cleanup blocked · branch or merge changed"
 		}
 		if target.branchOnly {
@@ -347,9 +362,16 @@ func cleanTree(ctx context.Context, target worktree, branch bool, do graphQuery,
 				continue
 			}
 			t.inspect(ctx)
-			if !t.eligible() || t.plan != target.plan || t.ignored != target.ignored || t.checkoutOnly() != target.checkoutOnly() || inUse(ctx, t.path) ||
+			if !t.eligible() || t.headMoved != target.headMoved || t.retainLocal() != target.retainLocal() || t.integrated != target.integrated || t.plan != target.plan || t.ignored != target.ignored || t.checkoutOnly() != target.checkoutOnly() || inUse(ctx, t.path) ||
 				(t.checkoutOnly() && t.ignored != "" && !t.recheckIgnored(ctx)) {
 				return "Cleanup blocked · checkout changed or in use"
+			}
+			if t.checkoutOnly() {
+				ref, err := treeGit(ctx, t.path, "symbolic-ref", "--quiet", "HEAD")
+				head, headErr := treeGit(ctx, t.root, "rev-parse", "--verify", "refs/heads/"+t.branch)
+				if err != nil || headErr != nil || ref != "refs/heads/"+t.branch || head != t.head {
+					return "Cleanup blocked · retained branch changed"
+				}
 			}
 			if _, err := treeGit(ctx, t.root, "worktree", "remove", "--", t.path); err != nil {
 				return "Git refused worktree removal"

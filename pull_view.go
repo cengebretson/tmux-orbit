@@ -186,13 +186,11 @@ func (m *model) pullHeading(i, w int, c pullColumns) string {
 	var g struct{ name, color string }
 	if m.treeView() {
 		g = treeGroups[section]
-		if m.trees.unified {
-			if section == readyGroup {
-				g.name = "Ready"
-			}
-			if section == reviewGroup {
-				g.name = "Agent review"
-			}
+		if section == reviewGroup {
+			g.name = "Needs review"
+		}
+		if m.list[i].folded && section >= activeGroup {
+			g.color = muted
 		}
 		if section == readyGroup && m.trees.branchMode {
 			g.name = "Ready for cleanup"
@@ -200,47 +198,27 @@ func (m *model) pullHeading(i, w int, c pullColumns) string {
 	} else {
 		g = pullGroups[section]
 	}
+	name := g.name
 	if m.cur().input.Value() == "" {
-		g.name = m.disclosure(m.list[i].folded) + " " + g.name
+		name = m.disclosure(m.list[i].folded) + " " + name
+	}
+	title := paint("  "+name+" ", g.color, mantle, true) + paint(fmt.Sprint(c.counts[section]), muted, mantle, false)
+	room := w - l.Width(title) - 3
+	detail := ""
+	if i == m.cur().top && c.shared != "" && room >= 14 {
+		detail = " " + ansi.Truncate(safe(c.shared), room-6, "…") + " "
+	}
+	if m.treeView() && !m.trees.loading && section == readyGroup && m.cur().input.Value() == "" && !m.trees.branchMode {
+		size := m.trees.overviewSize
+		if size.label != "" && size.paths == m.trees.summary.paths && l.Width(size.label)+2 <= room {
+			detail = " " + size.label + " "
+		}
 	}
 	if m.list[i].folded && i == m.cur().index {
-		g.name = "› " + g.name
+		return m.foldedHeading(g.name, c.counts[section], g.color, detail, w)
 	}
-	title := paint("  "+g.name+" ", g.color, mantle, true) + m.pill(fmt.Sprint(c.counts[section]), g.color, surface, mantle)
-	room := w - l.Width(title) - 3
-	repo := ""
-	if i == m.cur().top && c.shared != "" && room >= 14 {
-		repo = paint(" "+ansi.Truncate(safe(c.shared), room-6, "…")+" ", muted, mantle, false)
-	}
-	if m.treeView() && m.trees.unified && section == readyGroup && m.cur().input.Value() == "" {
-		s := m.trees.summary
-		info := fmt.Sprintf(" %d trees · %d delete · %d archive ", s.removals, s.counts[readyGroup]-s.removals-s.archives, s.archives)
-		if room >= l.Width(info) {
-			repo = paint(info, muted, mantle, false)
-		}
-	}
-	if m.treeView() && m.trees.branchMode && section == readyGroup && m.cur().input.Value() == "" && !m.trees.loading {
-		s := m.trees.summary
-		info := fmt.Sprintf(" #delete %d · #archive %d ", s.counts[readyGroup]-s.archives, s.archives)
-		if room >= l.Width(info) {
-			repo = paint(info, muted, mantle, false)
-		}
-	}
-	if m.treeView() && (section == keepGroup || section == reviewGroup) && m.cur().input.Value() == "" && !m.trees.loading && !m.trees.branchMode {
-		s := m.trees.summary
-		info := fmt.Sprintf(" #dirty %d · other %d ", s.dirty, s.counts[keepGroup]-s.dirty)
-		if section == reviewGroup {
-			info = fmt.Sprintf(" #files %d · inspect ignored files ", s.files)
-			if s.files == 0 {
-				info = ""
-			}
-		}
-		if info != "" && room >= l.Width(info) {
-			repo = paint(info, muted, mantle, false)
-		}
-	}
-	rule := strings.Repeat("─", max(0, room-l.Width(repo)))
-	return fill(title+paint("  "+rule, edge, mantle, false)+repo, w, mantle)
+	rule := strings.Repeat("─", max(0, room-l.Width(detail)))
+	return fill(title+paint("  "+rule, edge, mantle, false)+paint(detail, muted, mantle, false), w, mantle)
 }
 
 func pullTitle(title, key string) string {
@@ -287,7 +265,7 @@ func (m *model) pullLine(r row, w int, on bool, c pullColumns) string {
 	left += paint(title, text, bg, on)
 	label, color := p.status()
 	label = strings.Repeat(" ", (c.status-len(label))/2) + label
-	right := m.pill(padded(label, c.status), color, tint(color), bg) + paint(" ", text, bg, false)
+	right := m.listStatus(padded(label, c.status), color, bg, color == peach || color == red) + paint(" ", text, bg, false)
 	if c.age > 0 {
 		right = paint(fmt.Sprintf("  %*s  ", c.age, m.pullAge(p)), muted, bg, false) + right
 	} else {

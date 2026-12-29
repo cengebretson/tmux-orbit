@@ -33,7 +33,7 @@ func TestWorktreeSwitch(t *testing.T) {
 	if !m.treeView() || len(m.list) != 4 || m.cur().input.Value() != "" {
 		t.Fatal("switch")
 	}
-	for _, label := range []string{"Active", "Ready to remove", "Keep", "Review", "F4"} {
+	for _, label := range []string{"Active", "Ready to remove", "Keep", "Needs review", "F4"} {
 		if !strings.Contains(ansi.Strip(m.render()), label) {
 			t.Fatal(label)
 		}
@@ -84,7 +84,10 @@ func TestWorktreeSwitch(t *testing.T) {
 
 func treeResponse(head, state string) graphQuery {
 	return func(_ context.Context, _ string, vars map[string]any, out any) error {
-		return json.Unmarshal([]byte(fmt.Sprintf(`{"repository":{"defaultBranchRef":{"name":"main"},"r0":null,"b0":{"nodes":[{"baseRefName":"main","number":7,"state":%q,"headRefName":%q,"headRefOid":%q,"headRepository":{"nameWithOwner":"org/app"}}]}}}`, state, vars["b0"], head)), out)
+		if _, ok := vars["after"]; ok {
+			return json.Unmarshal([]byte(`{"repository":{"open":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}`), out)
+		}
+		return json.Unmarshal([]byte(fmt.Sprintf(`{"repository":{"open":{"nodes":[],"pageInfo":{"hasNextPage":false}},"defaultBranchRef":{"name":"main"},"r0":null,"b0":{"nodes":[{"baseRefName":"main","number":7,"state":%q,"headRefName":%q,"headRefOid":%q,"headRepository":{"nameWithOwner":"org/app"}}]}}}`, state, vars["b0"], head)), out)
 	}
 }
 
@@ -196,6 +199,13 @@ func TestWorktreeCleanup(t *testing.T) {
 		t.Fatal(got)
 	}
 	git("worktree", "add", "-q", path, "demo")
+	// A replacement checkout must be reviewed again even at the same commit.
+	stale := item
+	stale.headMoved--
+	if got := cleanTree(ctx, stale, true, merged, free); !strings.HasPrefix(string(got), "Cleanup blocked") {
+		t.Fatal(got)
+	}
+	item.inspect(ctx)
 	if got := cleanTree(ctx, item, true, merged, free); got != "Removed worktree and local branch" {
 		t.Fatal(got)
 	}

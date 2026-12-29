@@ -169,6 +169,12 @@ func TestWorkspaceSessionArrow(t *testing.T) {
 	if !strings.HasPrefix(line(), " "+title) || !strings.Contains(line(), m.disclosure(true)+" "+quantity(m.selected().count, "window")) {
 		t.Fatal("collapsed marker must precede the count without moving the title", line())
 	}
+	for _, w := range []int{28, 80} {
+		selected := ansi.Strip(m.tree(m.selected(), w, true, m.columns(w)))
+		if l.Width(selected) != w || strings.Contains(selected, "Right to expand") != (w == 80) || strings.Contains(selected, "▎") {
+			t.Fatal(selected)
+		}
+	}
 	m.fold(true)
 	if strings.Contains(line(), m.disclosure(true)) {
 		t.Fatal("session still marked collapsed")

@@ -18,6 +18,14 @@ func (m *model) treeChoices() []choice {
 		opts = []choice{{"tree-refresh", "Refresh " + m.treeName()}}
 	}
 	if m.trees.unified {
+		if m.trees.run == nil && m.trees.marks == nil {
+			if !m.trees.loading {
+				opts = append(opts, choice{"tree-recovery", "Browse recovery · Restore files or branches"})
+			}
+			if m.trees.receipt != "" {
+				opts = append(opts, choice{"tree-receipt", "View last cleanup receipt"})
+			}
+		}
 		if m.trees.run == nil && !m.trees.loading {
 			opts = append(opts, choice{"tree-audit", "Preview audit prompt for Codex / Claude"})
 		}
@@ -49,7 +57,18 @@ func (m *model) treeChoices() []choice {
 			opts = append(opts, choice{"pr-issue", "Open Jira issue"})
 		}
 	}
+	if m.trees.run == nil && !m.trees.loading && r.pr == nil && r.tree.unpublishedArchive() {
+		opts = append(opts, choice{"tree-local-archive", "Archive unpublished branch · keep local history"})
+	}
 	if !r.tree.branchOnly {
+		if m.trees.run == nil && !m.trees.loading {
+			if r.tree.canStop() {
+				opts = append(opts, choice{"tree-stop", "Stop stack · keep checkout"})
+			}
+			if r.tree.branch != "" {
+				opts = append(opts, choice{"tree-backup", "Back up working files · include ignored files"})
+			}
+		}
 		opts = append(opts, choice{"tree-path", "Copy worktree path"})
 	}
 	if r.section == readyGroup && m.trees.run == nil && !m.trees.loading {
@@ -58,6 +77,9 @@ func (m *model) treeChoices() []choice {
 				return append(opts, choice{"tree-branch", "Archive local branch · keep commits"})
 			}
 			return append(opts, choice{"tree-branch", "Delete local branch"})
+		}
+		if r.tree.bundleOK() {
+			opts = append(opts, choice{"tree-bundle", "Back up files, remove tree and archive branch"})
 		}
 		opts = append(opts, choice{"tree-remove", "Remove worktree · keep branch"})
 		if !r.tree.checkoutOnly() {
@@ -68,6 +90,13 @@ func (m *model) treeChoices() []choice {
 }
 
 func (m *model) treeAction(key string) tea.Cmd {
+	if key == "tree-recovery" {
+		return m.recoveryBrowser()
+	}
+	if key == "tree-receipt" && m.trees.receipt != "" {
+		m.overlay = &dialog{key: key, size: "Last cleanup receipt", target: m.selected(), input: m.trees.receipt}
+		return nil
+	}
 	if key == "tree-unified" {
 		return m.toggleCleanup()
 	}
@@ -95,6 +124,18 @@ func (m *model) treeAction(key string) tea.Cmd {
 	}
 	target := *r.tree
 	switch key {
+	case "tree-local-archive":
+		if target.unpublishedArchive() && r.pr == nil && !m.trees.loading && m.trees.run == nil {
+			m.openAction(key)
+		}
+	case "tree-bundle":
+		if r.section == readyGroup && target.bundleOK() && !target.branchOnly && !m.trees.loading && m.trees.run == nil {
+			m.overlay = &dialog{key: "tree-bulk", target: r, targets: []worktree{target}, size: "1 worktree", bundle: true}
+		}
+	case "tree-backup", "tree-stop":
+		if !target.branchOnly && !m.trees.loading && m.trees.run == nil && (key == "tree-backup" || target.canStop()) {
+			m.openAction(key)
+		}
 	case "tree-path":
 		return func() tea.Msg {
 			if copyBuffer(target.path) != nil {
@@ -124,5 +165,5 @@ func (m *model) treeAction(key string) tea.Cmd {
 }
 
 func treeRemoval(key string) bool {
-	return key == "tree-bulk" || key == "tree-branch" || key == "tree-remove" || key == "tree-delete"
+	return key == "tree-local-archive" || key == "tree-stop" || key == "tree-backup" || key == "tree-bulk" || key == "tree-branch" || key == "tree-remove" || key == "tree-delete"
 }

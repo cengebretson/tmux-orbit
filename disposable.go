@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-var defaultDisposable = []string{"node_modules/", ".pytest_cache/", "__pycache__/", ".vite/", "dist/", "build/", "coverage/", "*.pyc", "*.mo"}
+var defaultDisposable = []string{".venv/", ".cache/", "test-results/", "node_modules/", ".pytest_cache/", "__pycache__/", ".vite/", "dist/", "build/", "coverage/", "*.pyc", "*.mo"}
 
 // Only the primary checkout's local Git config can replace the defaults.
 // An empty override disables disposal. Never read patterns from the branch.
@@ -89,6 +89,10 @@ func generatedSafe(ctx context.Context, root, name string) bool {
 	if !info.IsDir() {
 		return info.Mode().IsRegular()
 	}
+	kind := filepath.Base(path)
+	if kind == ".venv" {
+		return pythonEnv(ctx, root, path)
+	}
 	return filepath.WalkDir(path, func(p string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -100,6 +104,9 @@ func generatedSafe(ctx context.Context, root, name string) bool {
 			return fs.ErrPermission
 		}
 		if entry.Type()&os.ModeSymlink != 0 {
+			if kind == "node_modules" && workspaceLink(root, p) {
+				return nil
+			}
 			// Package managers put executable links in node_modules/.bin.
 			// WalkDir never follows those links.
 			if filepath.Base(filepath.Dir(p)) == ".bin" && filepath.Base(filepath.Dir(filepath.Dir(p))) == "node_modules" {
@@ -107,7 +114,7 @@ func generatedSafe(ctx context.Context, root, name string) bool {
 			}
 			return fs.ErrPermission
 		}
-		if !entry.IsDir() && !entry.Type().IsRegular() {
+		if !entry.IsDir() && (!entry.Type().IsRegular() || !knownOutput(kind, entry.Name())) {
 			return fs.ErrPermission
 		}
 		return nil
@@ -117,6 +124,7 @@ func generatedSafe(ctx context.Context, root, name string) bool {
 type ignoredPlan struct {
 	copies, generated string
 	uniqueEnv         bool
+	blockedPath       string
 }
 
 func (t worktree) planIgnored(ctx context.Context) (ignoredPlan, bool) {
@@ -129,7 +137,7 @@ func (t worktree) planIgnored(ctx context.Context) (ignoredPlan, bool) {
 	}
 	for _, name := range strings.Split(t.ignored, "\x00") {
 		if strings.HasPrefix(strings.ToLower(filepath.Base(name)), ".env") && (filepath.Base(name) != name || !sameRegularFile(filepath.Join(t.root, name), filepath.Join(t.path, name))) {
-			return ignoredPlan{uniqueEnv: true}, false
+			return ignoredPlan{uniqueEnv: true, blockedPath: name}, false
 		}
 	}
 	var copies, generated []string
@@ -138,12 +146,16 @@ func (t worktree) planIgnored(ctx context.Context) (ignoredPlan, bool) {
 		if ctx.Err() != nil || !filepath.IsLocal(path) || filepath.Clean(path) != path || path == "." || safe(name) != name {
 			return ignoredPlan{}, false
 		}
-		if disposableMatch(name, rules) {
+		if len(rules) > 0 && len(copies) < 32 && filepath.Base(name) != name && t.outputCopy(name) {
+			copies = append(copies, name)
+			continue
+		}
+		if disposableMatch(name, rules) || len(rules) > 0 && t.generatedMarker(ctx, name) {
 			generated = append(generated, name)
 			continue
 		}
 		if protectedIgnored(name) && !strings.HasPrefix(strings.ToLower(name), ".env") || filepath.Base(name) != name || len(copies) >= 32 || !sameRegularFile(filepath.Join(t.root, name), filepath.Join(t.path, name)) {
-			return ignoredPlan{}, false
+			return ignoredPlan{blockedPath: name}, false
 		}
 		copies = append(copies, name)
 	}
@@ -157,7 +169,7 @@ func (t worktree) planIgnored(ctx context.Context) (ignoredPlan, bool) {
 	}
 	for _, name := range generated {
 		if !generatedSafe(ctx, t.path, name) {
-			return ignoredPlan{}, false
+			return ignoredPlan{blockedPath: name}, false
 		}
 	}
 	return ignoredPlan{copies: strings.Join(copies, "\x00"), generated: strings.Join(generated, "\x00")}, true

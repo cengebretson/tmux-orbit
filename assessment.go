@@ -14,8 +14,10 @@ import (
 )
 
 type assessment struct {
+	prMatch, prTip                                     string
 	pendingCheck                                       string
-	mergeOID                                           string
+	mergeOID, defaultOID                               string
+	remoteAncestor                                     bool
 	matchedChanges                                     bool
 	remoteHead                                         string
 	localOnly                                          bool
@@ -115,7 +117,7 @@ type treePRs struct {
 
 func (t *worktree) applyPRs(defaultBranch string, prs treePRs) {
 	t.merged, t.open, t.base, t.verified, t.verification = 0, 0, "", false, ""
-	t.mergeOID, t.matchedChanges = "", false
+	t.mergeOID, t.defaultOID, t.matchedChanges, t.remoteAncestor = "", "", false, false
 	t.protected = t.protected || defaultBranch == t.branch
 	if defaultBranch == "" || prs.PageInfo.HasNextPage || prs.Nodes == nil {
 		t.verification = "Incomplete GitHub history"
@@ -160,7 +162,7 @@ func verifyBatch(ctx context.Context, do graphQuery, batch []*worktree) {
 		fmt.Fprintf(&params, ",$%s:String!", key)
 		fmt.Fprintf(&fields, " %s:pullRequests"+treeFields, key, key)
 	}
-	query := "query($owner:String!,$name:String!" + params.String() + "){repository(owner:$owner,name:$name){defaultBranchRef{name}" + fields.String() + "}}"
+	query := "query($owner:String!,$name:String!" + params.String() + "){repository(owner:$owner,name:$name){defaultBranchRef{name target{oid}}" + fields.String() + "}}"
 	var data struct{ Repository map[string]json.RawMessage }
 	if do(ctx, query, vars, &data) != nil {
 		for _, t := range batch {
@@ -168,7 +170,10 @@ func verifyBatch(ctx context.Context, do graphQuery, batch []*worktree) {
 		}
 		return
 	}
-	var def struct{ Name string }
+	var def struct {
+		Name   string
+		Target struct{ Oid string }
+	}
 	json.Unmarshal(data.Repository["defaultBranchRef"], &def)
 	for i, t := range batch {
 		var prs treePRs
@@ -177,6 +182,9 @@ func verifyBatch(ctx context.Context, do graphQuery, batch []*worktree) {
 			continue
 		}
 		t.applyPRs(def.Name, prs)
+		if t.verified && t.merged == 0 && t.open == 0 && validCommit(def.Target.Oid) {
+			t.base, t.defaultOID = def.Name, def.Target.Oid
+		}
 		var ref struct{ Target struct{ Oid string } }
 		if raw := data.Repository[fmt.Sprintf("r%d", i)]; raw != nil && json.Unmarshal(raw, &ref) == nil {
 			if string(raw) == "null" {
@@ -196,12 +204,13 @@ func ancestryChecker(ctx context.Context) func(*worktree) {
 	var seen sync.Map
 	return func(t *worktree) {
 		t.integrated, t.matchedChanges = false, false
-		if t.merged == 0 || t.base == "" {
+		t.checkRemoteAncestor(ctx)
+		if !t.needsAncestry() {
 			return
 		}
-		k := target{t.root, t.base}
+		k := target{t.root, t.ancestryTarget()}
 		lookup, _ := seen.LoadOrStore(k, sync.OnceValue(func() map[string]bool {
-			refs, err := treeGit(ctx, k.root, "for-each-ref", "--merged=refs/remotes/origin/"+k.base, "--format=%(objectname)", "refs/heads/")
+			refs, err := treeGit(ctx, k.root, "for-each-ref", "--merged="+k.base, "--format=%(objectname)", "refs/heads/")
 			if err != nil {
 				return nil
 			}
@@ -264,6 +273,10 @@ func verifyBranches(ctx context.Context, items []worktree, do graphQuery, report
 			grouped[t.repo] = append(grouped[t.repo], i)
 		}
 	}
+	indexes := map[string]func() openIndex{}
+	for repo := range grouped {
+		indexes[repo] = sync.OnceValue(func() openIndex { return openHeads(ctx, do, repo) })
+	}
 	var batches [][]int
 	for _, group := range grouped {
 		for batch := range slices.Chunk(group, 15) {
@@ -291,15 +304,19 @@ func verifyBranches(ctx context.Context, items []worktree, do graphQuery, report
 			batch[j] = &items[k]
 		}
 		verifyBatch(ctx, do, batch)
+		idx := indexes[batch[0].repo]()
+		for _, b := range batch {
+			idx.reconcile(ctx, b)
+		}
 		for _, k := range batches[i] {
 			branch := items[k]
-			if branch.merged > 0 {
+			if branch.needsAncestry() {
 				branch.pendingCheck = "Ancestry…"
 			}
 			if report != nil {
 				report(k, branch)
 			}
-			if branch.merged > 0 {
+			if branch.needsAncestry() {
 				merged <- k
 			}
 		}
@@ -331,8 +348,58 @@ func attachBranches(items, branches []worktree) {
 	}
 }
 
+func validCommit(oid string) bool {
+	return (len(oid) == 40 || len(oid) == 64) && strings.Trim(oid, "0123456789abcdef") == ""
+}
+
+func (t worktree) needsAncestry() bool {
+	return t.base != "" && (t.merged > 0 || t.defaultOID != "")
+}
+
+func (t worktree) ancestryTarget() string {
+	if t.merged == 0 {
+		return t.defaultOID
+	}
+	return "refs/remotes/origin/" + t.base
+}
+
+func (t *worktree) checkRemoteAncestor(ctx context.Context) {
+	if t.checkedPath != "" && (t.localOnly || t.ahead > 0) && validCommit(t.remoteHead) && t.remoteHead != t.head {
+		_, err := treeGit(ctx, t.root, "merge-base", "--is-ancestor", t.remoteHead, t.head)
+		t.remoteAncestor = err == nil
+	}
+}
+
+func (t worktree) contained() bool {
+	return t.merged == 0 && t.defaultOID != "" && t.integrated
+}
+
+// Only a clean linked checkout can be discarded without merge evidence.
+// The named branch must retain the exact tip, including any unpushed commits.
+func (t worktree) retainLocal() bool {
+	return !t.branchOnly && t.path != "" && t.path == t.checkedPath &&
+		(t.ahead > 0 || t.localOnly) && (t.remoteHead == "gone" || t.remoteAncestor || t.remoteHead == t.head && t.ahead > 0) &&
+		(t.merged != 0 || t.defaultOID != "") && (!t.matchedChanges || t.ahead > 0)
+}
+
+func (t worktree) evidence() string {
+	if t.contained() {
+		return "Tip in origin/" + t.base
+	}
+	if t.merged != 0 {
+		return fmt.Sprintf("Merged #%d", t.merged)
+	}
+	return "Local tip"
+}
+
 func (t worktree) eligible() bool {
-	if t.pendingCheck != "" || !t.verified || t.merged == 0 || t.protected || t.open != 0 || t.head == "" {
+	if t.activity != "" || t.pendingCheck != "" || !t.verified || t.protected || t.open != 0 || t.head == "" {
+		return false
+	}
+	if t.retainLocal() {
+		return !t.dirty && t.checkoutOnly()
+	}
+	if t.merged == 0 && !t.contained() {
 		return false
 	}
 	if t.remoteHead != "gone" && t.remoteHead != t.head {
@@ -351,5 +418,5 @@ func (t worktree) eligible() bool {
 }
 
 func (t worktree) stale(now time.Time) bool {
-	return t.committed > 0 && now.Unix()-t.committed >= 30*86400
+	return t.committed > 0 && now.Unix()-max(t.committed, t.headMoved) >= 30*86400
 }

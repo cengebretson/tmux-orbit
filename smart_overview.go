@@ -19,6 +19,7 @@ type cleanupCounts struct {
 type overviewSize struct {
 	paths, label string
 	sizes        map[string]string
+	kib          map[string]int64
 }
 
 func (m *model) measureOverview() tea.Cmd {
@@ -43,11 +44,12 @@ func (m *model) measureOverview() tea.Cmd {
 			names := strings.Split(paths, "\x00")
 			sizes := make([]int64, len(names))
 			parallel(len(names), func(i int) { sizes[i] = diskKiB(ctx, names[i]) })
-			result := overviewSize{paths: paths, sizes: map[string]string{}}
+			result := overviewSize{paths: paths, sizes: map[string]string{}, kib: map[string]int64{}}
 			var sum int64
 			for i, size := range sizes {
 				if size >= 0 {
 					result.sizes[names[i]] = diskLabel(size)
+					result.kib[names[i]] = size
 					sum += size
 				}
 			}

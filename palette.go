@@ -17,7 +17,7 @@ func (c choice) group() actionGroup {
 		return actionGroup{"Requests", peach}
 	case "pr-copy", "pr-report", "pr-refresh", "favorite", "copy-path", "copy-branch", "copy-ticket":
 		return actionGroup{"Utilities", green}
-	case "tree-bulk", "tree-branch", "tree-remove", "tree-delete", "ctrl+x", "ctrl+d":
+	case "tree-local-archive", "tree-stop", "tree-bundle", "tree-bulk", "tree-branch", "tree-remove", "tree-delete", "ctrl+x", "ctrl+d":
 		return actionGroup{"Danger zone", red}
 	default:
 		return actionGroup{"Workspace", mauve}

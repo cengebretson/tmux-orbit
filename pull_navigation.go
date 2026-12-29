@@ -94,50 +94,34 @@ func (m *model) pullNavigation(w int) (string, []tabHit) {
 	names := [pullViewCount]string{"PRs", "Worktrees", "Branches"}
 	icons := [pullViewCount]string{"󰈈", "󰉋", ""}
 	counts := [pullViewCount]int{len(m.pr.items), len(m.trees.items), len(m.trees.branches)}
-	hint := paint("   F4 cycle", muted, mantle, false)
-	// Drop icons, then counts, to keep all three names visible at 32 columns.
-	for detail := 3; ; detail-- {
+	// Keep the active count while space allows, then drop icons and counts.
+	for detail := 2; ; detail-- {
 		var row string
 		var hits []tabHit
-		for i, label := range names {
-			if detail >= 2 {
-				if i != pullList && m.trees.next.IsZero() && counts[i] == 0 {
-					label += " –"
-				} else {
-					label += fmt.Sprintf(" %d", counts[i])
-				}
-			}
-			if detail == 3 {
-				label = m.icon(icons[i]) + label
-			}
-			if i > 0 {
+		add := func(i int, label string) {
+			if row != "" {
 				row += paint(" ", muted, mantle, false)
 			}
 			start := l.Width(row)
 			row += m.pullTab(i, label)
 			hits = append(hits, tabHit{i, start, l.Width(row)})
 		}
-		if w >= 48 {
-			if detail > 1 && l.Width(row)+18 > w {
-				continue
+		for i, label := range names {
+			if detail > 0 && i == m.pullViewIndex() && (i == pullList || !m.trees.next.IsZero() || counts[i] > 0) {
+				label += fmt.Sprintf(" %d", counts[i])
 			}
-			if l.Width(row)+l.Width(hint)+14 > w {
-				hint = paint(" F4 ", muted, mantle, false)
+			if detail == 2 {
+				label = m.icon(icons[i]) + label
 			}
-			row += hint + paint(" ", muted, mantle, false)
-			start := l.Width(row)
-			row += m.pullTab(cleanupList, "F10 Cleanup")
-			hits = append(hits, tabHit{cleanupList, start, l.Width(row)})
-			return fill(row, w, mantle), hits
+			add(i, label)
+		}
+		if w >= 39 {
+			add(cleanupList, "Cleanup")
 		} else if m.pullViewIndex() == cleanupList {
-			return fill(m.pullTab(cleanupList, "Cleanup")+paint(" F10 Back", muted, mantle, false), w, mantle), []tabHit{{cleanupList, 0, w}}
+			return fill(m.pullTab(cleanupList, "Cleanup"), w, mantle), []tabHit{{cleanupList, 0, 9}}
 		}
-		if detail > 1 && l.Width(row)+4 > w {
-			continue
+		if l.Width(row) <= w || detail == 0 {
+			return fill(row, w, mantle), hits
 		}
-		if l.Width(row)+l.Width(hint)+1 > w {
-			hint = paint(" F4 ", muted, mantle, false)
-		}
-		return fill(row+hint, w, mantle), hits
 	}
 }

@@ -50,9 +50,16 @@ func startTreeScan(u treeUpdate, github bool, client func() graphQuery, inspect 
 				verifyBranches(ctx, branches, do, func(i int, b worktree) { results <- scanResult{index: i, item: b} })
 				remote <- do != nil
 			}()
+			var activity activityScan
+			if len(items) > 0 {
+				activity = localActivity(ctx)
+			}
 			parallel(len(items), func(i int) {
 				inspect(&items[i], ctx)
-				if github && items[i].inspected && treeInUse(ctx, items[i].path) {
+				if items[i].root != "" {
+					items[i].runtimeInfo = activity.check(ctx, items[i].path)
+				}
+				if github && items[i].inspected && paneInUse(ctx, items[i].path) {
 					items[i].inspected = false
 					items[i].blocked = "In use or unavailable"
 					items[i].ignoredOK = false

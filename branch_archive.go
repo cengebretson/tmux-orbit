@@ -51,17 +51,52 @@ func (t worktree) archiveAvailable(ctx context.Context) bool {
 	return true
 }
 
+// Only a separately confirmed, unchecked-out local branch with no remote
+// namesake can take this path. Never include it in Select safe.
+func (t worktree) unpublishedArchive() bool {
+	return t.branchOnly && t.localOnly && !t.eligible() && t.checkedPath == "" && t.remoteHead == "gone" && t.verified && !t.protected && t.pendingCheck == "" && t.blocked == "" && t.open == 0 && t.merged == 0 && validCommit(t.defaultOID) && validCommit(t.head) && t.branch != "" && t.upstream == ""
+}
+func archiveUnpublished(ctx context.Context, t worktree, do graphQuery) result {
+	if !t.unpublishedArchive() || do == nil {
+		return "Archive blocked"
+	}
+	branches, err := localBranches(ctx, t.root)
+	if err != nil {
+		return "Archive blocked · repository unavailable"
+	}
+	for _, b := range branches {
+		if b.branch != t.branch {
+			continue
+		}
+		b.verify(ctx, do)
+		if b.head == t.head && b.repo == t.repo && b.unpublishedArchive() && b.defaultOID == t.defaultOID && b.archiveAvailable(ctx) {
+			return moveToRecovery(ctx, b)
+		}
+	}
+	return "Archive blocked · branch changed"
+}
 func archiveBranch(ctx context.Context, t worktree) result {
-	if !t.archiveOnly() || !t.eligible() || !t.archiveAvailable(ctx) {
+	if !t.branchOnly || (!t.archiveOnly() && !t.integrated) || !t.eligible() || !t.archiveAvailable(ctx) {
 		return "Cleanup blocked · check worktrees and Git operations"
 	}
+	return moveToRecovery(ctx, t)
+}
+func moveToRecovery(ctx context.Context, t worktree) result {
 	src := "refs/heads/" + t.branch
+	upstreams, err := treeGit(ctx, t.root, "for-each-ref", "--format=%(upstream)", "refs/heads/")
+	if err != nil || strings.Contains("\n"+upstreams+"\n", "\n"+src+"\n") {
+		return "Archive blocked · check dependent branches"
+	}
 	check, err := treeGit(ctx, t.root, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)%00%(worktreepath)", src)
 	if err != nil || check != src+"\x00"+t.head+"\x00\x00" {
 		return "Cleanup blocked · branch changed or in use"
 	}
 	// Atomic create and compare-and-delete. A collision or moved tip aborts both.
-	input := fmt.Sprintf("start\noption no-deref\ncreate %s %s\noption no-deref\ndelete %s %s\nprepare\ncommit\n", t.archiveRef(), t.head, src, t.head)
+	pins, err := logPins(ctx, t, t.root, src)
+	if err != nil {
+		return "Git refused reflog backup"
+	}
+	input := fmt.Sprintf("start\n%soption no-deref\ncreate %s %s\noption no-deref\ndelete %s %s\nprepare\ncommit\n", pins, t.archiveRef(), t.head, src, t.head)
 	if _, err := treeGitInput(ctx, t.root, input, "update-ref", "--stdin"); err != nil {
 		return "Git refused local archive"
 	}

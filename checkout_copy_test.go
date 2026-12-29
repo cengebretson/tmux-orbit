@@ -55,7 +55,10 @@ func TestCheckoutOnly(t *testing.T) {
 	git("update-ref", "refs/remotes/origin/main", "HEAD")
 	oid := git("rev-parse", "HEAD")
 	do := func(_ context.Context, _ string, vars map[string]any, out any) error {
-		return json.Unmarshal([]byte(fmt.Sprintf(`{"repository":{"defaultBranchRef":{"name":"main"},"r0":null,"b0":{"nodes":[{"baseRefName":"main","number":7,"state":"MERGED","headRefName":%q,"headRefOid":%q,"mergeCommit":{"oid":%q},"headRepository":{"nameWithOwner":"org/app"}}]}}}`, vars["b0"], tip, oid)), out)
+		if _, ok := vars["after"]; ok {
+			return json.Unmarshal([]byte(`{"repository":{"open":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}`), out)
+		}
+		return json.Unmarshal([]byte(fmt.Sprintf(`{"repository":{"open":{"nodes":[],"pageInfo":{"hasNextPage":false}},"defaultBranchRef":{"name":"main"},"r0":null,"b0":{"nodes":[{"baseRefName":"main","number":7,"state":"MERGED","headRefName":%q,"headRefOid":%q,"mergeCommit":{"oid":%q},"headRepository":{"nameWithOwner":"org/app"}}]}}}`, vars["b0"], tip, oid)), out)
 	}
 	write(root, ".env", "copy")
 	write(path, ".env", "copy")
@@ -90,6 +93,10 @@ func TestCheckoutOnly(t *testing.T) {
 		x += 3
 	}
 	m.Update(tea.MouseClickMsg{X: x, Y: m.bodyY() + m.slots()[0].y, Button: tea.MouseLeft})
+	if m.trees.marks != nil || strings.Contains(ansi.Strip(m.render()), "[ ]") {
+		t.Fatal("invisible checkbox")
+	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeySpace})
 	if len(m.trees.marks) != 1 || !strings.Contains(ansi.Strip(m.render()), "[x]") {
 		t.Fatal("checkbox")
 	}
@@ -162,7 +169,7 @@ func TestCheckoutOnly(t *testing.T) {
 	if len(rows) != 1 || rows[0].section != readyGroup || rows[0].summary != "Archive" {
 		t.Fatal("archive filter")
 	}
-	review := dialog{targets: []worktree{candidate, readyBranch(4)}, size: "Local branches only"}
+	review := dialog{targets: []worktree{candidate, readyBranch(4)}, size: "Local branches only", details: true}
 	lines, _ = review.bulkLines(180, 32)
 	if !strings.Contains(strings.Join(lines, " "), "archive 1 · delete 1") || !strings.Contains(strings.Join(lines, " "), candidate.archiveRef()) {
 		t.Fatal(lines)

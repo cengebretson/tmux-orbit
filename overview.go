@@ -161,8 +161,7 @@ func (m *model) overviewHeading(i, w int) string {
 	s.name = m.sectionName(r.section)
 	arrow := m.disclosure(r.folded)
 	if r.folded && i == m.cur().index {
-		label := fmt.Sprintf(" %s %s  %d   ·   Enter to expand", arrow, s.name, m.totals[r.section])
-		return m.roundedRow(fill(paint(label, s.accent, surface, true), w-2, surface), surface, mantle)
+		return m.foldedHeading(s.name, m.totals[r.section], s.accent, "", w)
 	}
 	if m.pr.provider != "" && w >= 36 {
 		label := paint(" "+arrow+" "+s.name+"  ", s.accent, mantle, true)

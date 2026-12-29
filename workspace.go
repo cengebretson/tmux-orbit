@@ -226,6 +226,12 @@ func (m *model) tree(r row, w int, on bool, cols listColumns) string {
 		nameField = '/'
 	}
 	left := leading + paint(prefix, fg, bg, false) + query.highlight(name, fg, bg, on || r.kind == session, nameField)
+	if on && collapsed && r.hasChildren() {
+		const hint = "   ·   Right to expand"
+		if l.Width(left)+l.Width(right)+l.Width(hint)+2 <= w-2 {
+			left += paint(hint, fg, bg, true)
+		}
+	}
 	if extra != "" && extra != name {
 		stop := cols.description
 		if stop >= l.Width(leading+prefix)+4 && w-2-l.Width(right)-stop >= 14 {
@@ -241,6 +247,9 @@ func (m *model) tree(r row, w int, on bool, cols listColumns) string {
 		}
 	}
 	line := pair(left, right, w-2, bg)
+	if on && collapsed {
+		return m.roundedRow(line, bg, mantle)
+	}
 	if glow > 0 && !m.plain {
 		_, cap := m.caps(bg, mantle)
 		return paint("▎", widgetBlend(mantle, "#89dceb", glow), bg, false) + line + cap

@@ -137,6 +137,16 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 		x -= 3
 	}
 	if d := m.overlay; d != nil {
+		if d.reportPanel() {
+			box := d.bounds(m.innerWidth(), m.bodyHeight())
+			if delta != 0 {
+				return m.recoveryKey(d, map[int]string{-1: "up", 1: "down"}[delta])
+			}
+			if click && x > box.x && x < box.x+box.width-1 && y == bodyY+box.y+box.height-2 {
+				return m.recoveryKey(d, "enter")
+			}
+			return nil
+		}
 		if d.key == "tree-audit" {
 			box := d.bounds(m.innerWidth(), m.bodyHeight())
 			if delta != 0 {
@@ -319,7 +329,7 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 			}
 			if i := m.hitRow(y); i >= 0 {
 				glideCmd = m.navigate(i)
-				if m.treeView() && m.markable(m.list[i]) {
+				if m.treeView() && m.showTreeMark(m.list[i]) {
 					for _, s := range m.slots() {
 						if s.index == i && y == s.y {
 							start := 1
