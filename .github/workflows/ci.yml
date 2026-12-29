@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+
+      - name: Shellcheck
+        run: shellcheck bind.sh tmux-orbit.tmux scripts/*.sh
+
+      - name: Go vet
+        run: go vet -mod=readonly ./...
+
+      - name: Go test
+        run: go test -mod=readonly ./...
+
+      - name: Install and update test
+        run: scripts/test-install.sh
+
+      - name: Package all release targets
+        run: scripts/package.sh
+
+  # Ubuntu ships an older tmux, so the tmux integration tests run on macOS,
+  # where Homebrew provides the version the README is tested against.
+  tmux-integration:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Install tmux
+        run: brew install tmux && tmux -V
+
+      - name: Fetch TPM and tmux-attention
+        run: |
+          git clone --depth 1 https://github.com/tmux-plugins/tpm "$RUNNER_TEMP/tpm"
+          git clone --depth 1 https://github.com/cengebretson/tmux-attention "$RUNNER_TEMP/tmux-attention"
+
+      - name: TPM integration test
+        run: scripts/test-tpm.sh "$RUNNER_TEMP/tpm" "$RUNNER_TEMP/tmux-attention"
+
+      - name: Two-client smoke test
+        run: |
+          go build -mod=readonly -o tmux-orbit .
+          python3 smoke.py
