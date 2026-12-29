@@ -243,6 +243,16 @@ func (m *model) assessedRow(t *worktree) row {
 		}
 	}
 	r.section, r.summary = r.assessmentGroup()
+	if h, ok := m.cachedAssessment(t); ok {
+		switch {
+		case r.id != "":
+			r.section, r.summary = activeGroup, "In use"
+		case r.pr != nil:
+			r.section, r.summary = activeGroup, fmt.Sprintf("PR #%d", r.pr.Number)
+		default:
+			r.section, r.summary = h.Section, "~ "+h.Label
+		}
+	}
 	return r
 }
 
@@ -274,7 +284,7 @@ func (m *model) treeRows(q string) []row {
 		t := &items[i]
 		r := m.assessedRow(t)
 		if m.trees.unified && r.section == readyGroup && !t.branchOnly {
-			if !t.retainLocal() {
+			if !t.retainLocal() && !m.trees.loading {
 				r.summary = "Remove tree"
 			}
 			summary.removals++
@@ -476,6 +486,10 @@ func (m *model) treeDetails(r row, w, h int) []string {
 	}
 	add(treeGroups[r.section].name+"  ·  "+r.summary, treeGroups[r.section].color, true)
 	add(first(t.branch, "Detached HEAD"), lavender, true)
+	if h, ok := m.cachedAssessment(t); ok && r.id == "" && r.pr == nil {
+		add("Cached at "+h.At.Local().Format("15:04")+" · Checking now…", muted, false)
+		return lines
+	}
 	add("", text, false)
 	if t.activity != "" {
 		field("Runtime", t.activity)

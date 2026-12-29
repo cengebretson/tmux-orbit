@@ -190,3 +190,51 @@ func checkLiveScan(t *testing.T, m *model, full bool) {
 	}
 	t.Log("Deferred active checkouts", deferred)
 }
+
+func TestLiveBackgroundRefresh(t *testing.T) {
+	if os.Getenv("ORBIT_LIVE_BACKGROUND") != "1" {
+		t.Skip("requires tmux and GitHub")
+	}
+	s := load()
+	if s.err != nil {
+		t.Fatal(s.err)
+	}
+	m := newModel(false)
+	m.ps, m.ready = s.panes, true
+	m.pr.pullConfig = configurePulls("")
+	if m.pr.provider != "github" || m.pr.scope == "current" {
+		t.Skip("requires workspace or all GitHub scope")
+	}
+	m.pr.backgroundServer = "test-" + t.Name()
+	path := hintPath(m.pr.backgroundServer, githubToken())
+	defer os.Remove(path)
+	m.trees.worker = &inspectionCache{}
+	for range 2 {
+		start := time.Now()
+		if err := m.warm(); err != nil {
+			t.Fatal(err)
+		}
+		reused := 0
+		for _, v := range m.trees.worker.rows {
+			if v.at.Before(start) {
+				reused++
+			}
+		}
+		t.Log("Refresh", time.Since(start), "PRs", len(m.pr.items), "worktrees", len(m.trees.items), "reused", reused)
+	}
+	fresh := newModel(false)
+	fresh.ps, fresh.ready, fresh.pr.pullConfig = s.panes, true, m.pr.pullConfig
+	start := time.Now()
+	scan := fresh.requestTrees(false)().(treeUpdate)
+	fresh.trees.hints = scan.hints
+	count := 0
+	for i := range scan.items {
+		if _, ok := fresh.cachedAssessment(&scan.items[i]); ok {
+			count++
+		}
+	}
+	t.Log("Cached worktree labels", count, "after", time.Since(start))
+	if count == 0 || scan.next == nil {
+		t.Fatal("missing cached labels or live scan")
+	}
+}

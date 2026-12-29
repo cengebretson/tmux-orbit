@@ -28,6 +28,8 @@ type worktree struct {
 	merged, open                   int
 }
 type treeState struct {
+	hints                      scanHints
+	worker                     *inspectionCache
 	receipt                    string
 	summary                    cleanupSummary
 	scanStatus                 string
@@ -54,6 +56,7 @@ type treeState struct {
 	warning         string
 }
 type treeUpdate struct {
+	hints      scanHints
 	scanStatus string
 	branches   []worktree
 	items      []worktree
@@ -243,6 +246,7 @@ func (m *model) requestTrees(force bool) tea.Cmd {
 		}
 	}
 	plan := m.scanPlan(force)
+	server, worker := m.pr.backgroundServer, m.trees.worker
 	github := m.pr.provider == "github"
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -286,8 +290,22 @@ func (m *model) requestTrees(force bool) tea.Cmd {
 			u.warning = "Discovery timed out"
 		}
 		if len(u.items) > 0 || len(u.branches) > 0 {
+			inspect := (*worktree).inspect
+			if worker != nil && !force {
+				inspect = worker.inspect
+			} else if github && server != "" && !force {
+				u.hints = loadHints(hintPath(server, githubToken()), time.Now())
+				for _, t := range u.items {
+					if h, ok := u.hints.lookup(t); ok {
+						plan.old[t.path] = t.head
+						if h.Section == activeGroup {
+							plan.open[checkout{t.repo, t.branch}] = true
+						}
+					}
+				}
+			}
 			plan.order(u)
-			return plan.start(u, github, treeClient, (*worktree).inspect)
+			return plan.start(u, github, treeClient, inspect)
 		}
 		return u
 	}

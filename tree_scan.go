@@ -186,7 +186,7 @@ func (p scanPlan) start(u treeUpdate, github bool, client func() graphQuery, ins
 				select {
 				case result = <-results:
 				case <-timer.C:
-					snapshot := treeUpdate{items: slices.Clone(state.items), branches: slices.Clone(state.branches), warning: state.warning, next: next}
+					snapshot := treeUpdate{hints: u.hints, items: slices.Clone(state.items), branches: slices.Clone(state.branches), warning: state.warning, next: next}
 					attachBranches(snapshot.items, snapshot.branches)
 					snapshot.scanStatus = fmt.Sprintf("Files %d/%d", files, len(items))
 					if pending > 0 {

@@ -304,6 +304,9 @@ func (m *model) searchField(w int) searchField {
 			if m.trees.loading {
 				if m.showCleanupSummary() {
 					results = "Scanning…"
+					if !m.trees.hints.At.IsZero() {
+						results = "Cached " + m.trees.hints.At.Local().Format("15:04") + " · Scanning…"
+					}
 				} else {
 					results = m.trees.scanStatus
 				}

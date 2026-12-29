@@ -3,7 +3,9 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")" && pwd)
 # Keep TPM startup independent of network and build times.
 mode=$(tmux show-options -gqv @orbit-install)
-if [[ $mode != manual && ! -x "$root/.bin/tmux-orbit-$(cat "$root/VERSION")" ]]; then
+if [[ $(tmux show-options -gqv @orbit-background) == on && $(tmux show-options -gqv @orbit-pr-provider) == github ]]; then
+    "$root/scripts/launch.sh" --background </dev/null >/dev/null 2>&1 &
+elif [[ $mode != manual && ! -x "$root/.bin/tmux-orbit-$(cat "$root/VERSION")" ]]; then
     "$root/scripts/install-binary.sh" "$mode" </dev/null >/dev/null 2>&1 &
 fi
 if [[ $(tmux show-options -gqv @orbit-install-font) == on ]]; then

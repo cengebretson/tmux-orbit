@@ -48,6 +48,7 @@ func (m *model) applyTreeUpdate(v treeUpdate) tea.Cmd {
 	if m.treeView() && m.trees.loading && m.cur().index == 0 && m.trees.reveal == "" && m.overlay == nil && m.selected().section == checkingGroup && !m.selected().folded && m.cur().input.Value() == "" {
 		m.cur().key = ""
 	}
+	m.trees.hints = v.hints
 	m.trees.branches = v.branches
 	m.trees.loading = v.next != nil
 	m.trees.items = v.items

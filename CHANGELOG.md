@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Enable optional GitHub and cleanup refresh while Orbit is closed with `@orbit-background on`. Cached rows show a tilde until live checks finish.
 - Prioritize visible worktrees, overlap runtime and file checks, and reuse matching commit comparisons on automatic refresh. F8 inspects every checkout, including exact open PR matches.
 
 ## 0.10.0

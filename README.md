@@ -528,7 +528,36 @@ more API requests for shorter waits on larger lists. If a detail batch fails
 or a PR closes during the refresh, Orbit keeps the last cached result for
 that search and signals an incomplete refresh. Use **F8** to retry.
 
-CI counts use GitHub's aggregate
+#### Background refresh
+
+To keep the GitHub and cleanup views warm while Orbit is closed, add these
+options before TPM starts and reload tmux.
+
+```tmux
+set -g @orbit-pr-provider github
+set -g @orbit-background on
+```
+
+One worker per tmux server refreshes after each `@orbit-pr-refresh` interval
+with a minimum of two minutes between passes. It uses the server's GitHub
+credentials and visible pane directories. With `current` scope it uses the
+active pane at refresh time. Custom PR commands never run in the worker.
+To stop it, set `@orbit-background off`. It checks the option every 15 seconds
+between scans and exits when the server closes. For manual installations,
+run `orbit --background` with the same settings.
+
+The worker reuses local file checks for up to ten minutes when the checkout,
+tip, index, HEAD file and top-level directory timestamps are unchanged.
+Edits deeper in the tree can take until the next full check to appear.
+Only display labels, groups, timestamps and hashed identities go into the
+private `tmux-orbit/cleanup-v1` cache. Orbit ignores entries over 15 minutes
+old. A `~` marks a previous result while the dashboard checks live data.
+Open the preview for its timestamp. Cleanup remains locked throughout the
+scan. **F8** skips these hints and requests a full inspection.
+
+#### CI counts
+
+Orbit uses GitHub's aggregate
 totals. Orbit counts cancellations separately from failures. A later successful
 run of the same workflow, trigger and job on the same commit clears the
 cancellation from the badge and Smart Overview. Details retain the replaced

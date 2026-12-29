@@ -22,6 +22,7 @@ type pullConfig struct {
 	provider, scope, origin, command string
 	interval                         time.Duration
 	drafts, reviews                  bool
+	backgroundServer                 string
 }
 type checkout struct{ repo, branch string }
 type pullData struct {
@@ -44,7 +45,7 @@ type pullUpdate struct {
 }
 
 func configurePulls(origin string) pullConfig {
-	keys := []string{"@orbit-pr-reviews", "@orbit-pr-provider", "@orbit-pr-scope", "@orbit-pr-drafts", "@orbit-pr-refresh", "@orbit-pr-command"}
+	keys := []string{"@orbit-pr-reviews", "@orbit-pr-provider", "@orbit-pr-scope", "@orbit-pr-drafts", "@orbit-pr-refresh", "@orbit-pr-command", "@orbit-background", "pid"}
 	opts, err := tm("display-message", "-p", "#{"+strings.Join(keys, "}\t#{")+"}")
 	fields := strings.Split(opts, "\t")
 	if err != nil || len(fields) != len(keys) {
@@ -61,6 +62,9 @@ func parsePullConfig(v map[string]string, origin string) pullConfig {
 	c := pullConfig{
 		origin: origin, provider: v["@orbit-pr-provider"], scope: v["@orbit-pr-scope"],
 		drafts: v["@orbit-pr-drafts"] == "on", command: v["@orbit-pr-command"],
+	}
+	if c.provider == "github" && v["@orbit-background"] == "on" {
+		c.backgroundServer = v["pid"]
 	}
 	c.reviews = c.provider == "github" && v["@orbit-pr-reviews"] != "off"
 	if c.provider != "github" && c.provider != "custom" {
@@ -189,23 +193,29 @@ func cacheFile(token, repo string) string {
 	return filepath.Join(dir, "tmux-orbit", "pulls-v3", fmt.Sprintf("%x.json", key))
 }
 
-func savePullCache(path string, v pullCache) {
+func savePullCache(path string, v pullCache) { savePrivateCache(path, v) }
+
+func savePrivateCache(path string, v any) error {
 	if path == "" {
-		return
+		return os.ErrInvalid
 	}
 	dir := filepath.Dir(path)
-	if os.MkdirAll(dir, 0700) != nil {
-		return
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
 	}
-	f, err := os.CreateTemp(dir, ".pr-*")
+	f, err := os.CreateTemp(dir, ".orbit-*")
 	if err != nil {
-		return
+		return err
 	}
 	defer os.Remove(f.Name())
 	err = json.NewEncoder(f).Encode(v)
-	if f.Close() == nil && err == nil {
-		_ = os.Rename(f.Name(), path)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
 	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 func (m *model) requestPulls(force bool) tea.Cmd {

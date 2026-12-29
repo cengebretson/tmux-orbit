@@ -37,6 +37,7 @@ func tm(args ...string) (string, error) {
 var version string
 
 func main() {
+	background := flag.Bool("background", false, "refresh GitHub and cleanup caches while @orbit-background is on")
 	showVersion := flag.Bool("version", false, "print the Orbit version")
 	style := flag.String("orby", "", "use Orbit Symbols (visor, scout, mini)")
 	proof := flag.Bool("symbol-preview", false, "preview all Orbit Symbols outside tmux")
@@ -56,6 +57,13 @@ func main() {
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("tmux-orbit", strings.TrimSpace(version))
+		return
+	}
+	if *background {
+		if err := runBackground(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		return
 	}
 	explicitSymbols := false
