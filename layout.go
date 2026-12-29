@@ -396,7 +396,7 @@ func (m *model) finish(lines []string, hints string) string {
 			footer = paint(hints, green, mantle, false)
 			break
 		}
-		part := m.pill(m.symbol(key), blue, surface, mantle) + paint(" "+name+"  ", text, mantle, false)
+		part := m.keycap(m.symbol(key), blue, mantle) + paint(" "+name+"  ", text, mantle, false)
 		if l.Width(footer+part) > w {
 			break
 		}

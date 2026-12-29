@@ -168,10 +168,10 @@ func (m *model) overviewHeading(i, w int) string {
 		if r.section != housekeeping {
 			label += m.pill(fmt.Sprint(m.totals[r.section]), s.accent, surface, mantle)
 		}
-		return fill(label+paint("  "+strings.Repeat("─", max(0, w-l.Width(label)-4)), edge, mantle, false), w, mantle)
+		return ruledHeading(label+paint("  ", edge, mantle, false), mantle, w)
 	}
 	label := fmt.Sprintf(" %s %s  %d  ", arrow, s.name, m.totals[r.section])
-	return fill(paint(label, s.accent, mantle, true)+paint(strings.Repeat("─", max(0, w-l.Width(label)-2)), edge, mantle, false), w, mantle)
+	return ruledHeading(paint(label, s.accent, mantle, true), mantle, w)
 }
 
 // A clear receipt stores the reason but no historical task snapshot.

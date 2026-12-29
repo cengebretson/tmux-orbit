@@ -105,7 +105,7 @@ func (d *dialog) paletteLine(i int, b dialogBounds, m *model) string {
 	group := item.group()
 	if heading {
 		title := "  " + group.name + "  "
-		return fill(paint(title, group.color, crust, true)+paint(strings.Repeat("─", max(0, w-l.Width(title)-2)), edge, crust, false), w, crust)
+		return ruledHeading(paint(title, group.color, crust, true), crust, w)
 	}
 	fg, bg, hint := text, crust, muted
 	danger := treeRemoval(item.key) || item.key == "ctrl+x" || item.key == "ctrl+d"
@@ -136,7 +136,7 @@ func (d *dialog) paletteLine(i int, b dialogBounds, m *model) string {
 	}
 	if shortcut != "" {
 		if bg == crust {
-			shortcut = m.pill(shortcut, hint, surface, bg)
+			shortcut = m.keycap(shortcut, hint, bg)
 		} else {
 			shortcut = paint(" "+shortcut+" ", hint, bg, true)
 		}

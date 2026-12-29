@@ -340,8 +340,7 @@ func (m *model) pullDetails(r row, w, h int) []string {
 	}
 	badges := ""
 	for _, label := range p.Labels {
-		fg, shade := p.labelTone(label)
-		chip := m.pill(ansi.Truncate(safe(label), max(1, w-6), "…"), fg, shade, mantle)
+		chip := m.pullLabel(p, label, mantle, max(1, w-6))
 		if badges != "" && l.Width(badges+chip) > w-4 {
 			line(badges)
 			badges = ""

@@ -69,7 +69,7 @@ var helpGroups = []helpGroup{
 
 func (g helpGroup) lines(w int) []string {
 	title := "  " + g.title + "  "
-	lines := []string{fill(paint(title, g.tone, mantle, true)+paint(strings.Repeat("─", max(0, w-l.Width(title)-2)), edge, mantle, false), w, mantle)}
+	lines := []string{ruledHeading(paint(title, g.tone, mantle, true), mantle, w)}
 	for _, item := range g.items {
 		key, label := item[0], item[1]
 		tone := g.tone

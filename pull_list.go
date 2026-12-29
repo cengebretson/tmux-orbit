@@ -75,8 +75,7 @@ func (m *model) listTags(p *pullRequest, room int, bg string) string {
 			}
 			break
 		}
-		fg, shade := p.labelTone(labels[i])
-		chip := paint(" ", muted, bg, false) + m.pill(label, fg, shade, bg)
+		chip := paint(" ", muted, bg, false) + m.pullLabel(p, labels[i], bg, room-3-reserve)
 		result += chip
 		room -= l.Width(chip)
 	}
@@ -168,16 +167,14 @@ func (m *model) pullListEntry(r row, w int, on bool, c pullColumns) []string {
 		prefix = paint("▎ ", sapphire, bg, true)
 	}
 	line := pair(paint(title, text, bg, on), paint("  ", muted, bg, false)+badge, w-3, bg)
-	meta := ref
-	if c.shared == "" && repo != "" {
-		meta += " · " + repo
+	if c.shared != "" {
+		repo = ""
 	}
-	if age != "" {
-		meta += " · " + age
+	sessionName := ""
+	if r.id != "" {
+		sessionName = safe(r.sname)
 	}
-	if r.id != "" && r.sname != "" {
-		meta += " · " + safe(r.sname)
-	}
+	meta := listMetadata(ref, repo, age, sessionName)
 	room := w - 3
 	if r.pr != nil && len(r.pr.Labels) > 0 {
 		room -= l.Width(fmt.Sprintf(" +%d", len(r.pr.Labels)))
@@ -185,13 +182,6 @@ func (m *model) pullListEntry(r row, w int, on bool, c pullColumns) []string {
 	meta = ansi.Truncate(meta, room, "…")
 	info := paint(meta, muted, bg, false) + m.listTags(r.pr, w-3-l.Width(meta), bg)
 	return []string{prefix + line + paint(" ", text, bg, false), prefix + fill(info, w-2, bg)}
-}
-
-func (m *model) listStatus(label, color, bg string, alert bool) string {
-	if alert {
-		return m.pill(label, color, tint(color), bg)
-	}
-	return paint(" "+label+" ", color, bg, false)
 }
 
 func (m *model) showTreeMark(r row) bool {
