@@ -557,10 +557,21 @@ set -g @orbit-pr-provider github
 set -g @orbit-background on
 ```
 
-One worker per tmux server refreshes after each `@orbit-pr-refresh` interval
-with a minimum of two minutes between passes. It uses the server's GitHub
-credentials and visible pane directories. With `current` scope it uses the
-active pane at refresh time. Custom PR commands never run in the worker.
+One worker per tmux server starts at `@orbit-pr-refresh`, with a minimum
+of two minutes between passes. Unchanged results double the wait up to
+eight minutes. Longer configured intervals are preserved. At the default
+setting the worker waits two, four and then eight minutes between scans.
+
+After the minimum wait, changes to pane directories, agent timestamps or
+cached checkout metadata can wake the worker on its next 15-second poll.
+PR, CI and branch changes reset the interval when the worker sees them.
+Remote changes alone can take the full idle interval to appear. Opening
+the dashboard still uses its regular refresh schedule. **F8** refreshes
+immediately.
+
+The worker uses the server's GitHub credentials and visible pane directories.
+With `current` scope it uses the active pane at refresh time. Custom PR
+commands never run in the worker.
 To stop it, set `@orbit-background off`. It checks the option every 15 seconds
 between scans and exits when the server closes. For manual installations,
 run `orbit --background` with the same settings.

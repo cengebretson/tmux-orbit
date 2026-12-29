@@ -239,7 +239,7 @@ func runBackground() error {
 	if listener := m.trees.worker.replies.listen(branchSocket(server)); listener != nil {
 		defer listener.Close()
 	}
-	var due time.Time
+	var schedule workerSchedule
 	for {
 		origin, err := tm("display-message", "-p", "#{session_id}:#{window_id}.#{pane_id}")
 		if err != nil {
@@ -249,16 +249,28 @@ func runBackground() error {
 		if c.backgroundServer != server {
 			return nil
 		}
-		if !time.Now().Before(due) {
-			s := load()
-			if s.err != nil {
-				return s.err
+		now := time.Now()
+		if !now.Before(schedule.last.Add(workerInterval(c.interval, 0))) {
+			panes, err := tm("list-panes", "-a", "-F",
+				"#{pane_id}:#{pane_current_path}:#{@agent_pane_context_updated_at}:#{@agent_pane_attention_updated_at}")
+			inputs := workerInputs(c, panes)
+			due := schedule.due(now, c.interval, inputs)
+			if !due && m.checkoutChanged() {
+				schedule = workerSchedule{}
+				due = true
 			}
-			m.ps, m.ready, m.pr.pullConfig, m.now = s.panes, true, c, time.Now()
-			if err := m.warm(); err != nil {
-				fmt.Fprintln(os.Stderr, err)
+			if err != nil || due {
+				s := load()
+				if s.err != nil {
+					return s.err
+				}
+				m.ps, m.ready, m.pr.pullConfig, m.now = s.panes, true, c, time.Now()
+				scanErr := m.warm()
+				if scanErr != nil {
+					fmt.Fprintln(os.Stderr, scanErr)
+				}
+				schedule.record(time.Now(), inputs, m.workerResults(), scanErr == nil && err == nil)
 			}
-			due = time.Now().Add(max(c.interval, 2*time.Minute))
 		}
 		time.Sleep(15 * time.Second)
 	}

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Slow background refresh when the workspace is unchanged. Resume the configured pace on activity, with a two-minute minimum. Manual refresh stays immediate.
+- Capture open file paths before Git inspects worktrees so Orbit’s own Git commands do not make an idle checkout appear busy.
+
 ## 0.12.0
 
 - Filter PRs with `#action` and `#ready`. Ctrl-G opens the suggested GitHub destination and Ctrl-K lists other actions.

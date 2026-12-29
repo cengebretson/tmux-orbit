@@ -209,7 +209,8 @@ func TestLiveBackgroundRefresh(t *testing.T) {
 	path := hintPath(m.pr.backgroundServer, githubToken())
 	defer os.Remove(path)
 	m.trees.worker = &inspectionCache{}
-	for range 2 {
+	var schedule workerSchedule
+	for range 3 {
 		start := time.Now()
 		if err := m.warm(); err != nil {
 			t.Fatal(err)
@@ -220,7 +221,8 @@ func TestLiveBackgroundRefresh(t *testing.T) {
 				reused++
 			}
 		}
-		t.Log("Refresh", time.Since(start), "PRs", len(m.pr.items), "worktrees", len(m.trees.items), "reused", reused)
+		schedule.record(time.Now(), workerInputs(m.pr.pullConfig, ""), m.workerResults(), true)
+		t.Log("Refresh", time.Since(start), "PRs", len(m.pr.items), "worktrees", len(m.trees.items), "reused", reused, "next interval", workerInterval(m.pr.interval, schedule.idle))
 	}
 	fresh := newModel(false)
 	fresh.ps, fresh.ready, fresh.pr.pullConfig = s.panes, true, m.pr.pullConfig
