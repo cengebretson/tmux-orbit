@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +13,30 @@ import (
 
 func verifyBranches(ctx context.Context, items []worktree, do graphQuery, report func(int, worktree)) {
 	scanPlan{full: true}.verifyBranches(ctx, items, do, report)
+}
+
+func TestProcessSnapshotPrecedesFileInspection(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("ORBIT_DOCKER", "0")
+	t.Setenv("ORBIT_STACK_HOOK", "")
+	t.Setenv("SNAPSHOT", filepath.Join(dir, "done"))
+	// A second checkout really is open and must stay blocked.
+	if err := os.WriteFile(filepath.Join(dir, "lsof"), []byte("#!/bin/sh\nprintf 'n/repo/b/file\\n'\n: > \"$SNAPSHOT\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	initial := treeUpdate{items: []worktree{{root: "/repo", path: "/repo/a"}, {root: "/repo", path: "/repo/b"}}}
+	u := scanPlan{}.start(initial, false, nil, func(item *worktree, _ context.Context) {
+		if _, err := os.Stat(os.Getenv("SNAPSHOT")); err != nil {
+			t.Error("Git started before process snapshot")
+		}
+	})
+	for u.next != nil {
+		u = u.next().(treeUpdate)
+	}
+	if u.items[0].activity != "" || u.items[1].activity != "Open in process" {
+		t.Fatal("incorrect process activity", u.items)
+	}
 }
 
 func TestTreeScanStreamsLocalResultsBeforeGitHub(t *testing.T) {

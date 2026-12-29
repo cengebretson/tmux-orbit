@@ -141,9 +141,13 @@ func (p scanPlan) start(u treeUpdate, github bool, client func() graphQuery, ins
 				})
 				remote <- do != nil
 			}()
-			activity := sync.OnceValue(func() activityScan { return localActivity(ctx) })
+			// Capture process paths before spawning Git inside any checkout.
+			// Otherwise lsof can report our own status commands as active users.
+			var processes activityScan
+			activity := sync.OnceValue(func() activityScan { return processes.withContainers(ctx) })
 			panes := sync.OnceValue(func() panePaths { return readPanePaths(ctx) })
 			if len(items) > 0 && items[0].root != "" {
+				processes = processActivity(ctx)
 				go activity()
 			}
 			// Keep local workers available for unrelated trees while likely PRs

@@ -30,6 +30,10 @@ type activityScan struct {
 }
 
 func localActivity(ctx context.Context) activityScan {
+	return processActivity(ctx).withContainers(ctx)
+}
+
+func processActivity(ctx context.Context) activityScan {
 	var a activityScan
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -46,6 +50,12 @@ func localActivity(ctx context.Context) activityScan {
 			}
 		}
 	}
+	return a
+}
+
+func (a activityScan) withContainers(ctx context.Context) activityScan {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	a.hook = os.Getenv("ORBIT_STACK_HOOK")
 	if a.hook != "" {
 		if !filepath.IsAbs(a.hook) {
