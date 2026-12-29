@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-go@v6
         with:
@@ -21,6 +23,14 @@ jobs:
       - name: Install shellcheck
         run: sudo apt-get update && sudo apt-get install -y shellcheck
 
+      - name: Check formatting
+        run: |
+          files=$(gofmt -l .)
+          if [[ -n "$files" ]]; then
+            printf '%s\n' "$files"
+            exit 1
+          fi
+
       - name: Shellcheck
         run: shellcheck bind.sh tmux-orbit.tmux scripts/*.sh
 
@@ -28,7 +38,7 @@ jobs:
         run: go vet -mod=readonly ./...
 
       - name: Go test
-        run: go test -mod=readonly ./...
+        run: go test -race -mod=readonly ./...
 
       - name: Install and update test
         run: scripts/test-install.sh
@@ -42,6 +52,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-go@v6
         with:
@@ -49,6 +61,9 @@ jobs:
 
       - name: Install tmux
         run: brew install tmux && tmux -V
+
+      - name: Go tests on macOS
+        run: go test -mod=readonly ./...
 
       - name: Fetch TPM and tmux-attention
         run: |
@@ -62,3 +77,4 @@ jobs:
         run: |
           go build -mod=readonly -o tmux-orbit .
           python3 smoke.py
+          python3 dashboard_smoke.py

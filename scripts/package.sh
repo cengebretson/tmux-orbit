@@ -7,7 +7,7 @@ mkdir -p "$out"
 work=$(mktemp -d "$out/.package.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/docs/images" "$work/font/v2" "$work/scripts"
-cp docs/images/overview.png docs/images/orbit-symbols.gif "$work/docs/images/"
+cp docs/images/{overview,pulls,cleanup}.png docs/images/orbit-symbols.gif "$work/docs/images/"
 cp README.md VERSION CHANGELOG.md "$work/"
 cp scripts/install-font.sh "$work/scripts/"
 cp font/OrbitSymbols3-Regular.ttf font/attention.conf "$work/font/"

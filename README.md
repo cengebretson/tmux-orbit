@@ -5,7 +5,7 @@ Orbit opens a searchable popup over your current pane. It works with tmux alone.
 
 ![Orbit Overview with a request for input selected, its Git branch and directory, and a list of working agents](docs/images/overview.png)
 
-*Overview with [tmux-attention](https://github.com/cengebretson/tmux-attention) and sample tasks.*
+*Smart Overview with [tmux-attention](https://github.com/cengebretson/tmux-attention) and GitHub enabled. Screenshots use sample data.*
 
 [Install with TPM](#install-with-tpm) · [Manual install](#install-a-release-manually) · [Keyboard shortcuts](#keyboard-shortcuts) · [Font setup](#orbit-symbols) · [Overview](#overview) · [PRs](#pull-requests) · [Local cleanup](#cleanup-inside-prs)
 
@@ -443,6 +443,8 @@ so Orbit cannot distinguish two launches that reuse that ID on those versions.
 
 ## Pull requests
 
+![Pull requests grouped by review status with CI checks, labels and a local branch preview](docs/images/pulls.png)
+
 Opt in by adding these options to tmux.conf. Orbit works without GitHub,
 tmux-attention or a custom font. The PR tab is hidden by default.
 
@@ -556,8 +558,10 @@ ignored files and active panes.
 
 ### Cleanup inside PRs
 
+![Cleanup with one worktree selected and its safety checks visible](docs/images/cleanup.png)
+
 Press **F10** inside PRs or click **Cleanup** for a combined list.
-A linked worktree represents its checked-out branch. **Ready** lists
+A linked worktree represents its checked-out branch. **Ready to remove** lists
 worktree removals first, then branch deletions and recoverable archives.
 **Ctrl-A** selects visible eligible rows except those marked **Local commits**. **Enter** reviews their actions.
 The default removal leaves the branch in place. The compact review shows each
@@ -1068,10 +1072,10 @@ previous bindings. A server restart also drops these temporary bindings.
 
 ## Verify
 
-The Verify Orbit workflow runs formatting, vet, race tests, ShellCheck,
-installer tests and isolated tmux smoke tests on Linux and macOS for pull
-requests and pushes to main. The optional local integration checks below
-also exercise TPM and tmux-attention.
+CI runs on pull requests and pushes to main. Linux checks formatting, vet,
+race tests, ShellCheck, installation and cross-platform packaging. macOS
+runs Go tests and exercises TPM, the popup and the standalone dashboard
+with isolated tmux clients.
 
 Run these checks from a source checkout.
 

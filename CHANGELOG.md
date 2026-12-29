@@ -2,50 +2,24 @@
 
 ## Unreleased
 
-- Speed up fresh GitHub PR lists by loading review threads, CI and labels in parallel batches while preserving search order and cached results on batch failures.
+## 0.10.0
 
-- Recheck Git and GitHub after worktree removal before deleting a branch. Keep branches with local dependents and report partial cleanup separately.
-- Separate input, cleanup updates, cards, previews, dialogs and footer code. Share UI components across lists and panels.
-- Add Linux and macOS CI, terminal screen regression tests and repeatable startup, rendering, PR and worktree benchmarks.
+### Standalone dashboard
 
-- Simplify PR and cleanup navigation, show ticket numbers and readable titles, and reveal checkboxes and the review bar during selection. Type # to show cleanup filters.
-
-- Streamline F10 review with expandable evidence, PR and local runtime checks, optional backup and branch archival, recovery browsing, cleanup receipts and confirmed stack stops.
-
-- Verify default-branch ancestry without a matching PR, retain unpushed branches during individually selected checkout removal and show which ignored path blocked the scan. Recognize verified workspace links, generated files, caches and Python environments.
-
-- Highlight selected collapsed groups consistently across Overview, PRs, Worktrees, Branches and Cleanup. Show the expand key on collapsed Workspace rows.
-
+- Run `orbit` outside tmux and jump into an attached client. Orbit can focus Ghostty on a jump. Open Agents, PRs or Cleanup directly.
 - Create `~/.local/bin/orbit` on first launch when available. Set `ORBIT_AUTO_LINK=0` to opt out.
 
-- Run a persistent dashboard outside tmux with local Ghostty focus on pane jumps. Open Agents, PRs and Cleanup directly and select an attached client with `--client`.
+### Cleanup and recovery
 
-- Open combined Cleanup with F10 in PRs. Preview a read-only audit request for selected worktrees and branches and copy it to the clipboard.
-
-- Separate branch deletion from recoverable archives after squash merges. Filter with `#archive` or `#delete`, review the action per branch and restore commits from local recovery refs.
-- Recognize fully inspected clean checkouts after a verified squash merge. Group ignored media separately with `#media`.
-
-- Recognize disposable ignored artifacts in checkout-only cleanup. Configure per-repository patterns with `orbit.disposable` and review discarded paths separately from duplicates.
-
-- Browse Orbit during cleanup, track progress and stop after the current item. Review numbered targets with scrolling and group merged worktrees with unverified ignored files under Review with `#files`.
-
-- Select ready rows with checkboxes and review them together. Allow checkout-only removal for verified duplicate ignored files while preserving the local branch and primary copies.
-
-- Stream worktree and branch checks with live progress. Display local and GitHub results independently while keeping cleanup locked until the scan finishes.
-
-- Align PR previews with the other split views, move F4 beside the tabs and separate groups. Use GitHub label colors consistently in lists and details.
-
-- Show the visible range in Agents and clickable counts for cards above and below the list.
-
-- Filter Worktrees and Branches from a clickable safety summary. Inspect merge evidence, local files, pane activity and disk use before selecting removal candidates.
-- Flag matching files after a possible squash or rebase for manual review. Keep unique ignored files, hidden index entries and in-progress Git operations out of cleanup.
-- Select eligible rows directly, review the plan and see removed, skipped and failed counts.
-- Show requested GitHub reviews and recent PR changes in PRs and Smart Overview. Filter with `#reviews`, `#mine` and `#changed`.
-
-## 0.10.0
+- Open Cleanup with F10 to review worktrees and branches together. Press Space to select, Enter to review, and D for paths and evidence.
+- Check open PRs, ancestry, local changes, ignored files and active processes before removal. Review generated files and duplicate copies. Local Docker detection and stack hooks are optional.
+- Keep the branch by default when removing a worktree. When eligible, B backs up files and archives the branch. Local ZIPs include ignored files and may contain secrets. They are unencrypted.
+- Recheck Git and GitHub before removing a branch after checkout removal. Keep dependent branches and report partial actions separately.
+- Browse recovery records with R and the last cleanup receipt with L. Copy a read-only audit prompt for selected items with A.
 
 ### Pull requests and local projects
 
+- Fetch GitHub details in parallel batches. Show requested reviews and recent changes with `#reviews`, `#mine` and `#changed`. Match label colors in the list and preview.
 - Enable the optional PRs tab with GitHub or a custom JSON provider. GitHub loads in the background. Use Alt-7 to open PRs and F8 to refresh.
 - Switch between PRs, Worktrees and Branches with F4. Two-line rows show titles, status, local context and labels. Ctrl-L switches to compact rows.
 - See linked agents, branch comparisons, commits and changed files. Ctrl-F expands details. F9 opens Jira when configured.
@@ -54,6 +28,7 @@
 
 ### Overview and navigation
 
+- Highlight selected collapsed groups consistently and show the visible range and overflow counts in Agents.
 - See actionable PRs, linked agents and verified cleanup candidates in Smart Overview. Shared rows connect matching PRs and panes.
 - Identify completed tasks by window and show session names when multiple sessions are visible. The away recap omits duplicate completions.
 - Use the original completion time for ordering, ages and expiry. Routine command completions leave Overview after one hour and other completions after 12 hours.
