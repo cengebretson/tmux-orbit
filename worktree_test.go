@@ -152,15 +152,15 @@ func TestWorktreeCleanup(t *testing.T) {
 	busy := func(context.Context, string) bool { return true }
 	free := func(context.Context, string) bool { return false }
 	for _, do := range []graphQuery{nil, treeResponse("other", "MERGED"), treeResponse(item.head, "OPEN")} {
-		if !strings.HasPrefix(string(cleanTree(ctx, item, true, do, free)), "Cleanup blocked") {
+		if !strings.HasPrefix(cleanTree(ctx, item, true, do, free).message, "Cleanup blocked") {
 			t.Fatal("unsafe merge")
 		}
 	}
-	if !strings.HasPrefix(string(cleanTree(ctx, item, true, merged, busy)), "Cleanup blocked") {
+	if !strings.HasPrefix(cleanTree(ctx, item, true, merged, busy).message, "Cleanup blocked") {
 		t.Fatal("active pane")
 	}
 	git("worktree", "lock", path)
-	if !strings.HasPrefix(string(cleanTree(ctx, item, true, merged, free)), "Cleanup blocked") {
+	if !strings.HasPrefix(cleanTree(ctx, item, true, merged, free).message, "Cleanup blocked") {
 		t.Fatal("locked")
 	}
 	git("worktree", "unlock", path)
@@ -188,25 +188,37 @@ func TestWorktreeCleanup(t *testing.T) {
 				t.Fatal(info)
 			}
 		}
-		if !strings.HasPrefix(string(cleanTree(ctx, item, true, merged, free)), "Cleanup blocked") {
+		if !strings.HasPrefix(cleanTree(ctx, item, true, merged, free).message, "Cleanup blocked") {
 			t.Fatal(filename)
 		}
 		if err := os.Remove(f); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := cleanTree(ctx, item, false, merged, free); got != "Removed worktree · kept local branch" {
+	if got := cleanTree(ctx, item, false, merged, free).message; got != "Removed worktree · kept local branch" {
 		t.Fatal(got)
 	}
 	git("worktree", "add", "-q", path, "demo")
 	// A replacement checkout must be reviewed again even at the same commit.
 	stale := item
 	stale.headMoved--
-	if got := cleanTree(ctx, stale, true, merged, free); !strings.HasPrefix(string(got), "Cleanup blocked") {
+	if got := cleanTree(ctx, stale, true, merged, free).message; !strings.HasPrefix(string(got), "Cleanup blocked") {
 		t.Fatal(got)
 	}
 	item.inspect(ctx)
-	if got := cleanTree(ctx, item, true, merged, free); got != "Removed worktree and local branch" {
+	// A PR opened between removing the checkout and deleting its branch.
+	changed := func(c context.Context, q string, vars map[string]any, out any) error {
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			return treeResponse(item.head, "OPEN")(c, q, vars, out)
+		}
+		return merged(c, q, vars, out)
+	}
+	if got := cleanTree(ctx, item, true, changed, free); got.state != partialAction || !got.treeRemoved || got.branchDeleted {
+		t.Fatal(got)
+	}
+	git("worktree", "add", "-q", path, "demo")
+	item.inspect(ctx)
+	if got := cleanTree(ctx, item, true, merged, free); !got.treeRemoved || !got.branchDeleted || got.state != completedAction {
 		t.Fatal(got)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {

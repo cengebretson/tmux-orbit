@@ -87,7 +87,7 @@ func TestIndependentAncestryAndRetainedTip(t *testing.T) {
 	}
 	free := func(context.Context, string) bool { return false }
 	blocked := func(branch bool) {
-		if out := cleanTree(ctx, item, branch, lookup, free); !strings.HasPrefix(string(out), "Cleanup blocked") {
+		if out := cleanTree(ctx, item, branch, lookup, free).message; !strings.HasPrefix(string(out), "Cleanup blocked") {
 			t.Fatal(out)
 		}
 	}
@@ -102,7 +102,7 @@ func TestIndependentAncestryAndRetainedTip(t *testing.T) {
 	if err := os.Remove(filepath.Join(path, "note")); err != nil {
 		t.Fatal(err)
 	}
-	if out := cleanTree(ctx, item, false, lookup, free); out != "Removed worktree · kept local branch" || git("rev-parse", "topic") != item.head {
+	if out := cleanTree(ctx, item, false, lookup, free).message; out != "Removed worktree · kept local branch" || git("rev-parse", "topic") != item.head {
 		t.Fatal(out)
 	}
 	bs, err := localBranches(ctx, root)
@@ -129,11 +129,11 @@ func TestIndependentAncestryAndRetainedTip(t *testing.T) {
 			t.Fatal("integrated branch missing evidence")
 		}
 		base = strings.Repeat("f", 40)
-		if out := cleanTree(ctx, b, false, lookup, free); !strings.HasPrefix(string(out), "Cleanup blocked") {
+		if out := cleanTree(ctx, b, false, lookup, free).message; !strings.HasPrefix(string(out), "Cleanup blocked") {
 			t.Fatal(out)
 		}
 		base = original
-		if out := cleanTree(ctx, b, false, lookup, free); out != "Removed local branch" {
+		if out := cleanTree(ctx, b, false, lookup, free).message; out != "Removed local branch" {
 			t.Fatal(out)
 		}
 		return

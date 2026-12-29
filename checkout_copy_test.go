@@ -111,7 +111,7 @@ func TestCheckoutOnly(t *testing.T) {
 	free := func(context.Context, string) bool { return false }
 	blocked := func(branch bool) {
 		t.Helper()
-		if out := cleanTree(ctx, item, branch, do, free); !strings.HasPrefix(string(out), "Cleanup blocked") {
+		if out := cleanTree(ctx, item, branch, do, free).message; !strings.HasPrefix(string(out), "Cleanup blocked") {
 			t.Fatal(out)
 		}
 	}
@@ -141,7 +141,7 @@ func TestCheckoutOnly(t *testing.T) {
 	if err := os.Remove(filepath.Join(path, ".extra")); err != nil {
 		t.Fatal(err)
 	}
-	if out := cleanTree(ctx, item, false, do, free); out != "Removed worktree · kept local branch" {
+	if out := cleanTree(ctx, item, false, do, free).message; out != "Removed worktree · kept local branch" {
 		t.Fatal(out)
 	}
 	if data, err := os.ReadFile(filepath.Join(root, ".env")); err != nil || string(data) != "copy" || git("rev-parse", "demo") != tip {
@@ -175,21 +175,21 @@ func TestCheckoutOnly(t *testing.T) {
 		t.Fatal(lines)
 	}
 	git("update-ref", candidate.archiveRef(), "main")
-	if out := cleanTree(ctx, candidate, false, do, free); !strings.HasPrefix(string(out), "Git refused") || git("rev-parse", "demo") != tip {
+	if out := cleanTree(ctx, candidate, false, do, free).message; !strings.HasPrefix(string(out), "Git refused") || git("rev-parse", "demo") != tip {
 		t.Fatal(out)
 	}
 	git("update-ref", "-d", candidate.archiveRef())
 	git("branch", "-f", "demo", "main")
-	if out := cleanTree(ctx, candidate, false, do, free); !strings.HasPrefix(string(out), "Cleanup blocked") {
+	if out := cleanTree(ctx, candidate, false, do, free).message; !strings.HasPrefix(string(out), "Cleanup blocked") {
 		t.Fatal(out)
 	}
 	git("branch", "-f", "demo", tip)
 	git("worktree", "add", path, "demo")
-	if out := cleanTree(ctx, candidate, false, do, free); !strings.HasPrefix(string(out), "Cleanup blocked") {
+	if out := cleanTree(ctx, candidate, false, do, free).message; !strings.HasPrefix(string(out), "Cleanup blocked") {
 		t.Fatal(out)
 	}
 	git("worktree", "remove", path)
-	if out := cleanTree(ctx, candidate, false, do, free); !strings.HasPrefix(string(out), "Archived ") {
+	if out := cleanTree(ctx, candidate, false, do, free).message; !strings.HasPrefix(string(out), "Archived ") {
 		t.Fatal(out)
 	}
 	if _, err := treeGit(ctx, root, "show-ref", "--verify", "refs/heads/demo"); err == nil {

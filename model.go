@@ -545,15 +545,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.trees.receipt = v.receiptText()
 		}
 		m.trees.stopping = false
-		m.notice = fmt.Sprintf("Removed %d · skipped %d · failed %d", v.removed, v.next-v.removed-v.failed, v.failed)
-		if v.archived > 0 {
-			m.notice = fmt.Sprintf("Archived %d · deleted %d · skipped %d · failed %d", v.archived, v.removed-v.archived, v.next-v.removed-v.failed, v.failed)
-		}
-		if v.bundle {
-			m.notice = v.receiptSummary()
-		}
+		m.notice = v.receiptSummary() + " · " + v.counts()
 		if len(v.targets) == 1 {
-			m.notice = string(v.outcome)
+			m.notice = v.outcome.message
 		}
 		if v.extra == "" && m.trees.unified {
 			m.notice += " · L Receipt"

@@ -211,20 +211,20 @@ func readSnapshot(ctx context.Context, path string, dst *os.Root) error {
 	}
 	return nil
 }
-func (v recovery) restore(ctx context.Context) result {
+func (v recovery) restore(ctx context.Context) cleanupOutcome {
 	if v.file != "" {
 		dir, err := recoveryDir(ctx, v.root)
 		s, e := os.Lstat(v.file)
 		if err != nil || e != nil || !s.Mode().IsRegular() || !checkPrivate(dir) || filepath.Dir(v.file) != dir {
-			return "Backup unavailable"
+			return failedCleanup("Backup unavailable")
 		}
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return "Home unavailable"
+			return failedCleanup("Home unavailable")
 		}
 		path, err := os.MkdirTemp(home, "orbit-restored-")
 		if err != nil {
-			return "Cannot create restore directory"
+			return failedCleanup("Cannot create restore directory")
 		}
 		root, err := os.OpenRoot(path)
 		if err == nil {
@@ -232,23 +232,23 @@ func (v recovery) restore(ctx context.Context) result {
 			err = readSnapshot(ctx, v.file, root)
 		}
 		if err != nil {
-			return result("Incomplete restore · " + path)
+			return failedCleanup("Incomplete restore · " + path)
 		}
-		return result("Restored files · " + path)
+		return completedCleanup("Restored files · " + path)
 	}
 	t := worktree{root: v.root, branch: v.branch, head: v.oid}
 	if !validCommit(v.oid) || v.ref != t.archiveRef() || !t.archiveAvailable(ctx) {
-		return "Restore blocked · branch in use"
+		return skippedCleanup("Restore blocked · branch in use")
 	}
 	src := "refs/heads/" + v.branch
 	if _, err := treeGit(ctx, v.root, "check-ref-format", src); err != nil {
-		return "Invalid branch"
+		return skippedCleanup("Invalid branch")
 	}
 	input := fmt.Sprintf("start\noption no-deref\nverify %s %s\noption no-deref\ncreate %s %s\nprepare\ncommit\n", v.ref, v.oid, src, v.oid)
 	if _, err := treeGitInput(ctx, v.root, input, "update-ref", "--stdin"); err != nil {
-		return "Restore blocked · name taken or archive changed"
+		return skippedCleanup("Restore blocked · name taken or archive changed")
 	}
-	return result("Restored branch · " + safe(v.branch))
+	return completedCleanup("Restored branch · " + safe(v.branch))
 }
 func recoveries(ctx context.Context, root string) ([]recovery, error) {
 	var entries []recovery

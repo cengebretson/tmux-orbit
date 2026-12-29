@@ -42,14 +42,14 @@ func TestCleanupNavigationAndStop(t *testing.T) {
 	if m.cur().input.Value() != "search" {
 		t.Fatal("search blocked")
 	}
-	m.Update(bulkRun{targets: items, next: 1, removed: 1})
-	if !strings.Contains(ansi.Strip(m.render()), "1 removed") {
+	m.Update(bulkRun{targets: items, next: 1, completed: 1})
+	if !strings.Contains(ansi.Strip(m.render()), "1 done") {
 		t.Fatal("progress")
 	}
 	if _, cmd := m.Update(ctrl('c')); cmd != nil || !m.trees.stopping {
 		t.Fatal("stop")
 	}
-	m.Update(bulkRun{targets: items, next: 2, removed: 1, failed: 1})
+	m.Update(bulkRun{targets: items, next: 2, completed: 1, failed: 1})
 	if m.trees.run != nil || !strings.Contains(m.notice, "stopped with 1 left") || !m.trees.loading {
 		t.Fatal(m.notice)
 	}
@@ -117,5 +117,22 @@ func TestReviewFileFilter(t *testing.T) {
 	rows := m.treeRows("#files")
 	if len(rows) != 1 || rows[0].section != reviewGroup || rows[0].tree.eligible() || m.trees.summary.counts[reviewGroup] != 1 || m.trees.summary.counts[keepGroup] != 1 || m.trees.summary.dirty != 1 || m.trees.summary.files != 1 {
 		t.Fatal(m.trees.summary)
+	}
+}
+
+func TestCleanupCountsUseEffects(t *testing.T) {
+	var b bulkRun
+	for _, out := range []cleanupOutcome{
+		skippedCleanup("Removed local branch"),
+		failedCleanup("Archived local branch"),
+		completedCleanup("Saved files"),
+		{state: completedAction, branchDeleted: true, message: "ok"},
+		{state: completedAction, branchArchived: true, message: "ok"},
+		skippedCleanup("new PR").afterRemoval(),
+	} {
+		b.record(worktree{}, out)
+	}
+	if b.completed != 3 || b.partial != 1 || b.failed != 1 || b.skipped() != 1 || b.branchesDone != 1 || b.archived != 1 || b.treesDone != 1 {
+		t.Fatal(b)
 	}
 }

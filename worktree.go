@@ -312,37 +312,44 @@ func paneInUse(ctx context.Context, path string) bool {
 }
 
 // Recheck the immutable selection after confirmation. Never force removal.
-func cleanTree(ctx context.Context, target worktree, branch bool, do graphQuery, inUse func(context.Context, string) bool) result {
+// matchesReview compares the Git and GitHub identity reviewed by the user.
+// The caller checks the expected checkout state for its phase.
+func (b worktree) matchesReview(t worktree) bool {
+	return b.verified && b.branch == t.branch && b.head == t.head && b.repo == t.repo &&
+		b.remoteHead == t.remoteHead && b.base == t.base && b.mergeOID == t.mergeOID &&
+		b.merged == t.merged && b.upstream == t.upstream && b.orphan == t.orphan &&
+		b.defaultOID == t.defaultOID && b.integrated == t.integrated
+}
+
+func cleanTree(ctx context.Context, target worktree, branch bool, do graphQuery, inUse func(context.Context, string) bool) cleanupOutcome {
 	if branch && target.checkoutOnly() {
-		return "Cleanup blocked · checkout only"
+		return skippedCleanup("Cleanup blocked · checkout only")
 	}
 	if !target.eligible() || do == nil {
-		return "Cleanup blocked · insufficient evidence"
+		return skippedCleanup("Cleanup blocked · insufficient evidence")
 	}
 	branches, err := localBranches(ctx, target.root)
 	if err != nil {
-		return "Cleanup blocked · repository unavailable"
+		return skippedCleanup("Cleanup blocked · repository unavailable")
 	}
 	for _, b := range branches {
 		if b.branch != target.branch {
 			continue
 		}
 		b.verify(ctx, do)
-		if b.remoteHead != target.remoteHead || b.head != target.head || b.repo != target.repo ||
-			b.mergeOID != target.mergeOID || b.merged != target.merged || b.base != target.base || b.checkedPath != target.checkedPath ||
-			b.defaultOID != target.defaultOID || b.upstream != target.upstream || b.orphan != target.orphan {
-			return "Cleanup blocked · branch or merge changed"
+		if !b.matchesReview(target) || b.checkedPath != target.checkedPath {
+			return skippedCleanup("Cleanup blocked · branch or merge changed")
 		}
 		if target.branchOnly {
 			if target.archiveOnly() {
 				b.matchedChanges = !b.integrated && b.sameMergedFiles(ctx)
 				if !b.archiveOnly() || !b.eligible() {
-					return "Cleanup blocked · archive evidence changed"
+					return skippedCleanup("Cleanup blocked · archive evidence changed")
 				}
 				return archiveBranch(ctx, b)
 			}
 			if !b.eligible() || !b.integrated {
-				return "Cleanup blocked · branch not eligible"
+				return skippedCleanup("Cleanup blocked · branch not eligible")
 			}
 			return deleteLocalBranch(ctx, b)
 		}
@@ -351,7 +358,7 @@ func cleanTree(ctx context.Context, target worktree, branch bool, do graphQuery,
 		}
 		items, err := linkedTrees(ctx, target.root)
 		if err != nil {
-			return "Cleanup blocked · repository unavailable"
+			return skippedCleanup("Cleanup blocked · repository unavailable")
 		}
 		attachBranches(items, []worktree{b})
 		for _, t := range items {
@@ -364,36 +371,36 @@ func cleanTree(ctx context.Context, target worktree, branch bool, do graphQuery,
 			t.inspect(ctx)
 			if !t.eligible() || t.headMoved != target.headMoved || t.retainLocal() != target.retainLocal() || t.integrated != target.integrated || t.plan != target.plan || t.ignored != target.ignored || t.checkoutOnly() != target.checkoutOnly() || inUse(ctx, t.path) ||
 				(t.checkoutOnly() && t.ignored != "" && !t.recheckIgnored(ctx)) {
-				return "Cleanup blocked · checkout changed or in use"
+				return skippedCleanup("Cleanup blocked · checkout changed or in use")
 			}
 			if t.checkoutOnly() {
 				ref, err := treeGit(ctx, t.path, "symbolic-ref", "--quiet", "HEAD")
 				head, headErr := treeGit(ctx, t.root, "rev-parse", "--verify", "refs/heads/"+t.branch)
 				if err != nil || headErr != nil || ref != "refs/heads/"+t.branch || head != t.head {
-					return "Cleanup blocked · retained branch changed"
+					return skippedCleanup("Cleanup blocked · retained branch changed")
 				}
 			}
 			if _, err := treeGit(ctx, t.root, "worktree", "remove", "--", t.path); err != nil {
-				return "Git refused worktree removal"
+				return failedCleanup("Git refused worktree removal")
 			}
 			if branch {
-				if deleteLocalBranch(ctx, t) != "Removed local branch" {
-					return "Worktree removed · Git kept local branch"
-				}
-				return "Removed worktree and local branch"
+				return finishBranch(ctx, target, do, false).afterRemoval()
 			}
-			return "Removed worktree · kept local branch"
+			return cleanupOutcome{state: completedAction, treeRemoved: true, message: "Removed worktree · kept local branch"}
 		}
 	}
-	return "Cleanup blocked · checkout no longer registered"
+	return skippedCleanup("Cleanup blocked · checkout no longer registered")
 }
-func deleteLocalBranch(ctx context.Context, t worktree) result {
+func deleteLocalBranch(ctx context.Context, t worktree) cleanupOutcome {
+	if !t.branchOnly || !t.eligible() || !t.integrated || !t.archiveAvailable(ctx) || !t.independentBranch(ctx) {
+		return skippedCleanup("Cleanup blocked · check dependent branches or Git operations")
+	}
 	head, err := treeGit(ctx, t.root, "rev-parse", "--verify", "refs/heads/"+t.branch)
 	if err != nil || head != t.head {
-		return "Cleanup blocked · branch changed"
+		return skippedCleanup("Cleanup blocked · branch changed")
 	}
 	if _, err := treeGit(ctx, t.root, "branch", "-d", "--", t.branch); err != nil {
-		return "Git kept local branch"
+		return failedCleanup("Git kept local branch")
 	}
-	return "Removed local branch"
+	return cleanupOutcome{state: completedAction, branchDeleted: true, message: "Removed local branch"}
 }

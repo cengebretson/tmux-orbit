@@ -197,8 +197,8 @@ func TestLocalBranchCleanupAndRecheck(t *testing.T) {
 	for run.next < len(run.targets) {
 		run = run.step()().(bulkRun)
 	}
-	if run.removed != 1 {
-		t.Fatal(run.removed)
+	if run.completed != 1 {
+		t.Fatal(run.completed)
 	}
 	if _, err := treeGit(ctx, dir, "show-ref", "--verify", "refs/heads/clean"); err == nil {
 		t.Fatal("branch not deleted")

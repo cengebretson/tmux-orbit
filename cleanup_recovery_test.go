@@ -95,24 +95,24 @@ func TestRecoveryRoundTrip(t *testing.T) {
 				t.Fatal(e)
 			}
 			if changed {
-				if !strings.Contains(string(outcome), "kept branch") || git("rev-parse", "topic") != head || len(entries) != 1 {
+				if outcome.state != partialAction || !outcome.treeRemoved || outcome.branchArchived || git("rev-parse", "topic") != head || len(entries) != 1 {
 					t.Fatal(outcome, entries)
 				}
 				return
 			}
-			if len(entries) != 2 || !strings.Contains(string(outcome), "archived branch") {
+			if len(entries) != 2 || !outcome.branchArchived || !outcome.treeRemoved || outcome.state != completedAction {
 				t.Fatal(outcome, entries)
 			}
 			if !strings.Contains(git("for-each-ref", "--format=%(objectname)", "refs/orbit/recovery"), old) {
 				t.Fatal("lost reflog")
 			}
-			if !strings.HasPrefix(string(entries[0].restore(ctx)), "Restored branch") || git("rev-parse", "topic") != head {
+			if !strings.HasPrefix(entries[0].restore(ctx).message, "Restored branch") || git("rev-parse", "topic") != head {
 				t.Fatal("branch restore")
 			}
-			if !strings.HasPrefix(string(entries[0].restore(ctx)), "Restore blocked") {
+			if !strings.HasPrefix(entries[0].restore(ctx).message, "Restore blocked") {
 				t.Fatal("existing branch overwritten")
 			}
-			where := strings.TrimPrefix(string(entries[1].restore(ctx)), "Restored files · ")
+			where := strings.TrimPrefix(entries[1].restore(ctx).message, "Restored files · ")
 			if data, e := os.ReadFile(filepath.Join(where, "file")); e != nil || string(data) != "before" {
 				t.Fatal(where, e)
 			}

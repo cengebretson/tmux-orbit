@@ -154,17 +154,17 @@ func (a activityScan) check(ctx context.Context, path string) runtimeInfo {
 	return runtimeInfo{}
 }
 func (t worktree) canStop() bool { return t.containers != "" || t.hook != "" }
-func (t worktree) stopStack(ctx context.Context) result {
+func (t worktree) stopStack(ctx context.Context) cleanupOutcome {
 	if !t.canStop() || t.branchOnly || t.path == "" {
-		return "Stop blocked"
+		return skippedCleanup("Stop blocked")
 	}
 	trees, err := linkedTrees(ctx, t.root)
 	if err != nil || !slices.ContainsFunc(trees, func(v worktree) bool { return v.path == t.path && v.head == t.head && v.branch == t.branch }) {
-		return "Checkout changed · refresh"
+		return skippedCleanup("Checkout changed · refresh")
 	}
 	current := localActivity(ctx).check(ctx, t.path)
 	if current != t.runtimeInfo {
-		return "Runtime changed · refresh"
+		return skippedCleanup("Runtime changed · refresh")
 	}
 	var cmd *exec.Cmd
 	if t.hook != "" {
@@ -173,11 +173,11 @@ func (t worktree) stopStack(ctx context.Context) result {
 		cmd = exec.CommandContext(ctx, "docker", append([]string{"stop"}, strings.Fields(t.containers)...)...)
 	}
 	if cmd.Run() != nil {
-		return "Stop failed · refresh runtime"
+		return failedCleanup("Stop failed · refresh runtime")
 	}
 	after := localActivity(ctx).check(ctx, t.path)
 	if after.activity != "" && after.activity != "Open in process" {
-		return result("Stop unverified · " + after.activity)
+		return failedCleanup("Stop unverified · " + after.activity)
 	}
-	return "Stopped stack · checkout kept"
+	return completedCleanup("Stopped stack · checkout kept")
 }

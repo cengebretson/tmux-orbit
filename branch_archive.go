@@ -56,13 +56,13 @@ func (t worktree) archiveAvailable(ctx context.Context) bool {
 func (t worktree) unpublishedArchive() bool {
 	return t.branchOnly && t.localOnly && !t.eligible() && t.checkedPath == "" && t.remoteHead == "gone" && t.verified && !t.protected && t.pendingCheck == "" && t.blocked == "" && t.open == 0 && t.merged == 0 && validCommit(t.defaultOID) && validCommit(t.head) && t.branch != "" && t.upstream == ""
 }
-func archiveUnpublished(ctx context.Context, t worktree, do graphQuery) result {
+func archiveUnpublished(ctx context.Context, t worktree, do graphQuery) cleanupOutcome {
 	if !t.unpublishedArchive() || do == nil {
-		return "Archive blocked"
+		return skippedCleanup("Archive blocked")
 	}
 	branches, err := localBranches(ctx, t.root)
 	if err != nil {
-		return "Archive blocked · repository unavailable"
+		return skippedCleanup("Archive blocked · repository unavailable")
 	}
 	for _, b := range branches {
 		if b.branch != t.branch {
@@ -73,32 +73,36 @@ func archiveUnpublished(ctx context.Context, t worktree, do graphQuery) result {
 			return moveToRecovery(ctx, b)
 		}
 	}
-	return "Archive blocked · branch changed"
+	return skippedCleanup("Archive blocked · branch changed")
 }
-func archiveBranch(ctx context.Context, t worktree) result {
+func archiveBranch(ctx context.Context, t worktree) cleanupOutcome {
 	if !t.branchOnly || (!t.archiveOnly() && !t.integrated) || !t.eligible() || !t.archiveAvailable(ctx) {
-		return "Cleanup blocked · check worktrees and Git operations"
+		return skippedCleanup("Cleanup blocked · check worktrees and Git operations")
 	}
 	return moveToRecovery(ctx, t)
 }
-func moveToRecovery(ctx context.Context, t worktree) result {
-	src := "refs/heads/" + t.branch
+func (t worktree) independentBranch(ctx context.Context) bool {
 	upstreams, err := treeGit(ctx, t.root, "for-each-ref", "--format=%(upstream)", "refs/heads/")
-	if err != nil || strings.Contains("\n"+upstreams+"\n", "\n"+src+"\n") {
-		return "Archive blocked · check dependent branches"
+	return err == nil && !strings.Contains("\n"+upstreams+"\n", "\nrefs/heads/"+t.branch+"\n")
+}
+
+func moveToRecovery(ctx context.Context, t worktree) cleanupOutcome {
+	src := "refs/heads/" + t.branch
+	if !t.independentBranch(ctx) {
+		return skippedCleanup("Archive blocked · check dependent branches")
 	}
 	check, err := treeGit(ctx, t.root, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)%00%(worktreepath)", src)
 	if err != nil || check != src+"\x00"+t.head+"\x00\x00" {
-		return "Cleanup blocked · branch changed or in use"
+		return skippedCleanup("Cleanup blocked · branch changed or in use")
 	}
 	// Atomic create and compare-and-delete. A collision or moved tip aborts both.
 	pins, err := logPins(ctx, t, t.root, src)
 	if err != nil {
-		return "Git refused reflog backup"
+		return failedCleanup("Git refused reflog backup")
 	}
 	input := fmt.Sprintf("start\n%soption no-deref\ncreate %s %s\noption no-deref\ndelete %s %s\nprepare\ncommit\n", pins, t.archiveRef(), t.head, src, t.head)
 	if _, err := treeGitInput(ctx, t.root, input, "update-ref", "--stdin"); err != nil {
-		return "Git refused local archive"
+		return failedCleanup("Git refused local archive")
 	}
-	return result("Archived local branch · " + t.archiveRef())
+	return cleanupOutcome{state: completedAction, branchArchived: true, message: "Archived local branch · " + t.archiveRef()}
 }

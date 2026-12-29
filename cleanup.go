@@ -311,18 +311,18 @@ func (m *model) bulkKey(d *dialog, k string) tea.Cmd {
 
 // Return to the event loop between targets. Never queue multiple removals.
 type bulkRun struct {
-	protectedPRs                     int
-	bundle                           bool
-	extra                            string
-	restore                          recovery
-	receipt                          string
-	bytes                            int64
-	treesDone, branchesDone, backups int
-	targets                          []worktree
-	next, removed, failed, archived  int
-	do                               graphQuery
-	deleteBranch                     bool
-	outcome                          result
+	protectedPRs                               int
+	bundle                                     bool
+	extra                                      string
+	restore                                    recovery
+	receipt                                    string
+	bytes                                      int64
+	treesDone, branchesDone, backups           int
+	targets                                    []worktree
+	next, completed, failed, archived, partial int
+	do                                         graphQuery
+	deleteBranch                               bool
+	outcome                                    cleanupOutcome
 }
 
 func (m *model) startCleanup(run bulkRun) tea.Cmd {
@@ -378,7 +378,7 @@ func (b bulkRun) footer(w int, stopping bool) string {
 		done := b.next * n / len(b.targets)
 		line += paint(strings.Repeat("━", done), green, mantle, false) + paint(strings.Repeat("─", n-done), edge, mantle, false)
 	}
-	counts := fmt.Sprintf("  %d removed · %d skipped · %d failed", b.removed, b.next-b.removed-b.failed, b.failed)
+	counts := fmt.Sprintf("  %d done · %s", b.completed, b.counts())
 	if ansi.StringWidth(line+counts+hint) <= w {
 		line += paint(counts, text, mantle, false)
 	}
@@ -397,23 +397,7 @@ func (b bulkRun) step() tea.Cmd {
 		defer cancel()
 		t := b.targets[b.next]
 		outcome := b.execute(ctx, t, treeInUse)
-		b.receipt += fmt.Sprintf("%s  ·  %s\n%s\n\n", first(t.branch, t.path), first(t.path, t.root), outcome)
-		if strings.HasPrefix(string(outcome), "Removed worktree") || strings.HasPrefix(string(outcome), "Worktree removed") {
-			b.treesDone++
-		}
-		if outcome == "Removed local branch" || outcome == "Removed worktree and local branch" {
-			b.branchesDone++
-		}
-		b.outcome = outcome
-		if strings.HasPrefix(string(outcome), "Archived ") || strings.Contains(string(outcome), "· archived branch") {
-			b.archived++
-			b.removed++
-		} else if strings.HasPrefix(string(outcome), "Removed ") || strings.HasPrefix(string(outcome), "Restored ") || strings.HasPrefix(string(outcome), "Stopped ") || strings.HasPrefix(string(outcome), "Saved ") {
-			b.removed++
-		} else if strings.HasPrefix(string(outcome), "Git ") || strings.HasPrefix(string(outcome), "Worktree removed") {
-			b.failed++
-		}
-		b.next++
+		b.record(t, outcome)
 		return b
 	}
 }
