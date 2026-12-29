@@ -2,13 +2,12 @@
 
 ## Unreleased
 
-- Speed up dashboard scans by reusing recent file blockers from the background worker. Worktree previews show when files were checked and F8 refreshes them.
-
-- Reduce repeat Git checks for verified open PRs, stagger background file scans and share recent GitHub branch history with the dashboard.
-
-- Browse persistent cleanup receipts with L, see estimated disk savings and press R to review recovery records from a selected run.
+## 0.12.0
 
 - Filter PRs with `#action` and `#ready`. Ctrl-G opens the suggested GitHub destination and Ctrl-K lists other actions.
+- Press L to browse cleanup receipts and estimated disk savings, then R to review recovery records for the selected run.
+- Reduce repeat Git checks for verified open PRs, stagger background file scans and share recent GitHub branch history with the dashboard.
+- Speed up dashboard scans by reusing recent checks that found local changes or unresolved ignored files. Worktree previews show when files were checked. F8 and final removal checks always use fresh results.
 
 ## 0.11.0
 
