@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Prioritize visible worktrees, overlap runtime and file checks, and reuse matching commit comparisons on automatic refresh. F8 inspects every checkout, including exact open PR matches.
+
 ## 0.10.0
 
 ### Standalone dashboard

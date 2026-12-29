@@ -242,6 +242,7 @@ func (m *model) requestTrees(force bool) tea.Cmd {
 			dirs = append(dirs, dir)
 		}
 	}
+	plan := m.scanPlan(force)
 	github := m.pr.provider == "github"
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -285,7 +286,8 @@ func (m *model) requestTrees(force bool) tea.Cmd {
 			u.warning = "Discovery timed out"
 		}
 		if len(u.items) > 0 || len(u.branches) > 0 {
-			return startTreeScan(u, github, treeClient, (*worktree).inspect)
+			plan.order(u)
+			return plan.start(u, github, treeClient, (*worktree).inspect)
 		}
 		return u
 	}
@@ -298,17 +300,29 @@ func treeInUse(ctx context.Context, path string) bool {
 	return paneInUse(ctx, path) || localActivity(ctx).check(ctx, path).activity != ""
 }
 func paneInUse(ctx context.Context, path string) bool {
+	return readPanePaths(ctx).inUse(path)
+}
+
+type panePaths []string
+
+func readPanePaths(ctx context.Context) panePaths {
 	out, err := exec.CommandContext(ctx, "tmux", "list-panes", "-a", "-F", "#{pane_current_path}").Output()
 	if err != nil || len(out) == 0 {
-		return true
+		return nil
 	}
+	var dirs panePaths
 	for _, dir := range strings.Split(strings.TrimSuffix(string(out), "\n"), "\n") {
 		resolved, err := filepath.EvalSymlinks(dir)
-		if err != nil || !filepath.IsAbs(dir) || inTree(dir, path) || inTree(resolved, path) {
-			return true
+		if err != nil || !filepath.IsAbs(dir) {
+			return nil
 		}
+		dirs = append(dirs, dir, resolved)
 	}
-	return false
+	return dirs
+}
+
+func (dirs panePaths) inUse(path string) bool {
+	return len(dirs) == 0 || slices.ContainsFunc(dirs, func(dir string) bool { return inTree(dir, path) })
 }
 
 // Recheck the immutable selection after confirmation. Never force removal.

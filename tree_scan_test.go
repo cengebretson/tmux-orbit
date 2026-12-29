@@ -9,6 +9,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+func verifyBranches(ctx context.Context, items []worktree, do graphQuery, report func(int, worktree)) {
+	scanPlan{full: true}.verifyBranches(ctx, items, do, report)
+}
+
 func TestTreeScanStreamsLocalResultsBeforeGitHub(t *testing.T) {
 	gate := make(chan struct{})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -24,7 +28,7 @@ func TestTreeScanStreamsLocalResultsBeforeGitHub(t *testing.T) {
 	item := branch
 	item.branchOnly = false
 	item.path = "/demo"
-	initial := startTreeScan(treeUpdate{items: []worktree{item}, branches: []worktree{branch}}, true, client, func(t *worktree, _ context.Context) { t.dirty = true; t.blocked = "Local changes" })
+	initial := scanPlan{full: true}.start(treeUpdate{items: []worktree{item}, branches: []worktree{branch}}, true, client, func(t *worktree, _ context.Context) { t.dirty = true; t.blocked = "Local changes" })
 	m := pullFixture()
 	m.trees.active = true
 	m.trees.loading = true
@@ -56,7 +60,7 @@ func TestTreeScanStreamsBranchesBeforeFiles(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	branch := worktree{branchOnly: true, root: "/repo", repo: "org/app", branch: "feature", head: "abc"}
-	initial := startTreeScan(treeUpdate{items: []worktree{{path: "/demo"}}, branches: []worktree{branch}}, true, func() graphQuery { return treeResponse("abc", "OPEN") }, func(*worktree, context.Context) {
+	initial := scanPlan{full: true}.start(treeUpdate{items: []worktree{{path: "/demo"}}, branches: []worktree{branch}}, true, func() graphQuery { return treeResponse("abc", "OPEN") }, func(*worktree, context.Context) {
 		select {
 		case <-gate:
 		case <-ctx.Done():
@@ -88,5 +92,43 @@ func TestPartialScanKeepsRemovalLocked(t *testing.T) {
 	m.treeAction("tree-branch")
 	if m.overlay != nil || m.trees.marks != nil || m.busy {
 		t.Fatal("partial scan enabled removal")
+	}
+}
+
+func TestScanPriorityAndOpenPRGuard(t *testing.T) {
+	m := newModel(false)
+	m.trees.items = []worktree{{path: "/unchanged", head: "a"}, {path: "/changed", head: "a"}, {path: "/pr", open: 1, branch: "pr"}}
+	p := m.scanPlan(false)
+	p.priority["/visible"] = -2
+	u := treeUpdate{items: []worktree{{path: "/pr", branch: "pr"}, {path: "/unchanged", head: "a"}, {path: "/changed", head: "b"}, {path: "/visible"}}}
+	p.order(u)
+	for i, path := range []string{"/visible", "/changed", "/unchanged", "/pr"} {
+		if u.items[i].path != path {
+			t.Fatalf("position %d got %s", i, u.items[i].path)
+		}
+	}
+	b := worktree{root: "/main", branch: "pr", head: "abc", open: 1, assessment: assessment{verified: true, prMatch: "Exact head", prTip: "abc", checkedPath: "/pr"}}
+	key, ok := p.activeCheckout(b)
+	if !ok || key != (activeCheckout{"/main", "/pr", "pr", "abc"}) {
+		t.Fatal("missing exact PR")
+	}
+	if _, ok := m.scanPlan(true).activeCheckout(b); ok {
+		t.Fatal("full scan skipped files")
+	}
+	b.verified = false
+	if _, ok := p.activeCheckout(b); ok {
+		t.Fatal("incomplete GitHub response")
+	}
+	b.verified = true
+	b.head = "new"
+	if _, ok := p.activeCheckout(b); ok {
+		t.Fatal("PR tip moved")
+	}
+}
+
+func TestScanPanePaths(t *testing.T) {
+	paths := panePaths{"/work/tree/subdir", "/link"}
+	if !paths.inUse("/work/tree") || !paths.inUse("/link") || paths.inUse("/work/tre") || !panePaths(nil).inUse("/work/other") {
+		t.Fatal("pane path guard")
 	}
 }

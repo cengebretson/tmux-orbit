@@ -92,7 +92,14 @@ func TestLiveCleanupScan(t *testing.T) {
 	m.Update(snap)
 	m.pr.pullConfig = parsePullConfig(map[string]string{"@orbit-pr-provider": "github"}, "")
 	m.trees.loading = false
-	cmd := m.requestTrees(true)
+	for _, full := range []bool{true, false} {
+		checkLiveScan(t, m, full)
+	}
+}
+
+func checkLiveScan(t *testing.T, m *model, full bool) {
+	t.Log("Full inspection", full)
+	cmd := m.requestTrees(full)
 	if cmd == nil {
 		t.Fatal("scan unavailable")
 	}
@@ -172,4 +179,14 @@ func TestLiveCleanupScan(t *testing.T) {
 		t.Fatal("no verified branches")
 	}
 	t.Logf("%d verified branches", verified)
+	deferred := 0
+	for _, item := range scan.items {
+		if item.blocked == activePRFiles {
+			deferred++
+			if full || item.open == 0 || item.eligible() {
+				t.Fatal("invalid deferred inspection")
+			}
+		}
+	}
+	t.Log("Deferred active checkouts", deferred)
 }

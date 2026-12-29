@@ -196,9 +196,13 @@ func verifyBatch(ctx context.Context, do graphQuery, batch []*worktree) {
 	}
 }
 
+type mergePair struct{ root, head, merge string }
+
+func (t worktree) mergePair() mergePair { return mergePair{t.root, t.head, t.mergeOID} }
+
 // A squash or rebase merge can match the PR but leave the local tip outside
 // the target's history. File matches never authorize branch deletion.
-func ancestryChecker(ctx context.Context) func(*worktree) {
+func (p scanPlan) ancestryChecker(ctx context.Context) func(*worktree) {
 	type target struct{ root, base string }
 	// Each base is read once per scan, even across concurrent GitHub batches.
 	var seen sync.Map
@@ -221,7 +225,7 @@ func ancestryChecker(ctx context.Context) func(*worktree) {
 			return tips
 		}))
 		t.integrated = lookup.(func() map[string]bool)()[t.head]
-		t.matchedChanges = !t.integrated && t.sameMergedFiles(ctx)
+		t.matchedChanges = !t.integrated && p.sameMergedFiles(ctx, t)
 	}
 }
 
@@ -229,12 +233,20 @@ func ancestryChecker(ctx context.Context) func(*worktree) {
 // A match can support checkout-only cleanup. Rewritten history may contain
 // unique intermediate commits, even when every resulting file is identical.
 func (t worktree) sameMergedFiles(ctx context.Context) bool {
+	return scanPlan{}.sameMergedFiles(ctx, &t)
+}
+
+func (p scanPlan) sameMergedFiles(ctx context.Context, t *worktree) bool {
 	if !t.verified || t.merged == 0 || t.mergeOID == "" || t.base == "" {
 		return false
 	}
 	git := func(args ...string) (string, error) { return treeGit(ctx, t.root, args...) }
 	if _, err := git("merge-base", "--is-ancestor", t.mergeOID, "refs/remotes/origin/"+t.base); err != nil {
 		return false
+	}
+	// The two commits are immutable. Membership in the base is always rechecked.
+	if p.matches[t.mergePair()] {
+		return true
 	}
 	fork, err := git("merge-base", t.head, t.mergeOID+"^")
 	if err != nil {
@@ -265,7 +277,7 @@ func (t worktree) sameMergedFiles(ctx context.Context) bool {
 
 func (t worktree) needsVerification() bool { return t.repo != "" && !t.protected && t.branch != "" }
 
-func verifyBranches(ctx context.Context, items []worktree, do graphQuery, report func(int, worktree)) {
+func (p scanPlan) verifyBranches(ctx context.Context, items []worktree, do graphQuery, report func(int, worktree)) {
 	grouped := map[string][]int{}
 	for i := range items {
 		t := &items[i]
@@ -286,7 +298,7 @@ func verifyBranches(ctx context.Context, items []worktree, do graphQuery, report
 	// Hand off merged branches immediately. A slow API request must not
 	// hold up Git checks for repositories that have already responded.
 	merged := make(chan int, len(items))
-	check := ancestryChecker(ctx)
+	check := p.ancestryChecker(ctx)
 	var workers sync.WaitGroup
 	for range min(4, len(items)) {
 		workers.Go(func() {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -17,7 +18,78 @@ type scanResult struct {
 	warning string
 }
 
-func startTreeScan(u treeUpdate, github bool, client func() graphQuery, inspect func(*worktree, context.Context)) treeUpdate {
+const activePRFiles = "Open PR · F8 to inspect files"
+
+type scanPlan struct {
+	full     bool
+	priority map[string]int
+	old      map[string]string
+	open     map[checkout]bool
+	matches  map[mergePair]bool
+}
+
+func (m *model) scanPlan(full bool) scanPlan {
+	p := scanPlan{
+		full: full, priority: map[string]int{}, old: map[string]string{},
+		open: map[checkout]bool{}, matches: map[mergePair]bool{},
+	}
+	// A stale PR list can only move a checkout later in the queue.
+	for _, t := range m.trees.items {
+		p.old[t.path] = t.head
+		if t.open != 0 {
+			p.open[checkout{t.repo, t.branch}] = true
+		}
+	}
+	for _, pr := range m.pr.items {
+		p.open[pr.headCheckout()] = true
+	}
+	if m.treeView() {
+		for _, s := range m.slots() {
+			if t := m.list[s.index].tree; t != nil {
+				p.priority[first(t.path, t.checkedPath)] = -2
+			}
+		}
+		if t := m.selected().tree; t != nil {
+			p.priority[first(t.path, t.checkedPath)] = -3
+		}
+	}
+	if !full {
+		for _, t := range m.trees.branches {
+			if t.matchedChanges {
+				p.matches[t.mergePair()] = true
+			}
+		}
+	}
+	return p
+}
+
+func (p scanPlan) order(u treeUpdate) {
+	for _, t := range u.items {
+		if p.priority[t.path] < 0 {
+			continue
+		}
+		if p.open[checkout{t.repo, t.branch}] {
+			p.priority[t.path] = 2
+		} else if p.old[t.path] != t.head {
+			p.priority[t.path] = -1
+		}
+	}
+	slices.SortStableFunc(u.items, func(a, b worktree) int { return p.priority[a.path] - p.priority[b.path] })
+	slices.SortStableFunc(u.branches, func(a, b worktree) int { return min(0, p.priority[a.checkedPath]) - min(0, p.priority[b.checkedPath]) })
+}
+
+// The open PR index can finish while file workers are already running.
+// Only an exact, freshly verified checkout may skip file inspection.
+type activeCheckout struct{ root, path, branch, head string }
+
+func (p scanPlan) activeCheckout(b worktree) (activeCheckout, bool) {
+	if p.full || !b.verified || b.open <= 0 || b.prMatch != "Exact head" || b.prTip != b.head || b.checkedPath == "" {
+		return activeCheckout{}, false
+	}
+	return activeCheckout{b.root, b.checkedPath, b.branch, b.head}, true
+}
+
+func (p scanPlan) start(u treeUpdate, github bool, client func() graphQuery, inspect func(*worktree, context.Context)) treeUpdate {
 	items, branches := slices.Clone(u.items), slices.Clone(u.branches)
 	for i := range u.items {
 		if u.items[i].blocked == "" {
@@ -41,30 +113,43 @@ func startTreeScan(u treeUpdate, github bool, client func() graphQuery, inspect 
 			defer cancel()
 			defer close(results)
 			remote := make(chan bool, 1)
+			var active sync.Map
 			go func() {
 				if pending == 0 {
 					remote <- true
 					return
 				}
 				do := client()
-				verifyBranches(ctx, branches, do, func(i int, b worktree) { results <- scanResult{index: i, item: b} })
+				p.verifyBranches(ctx, branches, do, func(i int, b worktree) {
+					results <- scanResult{index: i, item: b}
+					if key, ok := p.activeCheckout(b); ok {
+						active.Store(key, true)
+					}
+				})
 				remote <- do != nil
 			}()
-			var activity activityScan
-			if len(items) > 0 {
-				activity = localActivity(ctx)
+			activity := sync.OnceValue(func() activityScan { return localActivity(ctx) })
+			panes := sync.OnceValue(func() panePaths { return readPanePaths(ctx) })
+			if len(items) > 0 && items[0].root != "" {
+				go activity()
 			}
 			parallel(len(items), func(i int) {
-				inspect(&items[i], ctx)
-				if items[i].root != "" {
-					items[i].runtimeInfo = activity.check(ctx, items[i].path)
+				t := &items[i]
+				_, skip := active.Load(activeCheckout{t.root, t.path, t.branch, t.head})
+				if skip && t.blocked == "" {
+					t.blocked = activePRFiles
+				} else {
+					inspect(t, ctx)
 				}
-				if github && items[i].inspected && paneInUse(ctx, items[i].path) {
-					items[i].inspected = false
-					items[i].blocked = "In use or unavailable"
-					items[i].ignoredOK = false
+				if t.root != "" {
+					t.runtimeInfo = activity().check(ctx, t.path)
 				}
-				results <- scanResult{index: i, item: items[i]}
+				if github && t.inspected && panes().inUse(t.path) {
+					t.inspected = false
+					t.blocked = "In use or unavailable"
+					t.ignoredOK = false
+				}
+				results <- scanResult{index: i, item: *t}
 			})
 			warning := u.warning
 			if !<-remote {

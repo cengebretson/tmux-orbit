@@ -130,15 +130,25 @@ func TestRewrittenHistoryAndHiddenEdits(t *testing.T) {
 	item.root = dir
 	item.mergeOID = git("rev-parse", "HEAD")
 	items := []worktree{item}
-	ancestryChecker(context.Background())(&items[0])
+	scanPlan{}.ancestryChecker(context.Background())(&items[0])
 	if !items[0].matchedChanges || !items[0].eligible() || !items[0].archiveOnly() {
 		t.Fatal("squash evidence must require an archive")
+	}
+	m := newModel(false)
+	m.trees.branches = items
+	plan := m.scanPlan(false)
+	if !plan.matches[items[0].mergePair()] || len(m.scanPlan(true).matches) != 0 {
+		t.Fatal("incorrect merge cache scope")
+	}
+	git("update-ref", "refs/remotes/origin/main", "HEAD^")
+	if plan.sameMergedFiles(context.Background(), &items[0]) {
+		t.Fatal("cached comparison survived a base rewind")
 	}
 	write("file", "different")
 	git("commit", "-am", "different")
 	git("update-ref", "refs/remotes/origin/main", "HEAD")
 	items[0].mergeOID = git("rev-parse", "HEAD")
-	ancestryChecker(context.Background())(&items[0])
+	plan.ancestryChecker(context.Background())(&items[0])
 	if items[0].matchedChanges || items[0].eligible() {
 		t.Fatal("changed blob")
 	}

@@ -648,6 +648,13 @@ Rows can move between groups as results arrive. You can search, browse
 and inspect details while the scan runs. Cleanup stays locked until it
 finishes, and Orbit repeats the safety checks before removal.
 
+Orbit prioritizes selected and visible checkouts, then new or changed tips.
+Automatic scans can defer file checks for checkouts that GitHub has already
+confirmed match an open PR exactly. These stay active and may be missing
+from file filters until you press **F8** for a full scan. Orbit reuses
+matching file comparisons for unchanged commit pairs within the dashboard,
+and checks the current base and open PRs on every scan.
+
 In views at least 22 rows high, type `#` to show the filters. Click a category count to replace
 the search with its filter. Click it again to clear the filter. Counts
 cover the entire scan. **Select safe** skips local commits. When some rows need individual selection, the button shows how many it will select.
