@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// Only display hints cross process boundaries. No cached worktree can become
+// Only display hints are written to the cleanup cache. No cached worktree can become
 // an action target, even if a cache file is stale or edited.
 type scanHint struct {
 	At      time.Time
@@ -74,16 +74,30 @@ func (m *model) cachedAssessment(t *worktree) (scanHint, bool) {
 }
 
 // Index and directory timestamps are scheduling hints, never proof of a
-// clean checkout. Only the background process uses these short-lived copies.
+// clean checkout. Only existing blockers may cross into a dashboard scan.
+const inspectionLimit = 10 * time.Minute
+
+// Spread the first renewals over five worker ticks. Subsequent renewals
+// use the full interval so no checkout pays a permanently higher cost.
+func inspectionDue(path string, now time.Time, renewed bool) time.Time {
+	if renewed {
+		return now.Add(inspectionLimit)
+	}
+	slot := sha256.Sum256([]byte(path))[0] % 5
+	return now.Add(time.Duration(slot+1) * inspectionLimit / 5)
+}
+
 type inspection struct {
+	due   time.Time
 	item  worktree
 	at    time.Time
 	dir   string
 	stamp [3]time.Time
 }
 type inspectionCache struct {
-	mu   sync.Mutex
-	rows map[string]inspection
+	replies branchReplies
+	mu      sync.Mutex
+	rows    map[string]inspection
 }
 
 func inspectionStamp(path, dir string) (stamp [3]time.Time, ok bool) {
@@ -111,7 +125,8 @@ func (c *inspectionCache) inspect(t *worktree, ctx context.Context) {
 	old := c.rows[t.path]
 	c.mu.Unlock()
 	now := time.Now()
-	if old.item.head == t.head && old.item.branch == t.branch && old.item.root == t.root && old.item.repo == t.repo && !old.at.After(now) && now.Sub(old.at) < 10*time.Minute {
+	same := old.item.head == t.head && old.item.branch == t.branch && old.item.root == t.root && old.item.repo == t.repo && !old.at.After(now)
+	if same && now.Before(old.due) && now.Sub(old.at) < inspectionLimit {
 		if stamp, ok := inspectionStamp(t.path, old.dir); ok && stamp == old.stamp {
 			*t = old.item
 			return
@@ -127,7 +142,7 @@ func (c *inspectionCache) inspect(t *worktree, ctx context.Context) {
 		if c.rows == nil {
 			c.rows = map[string]inspection{}
 		}
-		c.rows[t.path] = inspection{*t, now, dir, stamp}
+		c.rows[t.path] = inspection{item: *t, at: now, dir: dir, stamp: stamp, due: inspectionDue(t.path, now, same && !old.at.IsZero())}
 	}
 }
 
@@ -178,10 +193,11 @@ func (m *model) warm() error {
 		}
 	}
 	for path := range m.trees.worker.rows {
-		if !seen[path] || time.Since(m.trees.worker.rows[path].at) >= 10*time.Minute {
+		if !seen[path] || time.Since(m.trees.worker.rows[path].at) >= inspectionLimit {
 			delete(m.trees.worker.rows, path)
 		}
 	}
+	m.trees.worker.replies.publishBlockers(token, m.trees.worker.rows)
 	if err := savePrivateCache(hintPath(m.pr.backgroundServer, token), hints); err != nil {
 		return err
 	}
@@ -220,6 +236,9 @@ func runBackground() error {
 	}
 	m := newModel(false)
 	m.trees.worker = &inspectionCache{}
+	if listener := m.trees.worker.replies.listen(branchSocket(server)); listener != nil {
+		defer listener.Close()
+	}
 	var due time.Time
 	for {
 		origin, err := tm("display-message", "-p", "#{session_id}:#{window_id}.#{pane_id}")

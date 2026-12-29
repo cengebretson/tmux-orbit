@@ -499,6 +499,9 @@ func (m *model) treeDetails(r row, w, h int) []string {
 			field("Action", "Ctrl-K · Stop stack")
 		}
 	}
+	if !t.fileCheck.IsZero() {
+		field("Files", "Checked at "+t.fileCheck.Local().Format("15:04")+" · F8 to refresh")
+	}
 	field("Git marker", t.marker)
 	field("PR match", t.prMatch)
 	m.safetyChecks(r, add)

@@ -565,7 +565,8 @@ To stop it, set `@orbit-background off`. It checks the option every 15 seconds
 between scans and exits when the server closes. For manual installations,
 run `orbit --background` with the same settings.
 
-The worker reuses local file checks for up to ten minutes when the checkout,
+The worker spreads the first round of rechecks across five groups of
+worktrees. It reuses file checks for up to ten minutes when the checkout,
 tip, index, HEAD file and top-level directory timestamps are unchanged.
 Edits deeper in the tree can take until the next full check to appear.
 Only display labels, groups, timestamps and hashed identities go into the
@@ -573,6 +574,20 @@ private `tmux-orbit/cleanup-v1` cache. Orbit ignores entries over 15 minutes
 old. A `~` marks a previous result while the dashboard checks live data.
 Open the preview for its timestamp. Cleanup remains locked throughout the
 scan. **F8** skips these hints and requests a full inspection.
+
+The dashboard can reuse a worker check that found local changes or
+unresolved ignored files. The preview shows the check time. If you’ve
+just resolved a blocker, press **F8** to check again. Orbit always runs
+a fresh file inspection before showing a worktree as ready to remove.
+The worker shares blockers in memory through a private local socket.
+
+For 30 seconds after a branch history request starts, the dashboard can
+reuse the worker’s matching response through the same socket. This
+requires the same tmux server, GitHub credentials and query. The worker
+keeps replies in memory. If sharing fails, Orbit asks GitHub directly.
+Every scan still checks the open PR list live. Likely PR worktrees wait
+up to eight seconds for confirmation before falling back to file checks.
+F8 and final removal checks always bypass shared replies.
 
 #### CI counts
 
@@ -717,7 +732,8 @@ Automatic scans can defer file checks for checkouts that GitHub has already
 confirmed match an open PR exactly. These stay active and may be missing
 from file filters until you press **F8** for a full scan. Orbit reuses
 matching file comparisons for unchanged commit pairs within the dashboard,
-and checks the current base and open PRs on every scan.
+and checks the full open PR list on every scan. Automatic scans can reuse
+the worker’s branch history and base information for up to 30 seconds.
 
 In views at least 22 rows high, type `#` to show the filters. Click a category count to replace
 the search with its filter. Click it again to clear the filter. Counts

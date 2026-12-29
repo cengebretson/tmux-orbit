@@ -71,6 +71,10 @@ providers only from PRs. Combine an agent and PR in Overview only when
 the checkout identifies one PR in the same section. Keep ambiguous matches
 separate. Missing check data cannot establish readiness.
 
+Worker file results may keep a dashboard checkout blocked, never make it
+eligible. Match the account, server, repository, checkout, branch and tip.
+Reject expired or changed file stamps. F8 and removal checks bypass sharing.
+
 [Cleanup](README.md#cleanup-inside-prs) requires complete GitHub verification.
 Deletion needs local ancestry in the merged PR target or, without an exact
 PR match, in the current GitHub default branch commit. Never delete an

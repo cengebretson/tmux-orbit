@@ -96,11 +96,16 @@ func (p scanPlan) start(u treeUpdate, github bool, client func() graphQuery, ins
 			u.items[i].blocked = "Checking…"
 		}
 	}
+	waiting := map[activeCheckout]chan struct{}{}
 	pending := 0
 	for i := range u.branches {
 		if github && u.branches[i].needsVerification() {
 			u.branches[i].pendingCheck = "GitHub…"
 			pending++
+			b := u.branches[i]
+			if !p.full && b.checkedPath != "" && p.open[checkout{b.repo, b.branch}] {
+				waiting[activeCheckout{b.root, b.checkedPath, b.branch, b.head}] = make(chan struct{}, 1)
+			}
 		}
 	}
 	u.scanStatus = "Checking files and branches…"
@@ -114,6 +119,8 @@ func (p scanPlan) start(u treeUpdate, github bool, client func() graphQuery, ins
 			defer close(results)
 			remote := make(chan bool, 1)
 			var active sync.Map
+			grace, stop := context.WithTimeout(ctx, 8*time.Second)
+			defer stop()
 			go func() {
 				if pending == 0 {
 					remote <- true
@@ -125,6 +132,12 @@ func (p scanPlan) start(u treeUpdate, github bool, client func() graphQuery, ins
 					if key, ok := p.activeCheckout(b); ok {
 						active.Store(key, true)
 					}
+					if ready := waiting[activeCheckout{b.root, b.checkedPath, b.branch, b.head}]; ready != nil {
+						select {
+						case ready <- struct{}{}:
+						default:
+						}
+					}
 				})
 				remote <- do != nil
 			}()
@@ -133,9 +146,28 @@ func (p scanPlan) start(u treeUpdate, github bool, client func() graphQuery, ins
 			if len(items) > 0 && items[0].root != "" {
 				go activity()
 			}
-			parallel(len(items), func(i int) {
+			// Keep local workers available for unrelated trees while likely PRs
+			// wait for their own batch. All waits share one scan-wide deadline.
+			var immediate, deferred []int
+			for i, t := range items {
+				if waiting[activeCheckout{t.root, t.path, t.branch, t.head}] != nil && t.blocked == "" {
+					deferred = append(deferred, i)
+				} else {
+					immediate = append(immediate, i)
+				}
+			}
+			jobs := append(immediate, deferred...)
+			parallel(len(jobs), func(j int) {
+				i := jobs[j]
 				t := &items[i]
-				_, skip := active.Load(activeCheckout{t.root, t.path, t.branch, t.head})
+				key := activeCheckout{t.root, t.path, t.branch, t.head}
+				if ready := waiting[key]; ready != nil && t.blocked == "" {
+					select {
+					case <-ready:
+					case <-grace.Done():
+					}
+				}
+				_, skip := active.Load(key)
 				if skip && t.blocked == "" {
 					t.blocked = activePRFiles
 				} else {

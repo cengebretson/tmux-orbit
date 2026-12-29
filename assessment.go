@@ -291,10 +291,14 @@ func (p scanPlan) verifyBranches(ctx context.Context, items []worktree, do graph
 	}
 	var batches [][]int
 	for _, group := range grouped {
+		// Visible rows differ between the dashboard and worker. Keep GitHub
+		// aliases stable across scans, then schedule visible batches first.
+		slices.SortStableFunc(group, func(a, b int) int { return strings.Compare(items[a].branch, items[b].branch) })
 		for batch := range slices.Chunk(group, 15) {
 			batches = append(batches, batch)
 		}
 	}
+	slices.SortStableFunc(batches, func(a, b []int) int { return slices.Min(a) - slices.Min(b) })
 	// Hand off merged branches immediately. A slow API request must not
 	// hold up Git checks for repositories that have already responded.
 	merged := make(chan int, len(items))
@@ -405,7 +409,7 @@ func (t worktree) evidence() string {
 }
 
 func (t worktree) eligible() bool {
-	if t.activity != "" || t.pendingCheck != "" || !t.verified || t.protected || t.open != 0 || t.head == "" {
+	if !t.fileCheck.IsZero() || t.activity != "" || t.pendingCheck != "" || !t.verified || t.protected || t.open != 0 || t.head == "" {
 		return false
 	}
 	if t.retainLocal() {

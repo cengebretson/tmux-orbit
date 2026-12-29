@@ -91,7 +91,7 @@ func TestIncrementalBackgroundInspection(t *testing.T) {
 	c := inspectionCache{rows: map[string]inspection{}}
 	check := func(item worktree, age time.Duration, want bool) {
 		t.Helper()
-		c.rows[root] = inspection{cached, time.Now().Add(-age), dir, stamp}
+		c.rows[root] = inspection{item: cached, at: time.Now().Add(-age), dir: dir, stamp: stamp, due: time.Now().Add(time.Minute)}
 		c.inspect(&item, context.Background())
 		if (item.marker == "previous") != want {
 			t.Fatal("unexpected reuse", item.head, age)

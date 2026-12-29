@@ -15,6 +15,7 @@ import (
 )
 
 type worktree struct {
+	fileCheck time.Time
 	runtimeInfo
 	marker string
 	assessment
@@ -216,7 +217,10 @@ func (t *worktree) verify(ctx context.Context, do graphQuery) {
 }
 
 func treeClient() graphQuery {
-	token := githubToken()
+	return authenticatedTrees(githubToken())
+}
+
+func authenticatedTrees(token string) graphQuery {
 	if token == "" {
 		return nil
 	}
@@ -294,7 +298,9 @@ func (m *model) requestTrees(force bool) tea.Cmd {
 			if worker != nil && !force {
 				inspect = worker.inspect
 			} else if github && server != "" && !force {
-				u.hints = loadHints(hintPath(server, githubToken()), time.Now())
+				token := githubToken()
+				u.hints = loadHints(hintPath(server, token), time.Now())
+				inspect = dashboardInspection(branchSocket(server), token)
 				for _, t := range u.items {
 					if h, ok := u.hints.lookup(t); ok {
 						plan.old[t.path] = t.head
@@ -305,7 +311,21 @@ func (m *model) requestTrees(force bool) tea.Cmd {
 				}
 			}
 			plan.order(u)
-			return plan.start(u, github, treeClient, inspect)
+			client := treeClient
+			if github && !force && server != "" {
+				client = func() graphQuery {
+					token := githubToken()
+					do := authenticatedTrees(token)
+					if do == nil {
+						return nil
+					}
+					if worker != nil {
+						return worker.replies.publish(token, do)
+					}
+					return sharedBranches(branchSocket(server), token, do)
+				}
+			}
+			return plan.start(u, github, client, inspect)
 		}
 		return u
 	}
