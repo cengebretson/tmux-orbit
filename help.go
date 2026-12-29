@@ -127,7 +127,7 @@ func (m *model) helpLines(w int) []string {
 			{"Alt-7", "My PRs and requested reviews"},
 			{"F4", "PRs / Worktrees / Branches"},
 			{"F10", "Toggle combined Cleanup inside PRs"},
-			{"R / L", "Recovery / last receipt in Cleanup · empty search"},
+			{"R / L", "Recovery / history in Cleanup · empty search"},
 			{"D / B", "Review details / back up and archive eligible selections"},
 			{"Filter", "#pr PR links · #runtime local activity"},
 			{"A", "Preview a read-only audit prompt · Enter copies"},

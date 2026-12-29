@@ -627,9 +627,25 @@ review cannot use **B**. An unchecked-out, unpublished local branch with no
 upstream, remote namesake or open PR can be archived separately through
 **Ctrl-K** after verification.
 
-With empty search in Cleanup, **L** shows the last cleanup receipt in this
-session, including skipped items and storage used. **R** browses recovery
-records in discovered repositories. Type to filter and press **Ctrl-U** to clear. Select a record with the arrows, press
+#### Cleanup history and recovery
+
+With empty search in Cleanup, **L** shows the latest 50 local cleanup and
+backup runs across repositories. Use **↑/↓** to select a run and **Enter**
+to read its receipt. **R** on a run or receipt lists only its matching
+archives and file backups in currently discovered repositories. **Esc**
+returns to the receipt or list. Ordinary deletions create no restore record.
+
+Orbit saves progress after each target, including skipped, partial and failed
+actions. Estimated space freed counts only removed checkouts and subtracts
+new backup sizes. Shared disk blocks and subsequent changes can affect actual
+free space. Missing measurements show as unknown.
+
+Receipts contain local paths, branch names and outcomes. Orbit stores them as
+private JSON under `$XDG_STATE_HOME/tmux-orbit/cleanup`, defaulting to
+`~/.local/state/tmux-orbit/cleanup`. Older receipts stay on disk. Removing a
+receipt leaves the underlying recovery records intact.
+
+From Cleanup, **R** browses all recovery records in discovered repositories. Type to filter and press **Ctrl-U** to clear. Select a record with the arrows, press
 **Enter** to review it and **y** to restore. A branch is recreated only if
 its original name is free. Files go to a new private `~/orbit-restored-*`
 directory. Neither action overwrites a checkout or consumes the recovery record.

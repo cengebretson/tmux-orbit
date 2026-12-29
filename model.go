@@ -467,6 +467,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.applyBulkPrepared(v)
 	case treeUpdate:
 		return m, m.applyTreeUpdate(v)
+	case historyResult:
+		m.applyHistory(v)
 	case recoveryList:
 		return m, m.applyRecoveryList(v)
 	case bulkRun:

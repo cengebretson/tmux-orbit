@@ -22,9 +22,7 @@ func (m *model) treeChoices() []choice {
 			if !m.trees.loading {
 				opts = append(opts, choice{"tree-recovery", "Browse recovery · Restore files or branches"})
 			}
-			if m.trees.receipt != "" {
-				opts = append(opts, choice{"tree-receipt", "View last cleanup receipt"})
-			}
+			opts = append(opts, choice{"tree-receipt", "View cleanup history"})
 		}
 		if m.trees.run == nil && !m.trees.loading {
 			opts = append(opts, choice{"tree-audit", "Preview audit prompt for Codex / Claude"})
@@ -93,9 +91,8 @@ func (m *model) treeAction(key string) tea.Cmd {
 	if key == "tree-recovery" {
 		return m.recoveryBrowser()
 	}
-	if key == "tree-receipt" && m.trees.receipt != "" {
-		m.overlay = &dialog{key: key, size: "Last cleanup receipt", target: m.selected(), input: m.trees.receipt}
-		return nil
+	if key == "tree-receipt" {
+		return m.historyBrowser()
 	}
 	if key == "tree-unified" {
 		return m.toggleCleanup()

@@ -45,7 +45,8 @@ func (o cleanupOutcome) afterRemoval() cleanupOutcome {
 
 func (b *bulkRun) record(t worktree, o cleanupOutcome) {
 	b.outcome = o
-	b.receipt += fmt.Sprintf("%s  ·  %s\n%s\n\n", first(t.branch, t.path), first(t.path, t.root), o.message)
+	state := [...]string{"Skipped", "Failed", "Done", "Partial"}[o.state]
+	b.receipt += fmt.Sprintf("%s  ·  %s\n%s\n%s\n\n", state, safe(first(t.branch, t.path)), safe(first(t.path, t.root)), safe(o.message))
 	if o.treeRemoved {
 		b.treesDone++
 	}

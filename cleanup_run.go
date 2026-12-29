@@ -51,9 +51,10 @@ func (b *bulkRun) execute(ctx context.Context, t worktree, inUse func(context.Co
 		if err != nil {
 			return failedCleanup("Git cleanup cancelled · file backup failed")
 		}
+		b.links = append(b.links, recoveryKeyFor(v))
 		b.bytes += v.bytes
 		b.backups++
-		b.receipt += fmt.Sprintf("Files  %s  ·  %s\n", v.file, diskLabel((v.bytes+1023)/1024))
+		b.receipt += fmt.Sprintf("Files  %s  ·  %s\n", safe(v.file), diskLabel((v.bytes+1023)/1024))
 		if !b.bundle {
 			return completedCleanup("Saved files · " + diskLabel((v.bytes+1023)/1024))
 		}
@@ -114,10 +115,10 @@ func finishBranch(ctx context.Context, t worktree, do graphQuery, archive bool) 
 	return skippedCleanup("Cleanup blocked · branch evidence changed")
 }
 func (b bulkRun) receiptSummary() string {
-	return fmt.Sprintf("%d trees removed · %d archived · %d deleted", b.treesDone, b.archived, b.branchesDone)
+	return fmt.Sprintf("%s removed · %d archived · %d deleted", quantity(b.treesDone, "tree"), b.archived, b.branchesDone)
 }
 func (b bulkRun) receiptText() string {
-	return fmt.Sprintf("%s\n%d PRs protected at review\n%d file backups · %s stored\n%s · %d pending\n\n%s", b.receiptSummary(), b.protectedPRs, b.backups, diskLabel((b.bytes+1023)/1024), b.counts(), len(b.targets)-b.next, safeLines(b.receipt))
+	return fmt.Sprintf("%s\n%s\n%d PRs protected at review\n%s · %s stored\n%s · %d pending\n\n%s", b.receiptSummary(), b.diskChange(), b.protectedPRs, quantity(b.backups, "file backup"), diskLabel((b.bytes+1023)/1024), b.counts(), len(b.targets)-b.next, safeLines(b.receipt))
 }
 func safeLines(s string) string {
 	lines := strings.Split(s, "\n")

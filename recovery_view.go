@@ -18,10 +18,13 @@ type recoveryList struct {
 }
 
 func (m *model) recoveryBrowser() tea.Cmd {
+	return m.browseRecovery(nil, nil)
+}
+func (m *model) browseRecovery(parent *dialog, links []historyLink) tea.Cmd {
 	if m.trees.run != nil || m.trees.loading || m.trees.marks != nil {
 		return nil
 	}
-	d := &dialog{target: m.selected(), key: "tree-recovery", size: "Reading recovery records…"}
+	d := &dialog{parent: parent, target: m.selected(), key: "tree-recovery", size: "Reading recovery records…"}
 	m.overlay = d
 	var roots []string
 	for _, list := range [][]worktree{m.trees.items, m.trees.branches} {
@@ -41,7 +44,14 @@ func (m *model) recoveryBrowser() tea.Cmd {
 			if err != nil {
 				v.warning = "Some records unavailable"
 			}
-			v.rows = append(v.rows, rows...)
+			for _, r := range rows {
+				if parent == nil || slices.Contains(links, recoveryKeyFor(r)) {
+					v.rows = append(v.rows, r)
+				}
+			}
+		}
+		if parent != nil && len(v.rows) == 0 {
+			v.warning = "No matching records in current repositories"
 		}
 		return v
 	}
@@ -62,8 +72,7 @@ func (d *dialog) filterRecovery(query string) {
 }
 func (d *dialog) recoveryLines(w, h int) ([]string, string) {
 	if d.key == "tree-receipt" {
-		lines, _ := d.auditLines(w, h)
-		return lines, "R Recovery   ·   Esc Done"
+		return d.historyLines(w, h)
 	}
 	if len(d.records) == 0 {
 		if len(d.allRecords) > 0 {
@@ -102,13 +111,7 @@ func (d *dialog) recoveryLines(w, h int) ([]string, string) {
 }
 func (m *model) recoveryKey(d *dialog, k string) tea.Cmd {
 	if d.key == "tree-receipt" {
-		if k == "R" || k == "r" || k == "enter" {
-			return m.recoveryBrowser()
-		}
-		if k == "up" || k == "down" || k == "pgup" || k == "pgdown" {
-			return m.auditKey(d, k)
-		}
-		return nil
+		return m.historyKey(d, k)
 	}
 	if len(d.records) == 0 {
 		return nil

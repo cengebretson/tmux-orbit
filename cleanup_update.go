@@ -40,6 +40,7 @@ func (m *model) applyTreeSize(v treeSize) tea.Cmd {
 func (m *model) applyBulkPrepared(v bulkPrepared) tea.Cmd {
 	if m.overlay == v.d {
 		v.d.size = v.size
+		v.d.estimates = v.estimates
 	}
 	return nil
 }
@@ -83,6 +84,10 @@ func (m *model) applyTreeUpdate(v treeUpdate) tea.Cmd {
 func (m *model) applyRecoveryList(v recoveryList) tea.Cmd {
 	if m.overlay == v.dialog {
 		if len(v.rows) == 0 {
+			if v.dialog.parent != nil {
+				v.dialog.size = first(v.warning, "No matching recovery records")
+				return nil
+			}
 			m.overlay = nil
 			m.notice = first(v.warning, "No saved archives or files")
 			return nil
@@ -100,8 +105,8 @@ func (m *model) applyBulkRun(v bulkRun) tea.Cmd {
 		return v.step()
 	}
 	m.trees.run = nil
-	if v.extra == "" || v.extra == "tree-local-archive" {
-		m.trees.receipt = v.receiptText()
+	if v.historyFailed {
+		m.trees.lastReceipt = v.lastReceipt
 	}
 	m.trees.stopping = false
 	m.notice = v.receiptSummary() + " · " + v.counts()
@@ -109,10 +114,13 @@ func (m *model) applyBulkRun(v bulkRun) tea.Cmd {
 		m.notice = v.outcome.message
 	}
 	if v.extra == "" && m.trees.unified {
-		m.notice += " · L Receipt"
+		m.notice += " · L History"
 	}
 	if v.next < len(v.targets) {
 		m.notice += fmt.Sprintf(" · stopped with %d left", len(v.targets)-v.next)
+	}
+	if v.historyFailed {
+		m.notice += " · Receipt only in memory"
 	}
 	m.expires = time.Now().Add(8 * time.Second)
 	m.trees.marks = nil

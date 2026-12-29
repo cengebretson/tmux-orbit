@@ -23,6 +23,7 @@ func TestRecoveryRoundTrip(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv("HOME", dir)
+			t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
 			t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 			t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 			root, path := filepath.Join(dir, "primary"), filepath.Join(dir, "linked")
@@ -84,15 +85,48 @@ func TestRecoveryRoundTrip(t *testing.T) {
 			if _, err := treeGitInput(ctx, root, pins, "update-ref", "--stdin"); err != nil {
 				t.Fatal(err)
 			}
-			run := bulkRun{bundle: true, do: do}
+			run := bulkRun{bundle: true, do: do, started: time.Now(), targets: items}
 			free := func(context.Context, string) bool { return false }
 			outcome := run.execute(ctx, item, free)
+			run.recordStep(item, outcome, 1024)
+			if run.historyFailed {
+				t.Fatal("failed to save receipt")
+			}
 			if _, e := os.Stat(path); !os.IsNotExist(e) || run.backups != 1 {
 				t.Fatal(outcome)
 			}
 			entries, e := recoveries(ctx, root)
 			if e != nil {
 				t.Fatal(e)
+			}
+			// A new dashboard can find only the records for this run, even
+			// when another archive points at the very same commit.
+			git("update-ref", "refs/orbit/archive/unrelated/"+head, head)
+			m := newModel(false)
+			m.trees.branches = bs
+			m.Update(m.historyBrowser()())
+			history := m.overlay
+			if len(history.history) != 1 || !strings.Contains(history.history[0].Text, item.path) {
+				t.Fatal(history.history)
+			}
+			m.historyKey(history, "enter")
+			m.Update(m.historyKey(history, "R")())
+			if len(m.overlay.records) != len(entries) {
+				t.Fatal("restore scope", m.overlay.records)
+			}
+			for _, record := range m.overlay.records {
+				if record.branch != "topic" {
+					t.Fatal("unrelated archive")
+				}
+			}
+			m.recoveryKey(m.overlay, "enter")
+			if !m.overlay.confirm || m.trees.run != nil {
+				t.Fatal("missing restore confirmation")
+			}
+			m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+			m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+			if m.overlay != history || !history.details {
+				t.Fatal("lost receipt")
 			}
 			if changed {
 				if outcome.state != partialAction || !outcome.treeRemoved || outcome.branchArchived || git("rev-parse", "topic") != head || len(entries) != 1 {

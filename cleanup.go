@@ -17,8 +17,9 @@ type treeSize struct {
 	ignored    map[string]string
 }
 type bulkPrepared struct {
-	d    *dialog
-	size string
+	estimates map[string]int64
+	d         *dialog
+	size      string
 }
 
 func diskKiB(ctx context.Context, path string) int64 {
@@ -148,14 +149,19 @@ func (m *model) previewBulk() tea.Cmd {
 		defer cancel()
 		sizes := make([]int64, len(paths))
 		parallel(len(sizes), func(i int) { sizes[i] = diskKiB(ctx, paths[i]) })
+		v := bulkPrepared{d: d, estimates: map[string]int64{}}
 		var total int64
-		for _, n := range sizes {
+		for i, n := range sizes {
+			v.estimates[paths[i]] = n
 			if n < 0 {
-				return bulkPrepared{d, "Disk estimate unavailable"}
+				v.size = "Disk estimate unavailable"
 			}
 			total += n
 		}
-		return bulkPrepared{d, "Estimated disk use  " + diskLabel(total)}
+		if v.size == "" {
+			v.size = "Estimated disk use  " + diskLabel(total)
+		}
+		return v
 	}
 }
 
@@ -304,13 +310,20 @@ func (m *model) bulkKey(d *dialog, k string) tea.Cmd {
 		if w < 44 || h < 6 || (len(d.targets) > 1 && w < 54 && m.trees.unified) || d.index < end || d.size == "" || m.err != nil || m.trees.loading {
 			return nil
 		}
-		return m.startCleanup(bulkRun{targets: d.targets, bundle: d.bundle})
+		return m.startCleanup(bulkRun{targets: d.targets, bundle: d.bundle, sizes: d.estimates})
 	}
 	return nil
 }
 
 // Return to the event loop between targets. Never queue multiple removals.
 type bulkRun struct {
+	started                                    time.Time
+	sizes                                      map[string]int64
+	removedKiB                                 int64
+	unmeasured                                 int
+	links                                      []historyLink
+	lastReceipt                                cleanupReceipt
+	historyFailed                              bool
 	protectedPRs                               int
 	bundle                                     bool
 	extra                                      string
@@ -338,6 +351,9 @@ func (m *model) startCleanup(run bulkRun) tea.Cmd {
 		}
 	}
 	run.protectedPRs = len(ids)
+	if run.extra == "" || run.extra == "tree-local-archive" || run.extra == "tree-backup" {
+		run.started = time.Now()
+	}
 	m.trees.run = &run
 	return run.step()
 }
@@ -396,8 +412,9 @@ func (b bulkRun) step() tea.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 		defer cancel()
 		t := b.targets[b.next]
+		estimate := b.estimate(ctx, t)
 		outcome := b.execute(ctx, t, treeInUse)
-		b.record(t, outcome)
+		b.recordStep(t, outcome, estimate)
 		return b
 	}
 }

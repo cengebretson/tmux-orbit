@@ -30,7 +30,7 @@ type worktree struct {
 type treeState struct {
 	hints                      scanHints
 	worker                     *inspectionCache
-	receipt                    string
+	lastReceipt                cleanupReceipt
 	summary                    cleanupSummary
 	scanStatus                 string
 	overviewSize               overviewSize

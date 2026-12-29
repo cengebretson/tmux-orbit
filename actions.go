@@ -13,6 +13,10 @@ import (
 
 type choice struct{ key, title string }
 type dialog struct {
+	history             []cleanupReceipt
+	historyIndex        int
+	parent              *dialog
+	estimates           map[string]int64
 	details, bundle     bool
 	records, allRecords []recovery
 	confirm             bool
@@ -77,6 +81,10 @@ func (r row) members(ps []pane) map[string]ownershipID {
 }
 
 func (d *dialog) current(r row, ps []pane) bool {
+	// Cleanup history belongs to the whole workspace, independent of the cursor.
+	if d.key == "tree-receipt" {
+		return true
+	}
 	// The palette caches the pin label and available copy actions.
 	if d.key == "ctrl+k" && (d.target.favorite != r.favorite || d.target.directory() != r.directory()) {
 		return false
@@ -323,6 +331,17 @@ func (m *model) dialogKey(v tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	k := v.String()
 	if k == "esc" && d.confirm && d.key == "tree-recovery" {
 		d.confirm = false
+		return m, nil
+	}
+	if k == "esc" && d.parent != nil {
+		m.overlay = d.parent
+		return m, nil
+	}
+	if k == "esc" && d.key == "tree-receipt" && d.details {
+		d.details = false
+		d.index = d.historyIndex
+		d.input = ""
+		d.size = fmt.Sprintf("Cleanup history · %d", len(d.history))
 		return m, nil
 	}
 	if k == "esc" || k == "ctrl+k" {

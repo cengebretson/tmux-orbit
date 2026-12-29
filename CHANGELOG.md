@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Browse persistent cleanup receipts with L, see estimated disk savings and press R to review recovery records from a selected run.
+
 - Filter PRs with `#action` and `#ready`. Ctrl-G opens the suggested GitHub destination and Ctrl-K lists other actions.
 
 ## 0.11.0

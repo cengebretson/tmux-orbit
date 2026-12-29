@@ -91,7 +91,7 @@ func (m *model) footerHints(w, left int) string {
 		hints = " F10 Cleanup  " + hints
 	}
 	if m.treeView() && m.trees.unified {
-		hints = " Space Select   ^A Safe   F10 Back   ^K Actions   R Recovery   L Receipt   A Audit prompt"
+		hints = " Space Select   ^A Safe   F10 Back   ^K Actions   R Recovery   L History   A Audit prompt"
 		if len(m.trees.marks) > 0 {
 			hints = fmt.Sprintf(" %d selected   Enter Review   A Audit prompt   Esc Clear", len(m.trees.marks))
 		}
