@@ -34,6 +34,29 @@ func overviewFixture() *model {
 	return m
 }
 
+func TestOverviewSectionSpacing(t *testing.T) {
+	m := overviewFixture()
+	m.preview = false
+	lines := strings.Split(ansi.Strip(m.render()), "\n")
+	slots := m.slots()
+	if len(slots) != len(m.list) {
+		t.Fatal("expected all overview groups to fit")
+	}
+	for i, slot := range slots {
+		boundary := i > 0 && m.list[i].section != m.list[i-1].section
+		if slot.gap != boundary {
+			t.Fatalf("unexpected gap before row %d", i)
+		}
+		if boundary && strings.Trim(strings.TrimSpace(lines[m.bodyY()+slot.y-2]), "│┃ ") != "" {
+			t.Fatalf("expected a blank line before row %d", i)
+		}
+	}
+	m.compact = true
+	if m.listLayout().spaced {
+		t.Fatal("compact overview should omit gaps")
+	}
+}
+
 func TestOverview(t *testing.T) {
 	m := overviewFixture()
 	v := ansi.Strip(m.View().Content)

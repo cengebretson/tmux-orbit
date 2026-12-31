@@ -24,6 +24,18 @@ func TestBackgroundOptIn(t *testing.T) {
 	}
 }
 
+func TestCachedWorktreePreviewDuringScan(t *testing.T) {
+	m := pullFixture()
+	m.trees.active, m.trees.loading = true, true
+	item := worktree{root: "/repo", path: "/linked", branch: "feat", head: "abc", blocked: "Checking…"}
+	m.trees.items = []worktree{item}
+	m.trees.hints = scanHints{m.now, map[string]scanHint{hintID(item): {m.now, readyGroup, "Merged #1"}}}
+	m.rebuild()
+	if !strings.Contains(m.render(), "Cached at") {
+		t.Fatal("missing cached preview during inspection")
+	}
+}
+
 func TestCachedAssessmentIsDisplayOnly(t *testing.T) {
 	now := time.Now()
 	item := worktree{root: "/repo", path: "/linked", branch: "feat", head: "abc", blocked: "Checking…"}

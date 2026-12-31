@@ -486,9 +486,9 @@ func (m *model) treeDetails(r row, w, h int) []string {
 	}
 	add(treeGroups[r.section].name+"  ·  "+r.summary, treeGroups[r.section].color, true)
 	add(first(t.branch, "Detached HEAD"), lavender, true)
-	if h, ok := m.cachedAssessment(t); ok && r.id == "" && r.pr == nil {
-		add("Cached at "+h.At.Local().Format("15:04")+" · Checking now…", muted, false)
-		return lines
+	if hint, ok := m.cachedAssessment(t); ok && r.id == "" && r.pr == nil {
+		add("Cached at "+hint.At.Local().Format("15:04")+" · Checking now…", muted, false)
+		return padTreeDetails(lines, w, h)
 	}
 	add("", text, false)
 	if t.activity != "" {
@@ -570,8 +570,12 @@ func (m *model) treeDetails(r row, w, h int) []string {
 			field(label, strings.TrimSpace(path+"  "+m.trees.ignoredSizes[t.path][path]))
 		}
 	}
+	return padTreeDetails(lines, w, h)
+}
+
+func padTreeDetails(lines []string, w, h int) []string {
 	for len(lines) < h {
-		add("", text, false)
+		lines = append(lines, fill("", w, mantle))
 	}
 	return lines
 }

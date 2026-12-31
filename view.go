@@ -206,10 +206,10 @@ func (m *model) render() string {
 		slots := m.slots()
 		for _, slot := range slots {
 			i := slot.index
+			if slot.gap {
+				body = append(body, fill("", left, mantle))
+			}
 			if m.tab == pulls {
-				if slot.gap {
-					body = append(body, fill("", left, mantle))
-				}
 				if slot.heading || m.list[i].folded {
 					body = append(body, m.pullHeading(i, left, prCols))
 					if m.list[i].folded {

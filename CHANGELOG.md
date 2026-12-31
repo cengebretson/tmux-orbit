@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Separate Overview groups with a blank line when space allows. Compact mode keeps the tighter layout.
+- Fix a crash when opening Worktrees or Branches while Orbit refreshes cached results.
+
 ## 0.13.0
 
 - Open Orbit Doctor from Ctrl-K on any tab. F8 refreshes the report without leaving the panel.

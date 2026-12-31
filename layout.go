@@ -123,7 +123,7 @@ func (m *model) listLayout() listLayout {
 	l := listLayout{cards: m.cardCount(), height: m.rowHeight(), limit: m.bodyHeight()}
 	if m.tab == overview || m.tab == pulls {
 		l.grouped = m.list
-		l.spaced = m.tab == pulls && l.height == 2 && l.limit >= 8
+		l.spaced = !m.compact && l.limit >= 8
 	}
 	return l
 }
