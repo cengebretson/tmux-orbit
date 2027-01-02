@@ -114,7 +114,8 @@ your main font keeps any symbols it already has, including Powerline glyphs.
   not. Compare it with [Orbit Symbols](#orbit-symbols) and reload the terminal.
 - **Boxes, blanks or wrong icons?** Run `tmux-orbit --symbol-preview` outside
   tmux in a new terminal window. `orbit doctor` checks that the font file is
-  installed, but it can't see your terminal's mapping.
+  installed and, in Ghostty, that your mapping covers every range. It can't
+  check the mapping in other terminals.
 - **Gaps in the square frame?** `square-medium` depends on Ghostty's cell size.
   Use `set -gu @orbit-frame` to go back to the rounded frame.
 - **Using SSH?** Install the font and mapping on the computer running your
@@ -214,9 +215,10 @@ mouse wheel, and press **Esc** to return to your view.
 
 Run `orbit doctor` from a shell inside or outside tmux. For a manual
 build, use `./tmux-orbit doctor`. The report checks PATH, Git, the tmux
-server and attached clients, PR configuration and Orbit Symbols. A font
-file check cannot verify terminal rendering. Use `orbit --symbol-preview`
-to check the glyphs visually.
+server and attached clients, PR configuration and Orbit Symbols. When you
+use Ghostty on the same computer, it also warns if `font-codepoint-map` is
+missing any Orbit ranges. These checks cannot verify terminal rendering.
+Use `orbit --symbol-preview` to check the glyphs visually.
 
 With the GitHub provider enabled, doctor makes one read-only GraphQL
 request to check connectivity and remaining quota. Use

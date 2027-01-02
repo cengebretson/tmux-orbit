@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `orbit doctor` warns when the Ghostty font mapping is missing or does not cover every Orbit Symbols range.
 - Document font setup for Ghostty, kitty, WezTerm and other terminals, with a reminder to check the mapping after updates.
 - Separate Overview groups with a blank line when space allows. Compact mode keeps the tighter layout.
 - Fix a crash when opening Worktrees or Branches while Orbit refreshes cached results.

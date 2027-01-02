@@ -266,4 +266,5 @@ func (d *doctorReport) symbols() {
 	} else {
 		d.row("OK", "Symbols", name+" · font present · confirm with orbit --symbol-preview")
 	}
+	d.ghosttyMapping()
 }
