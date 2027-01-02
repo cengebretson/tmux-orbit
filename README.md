@@ -60,7 +60,7 @@ Run `scripts/install-binary.sh` in the plugin directory to see any errors.
 Optional settings go before TPM starts.
 
 ```tmux
-# Install Orbit Symbols on this machine. See the Ghostty mapping below.
+# Install Orbit Symbols on this machine. Then follow Terminal setup and tips.
 set -g @orbit-install-font on
 # Take over the jumper keys and clicks listed in Optional bindings.
 set -g @orbit-bindings replace
@@ -87,6 +87,40 @@ environment in place. New servers start with the updated configuration.
 Load Orbit before Attention so both use the same Visor, Scout or Mini frames.
 Attention owns the hooks, status, timers and history. Set up its agent hooks
 separately. Orbit also works as a standalone navigator.
+
+### Terminal setup and tips
+
+Orbit Symbols is optional. If you enable it, your terminal also needs to know
+when to use the font. Orbit never edits that configuration for you.
+
+| Terminal | What to set |
+| --- | --- |
+| Ghostty | Copy the `font-codepoint-map` line from [Orbit Symbols](#orbit-symbols). |
+| kitty | Use the same ranges with `symbol_map`, as shown below. |
+| WezTerm | Add `'Orbit Symbols 3.0'` after your main font in `wezterm.font_with_fallback`. |
+| Others | Look for a per-range or fallback font setting. If there isn't one, the result depends on the system's font fallback. |
+
+```conf
+# kitty.conf
+symbol_map U+F5000-U+F502F,U+F5100-U+F51FC,U+F5700-U+F5705,U+F5800-U+F586F,U+FDD0-U+FDD7,U+E0B9,U+E0BB,U+E0BD,U+E0BF Orbit Symbols 3.0
+```
+
+Orbit is tuned and tested in Ghostty on macOS. The kitty and WezTerm settings
+follow their documentation but have not been tested with Orbit. In WezTerm,
+your main font keeps any symbols it already has, including Powerline glyphs.
+
+- **Check the mapping after every update.** A new Orbit version can add symbols
+  outside your current ranges. The font updates, but your terminal setting does
+  not. Compare it with [Orbit Symbols](#orbit-symbols) and reload the terminal.
+- **Boxes, blanks or wrong icons?** Run `tmux-orbit --symbol-preview` outside
+  tmux in a new terminal window. `orbit doctor` checks that the font file is
+  installed, but it can't see your terminal's mapping.
+- **Gaps in the square frame?** `square-medium` depends on Ghostty's cell size.
+  Use `set -gu @orbit-frame` to go back to the rounded frame.
+- **Using SSH?** Install the font and mapping on the computer running your
+  terminal, not on the server.
+- **No custom font?** Leave the font and Orby options unset. Orbit works with
+  plain symbols.
 
 ## Install a release manually
 
@@ -1067,6 +1101,7 @@ through 3.010 files by checksum. It leaves custom fonts untouched and
 prints a Ghostty setting without editing your configuration.
 
 Replace all earlier Orbit mappings with this line and reload Ghostty.
+For kitty, WezTerm and others, see [Terminal setup and tips](#terminal-setup-and-tips).
 
 ```ini
 font-codepoint-map = U+F5000-U+F502F,U+F5100-U+F51FC,U+F5700-U+F5705,U+F5800-U+F586F,U+FDD0-U+FDD7,U+E0B9,U+E0BB,U+E0BD,U+E0BF=Orbit Symbols 3.0
