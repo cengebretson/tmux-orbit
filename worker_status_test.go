@@ -79,6 +79,22 @@ func TestWorkerBadge(t *testing.T) {
 			t.Fatal("click did not open doctor")
 		}
 	}
+	for variant := range 4 {
+		seen := map[string]bool{}
+		for _, status := range []workerStatus{workerOff, workerRunning, workerStopped} {
+			m := pullFixture()
+			m.worker, m.orby, m.orbitSymbols = status, variant, true
+			icon := ansi.Strip(m.workerBadge(3))
+			if icon == "" || strings.ContainsAny(icon, "○●▲") || seen[icon] {
+				t.Fatalf("Orby %d status %d: %q", variant, status, icon)
+			}
+			seen[icon] = true
+			m.plain = true
+			if !strings.ContainsAny(m.workerBadge(3), "○●▲") {
+				t.Fatal("plain mode used a font glyph")
+			}
+		}
+	}
 	m := pullFixture()
 	m.worker = workerUnknown
 	if nav, _ := m.pullNavigation(100); strings.Contains(nav, "Worker") {

@@ -4,7 +4,7 @@
 │                                                                                                                  │
 │   󵀕  Search PRs, branches, labels…                                                                workspace    │
 │                                                                                                                  │
-│  󵀘  PRs 3  󵀝  Worktrees   󵀞  Branches   Cleanup                                                 ○ Worker off   │
+│  󵀘  PRs 3  󵀝  Worktrees   󵀞  Branches   Cleanup                                                󵀊  Worker off   │
 │                                                                                                                  │
 │    󵀪 Needs attention 1  ──────────────────────────────────────────────────────────────────────────────────────   │
 │  ▎ Fix retries                                                                                      2 threads    │

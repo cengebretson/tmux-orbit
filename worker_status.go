@@ -30,18 +30,24 @@ func (c pullConfig) workerStatus() workerStatus {
 }
 
 // workerBadge drops to an icon when space is short, then disappears.
-// Each state has its own shape so it does not depend on color.
+// Each state has its own shape so it does not depend on color. With Orbit Symbols,
+// the chosen Orby is awake, asleep or surprised.
 func (m *model) workerBadge(space int) string {
 	var glyph, label, tone string
+	var expression int
 	switch m.worker {
 	case workerOff:
-		glyph, label, tone = "○", "Worker off", muted
+		glyph, label, tone, expression = "○", "Worker off", muted, orbySleep
 	case workerRunning:
-		glyph, label, tone = "●", "Worker on", green
+		glyph, label, tone, expression = "●", "Worker on", green, orbyAwake
 	case workerStopped:
-		glyph, label, tone = "▲", "Worker stopped", peach
+		glyph, label, tone, expression = "▲", "Worker stopped", peach, orbySurprise
 	default:
 		return ""
+	}
+	if m.orbitSymbols && !m.plain {
+		// Robot glyphs can extend past their cell, so leave a wider gap.
+		glyph = orbyGlyph(m.orby, expression) + " "
 	}
 	for _, s := range []string{glyph + " " + label + " ", glyph + " "} {
 		if l.Width(s) <= space {

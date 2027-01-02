@@ -16,6 +16,13 @@ var loopText string
 
 var orbyLoop = strings.TrimSpace(loopText)
 
+// Expressions shared by every Orby style, in font order.
+const (
+	orbyAwake    = 0
+	orbySleep    = 10
+	orbySurprise = 12
+)
+
 func orbyGlyph(variant, expression int) string {
 	if variant == 0 {
 		if expression >= 16 {
