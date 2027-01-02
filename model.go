@@ -174,6 +174,7 @@ type model struct {
 	jumping                      bool
 	trees                        treeState
 	pr                           pullState
+	worker                       workerStatus
 	standalone                   bool
 	previous, visit, visitRecord string
 	returning                    bool
@@ -618,6 +619,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.icons = v.icons
 			}
 			m.ps = v.panes
+			m.worker = m.pr.workerStatus()
 			m.standalone = v.standalone
 			m.updateSessionLines()
 			if m.standalone && m.tab != workspace && m.tab != pulls {

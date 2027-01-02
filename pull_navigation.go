@@ -17,6 +17,9 @@ const (
 
 const cleanupList = pullViewCount
 
+// workerHit marks the worker status in the navigation bar. It is not a view.
+const workerHit = cleanupList + 1
+
 func (m *model) toggleCleanup() tea.Cmd {
 	if m.treeView() && m.trees.unified {
 		return m.selectPullView(m.trees.previousPull)
@@ -121,6 +124,11 @@ func (m *model) pullNavigation(w int) (string, []tabHit) {
 			return fill(m.pullTab(cleanupList, "Cleanup"), w, mantle), []tabHit{{cleanupList, 0, 9}}
 		}
 		if l.Width(row) <= w || detail == 0 {
+			if badge := m.workerBadge(w - l.Width(row) - 2); badge != "" {
+				start := w - l.Width(badge)
+				hits = append(hits, tabHit{workerHit, start, w})
+				return fill(row, start, mantle) + badge, hits
+			}
 			return fill(row, w, mantle), hits
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -207,8 +208,27 @@ func (m *model) warm() error {
 	return nil
 }
 
+// workerPoll is the pause between checks. workerRetries bounds consecutive tmux
+// failures, so a reused process ID cannot keep an orphaned worker alive.
+var workerPoll = 15 * time.Second
+
+const workerRetries = 40
+
+func serverAlive(server string) bool {
+	pid, err := strconv.Atoi(server)
+	if err != nil || pid < 1 {
+		return false
+	}
+	err = syscall.Kill(pid, 0)
+	return err == nil || errors.Is(err, syscall.EPERM)
+}
+
 func runBackground() error {
 	server, err := tm("display-message", "-p", "#{pid}")
+	// tmux can be slow to answer while it loads its configuration.
+	for i := 0; i < 5 && errors.Is(err, context.DeadlineExceeded); i++ {
+		server, err = tm("display-message", "-p", "#{pid}")
+	}
 	if err != nil || !ids.MatchString(server) {
 		return errors.New("no tmux server")
 	}
@@ -228,7 +248,13 @@ func runBackground() error {
 		return err
 	}
 	defer lock.Close()
-	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	// The dashboard and doctor briefly share this lock while checking on the worker.
+	for i := 0; i < 5 && errors.Is(err, syscall.EWOULDBLOCK); i++ {
+		time.Sleep(100 * time.Millisecond)
+		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	}
+	if err != nil {
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return nil
 		}
@@ -240,12 +266,28 @@ func runBackground() error {
 		defer listener.Close()
 	}
 	var schedule workerSchedule
+	failures := 0
+	// A slow or failed tmux call is temporary unless the server has gone.
+	retry := func() bool {
+		failures++
+		if failures > workerRetries || !serverAlive(server) {
+			return false
+		}
+		time.Sleep(workerPoll)
+		return true
+	}
 	for {
 		origin, err := tm("display-message", "-p", "#{session_id}:#{window_id}.#{pane_id}")
+		var c pullConfig
+		if err == nil {
+			c, err = readPullConfig(origin)
+		}
 		if err != nil {
+			if retry() {
+				continue
+			}
 			return nil
 		}
-		c := configurePulls(origin)
 		if c.backgroundServer != server {
 			return nil
 		}
@@ -262,6 +304,9 @@ func runBackground() error {
 			if err != nil || due {
 				s := load()
 				if s.err != nil {
+					if retry() {
+						continue
+					}
 					return s.err
 				}
 				m.ps, m.ready, m.pr.pullConfig, m.now = s.panes, true, c, time.Now()
@@ -272,6 +317,7 @@ func runBackground() error {
 				schedule.record(time.Now(), inputs, m.workerResults(), scanErr == nil && err == nil)
 			}
 		}
-		time.Sleep(15 * time.Second)
+		failures = 0
+		time.Sleep(workerPoll)
 	}
 }

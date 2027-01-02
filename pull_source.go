@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -45,17 +46,27 @@ type pullUpdate struct {
 }
 
 func configurePulls(origin string) pullConfig {
+	c, _ := readPullConfig(origin)
+	return c
+}
+
+// readPullConfig separates a failed tmux call from a disabled provider. The worker
+// must retry the first and stop for the second.
+func readPullConfig(origin string) (pullConfig, error) {
 	keys := []string{"@orbit-pr-reviews", "@orbit-pr-provider", "@orbit-pr-scope", "@orbit-pr-drafts", "@orbit-pr-refresh", "@orbit-pr-command", "@orbit-background", "pid"}
 	opts, err := tm("display-message", "-p", "#{"+strings.Join(keys, "}\t#{")+"}")
 	fields := strings.Split(opts, "\t")
-	if err != nil || len(fields) != len(keys) {
-		return pullConfig{}
+	if err != nil {
+		return pullConfig{}, err
+	}
+	if len(fields) != len(keys) {
+		return pullConfig{}, errors.New("incomplete tmux options")
 	}
 	values := map[string]string{}
 	for i, key := range keys {
 		values[key] = fields[i]
 	}
-	return parsePullConfig(values, origin)
+	return parsePullConfig(values, origin), nil
 }
 
 func parsePullConfig(v map[string]string, origin string) pullConfig {

@@ -139,7 +139,7 @@ func (d *doctorReport) github(c pullConfig, offline bool) {
 	}
 	lock := strings.TrimSuffix(socket, ".sock") + ".lock"
 	if !workerLocked(lock) {
-		d.row("FAIL", "Worker", "enabled but no active lock · run orbit --background")
+		d.row("FAIL", "Worker", "enabled but not running · reload your tmux configuration to start it")
 	} else {
 		base, limit := workerInterval(c.interval, 0), workerInterval(c.interval, 2)
 		interval := doctorInterval(base)

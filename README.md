@@ -632,6 +632,11 @@ immediately.
 The worker uses the server's GitHub credentials and visible pane directories.
 With `current` scope it uses the active pane at refresh time. Custom PR
 commands never run in the worker.
+The PR views show its state at the right of the navigation bar: `● Worker on`,
+`○ Worker off` or `▲ Worker stopped`. Narrow panes show the icon alone. Click
+it to open Doctor. If it has stopped, reload your tmux configuration to start
+it again. The worker retries when tmux is slow to answer.
+
 To stop it, set `@orbit-background off`. It checks the option every 15 seconds
 between scans and exits when the server closes. For manual installations,
 run `orbit --background` with the same settings.

@@ -270,6 +270,9 @@ func (m *model) mouse(msg tea.MouseMsg) tea.Cmd {
 		_, hits := m.pullNavigation(m.pullNavWidth())
 		for _, hit := range hits {
 			if x >= hit.start && x < hit.end {
+				if hit.tab == workerHit {
+					return m.openDoctor()
+				}
 				if hit.tab == cleanupList {
 					return m.toggleCleanup()
 				}
